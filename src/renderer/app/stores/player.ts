@@ -169,6 +169,11 @@ interface CrossfadeSession {
 let xfade: CrossfadeSession | null = null;
 /** 交接进行中：这段时间元素的 pause/play 不是用户操作。 */
 let handoffSeal = false;
+/**
+ * 冷切歌：新流还在备用元素上取流 / play。
+ * 这段时间当前元素继续出声；它若 ended 不能再 next，否则会连跳。
+ */
+let coldSeal = false;
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 let openingEl: HTMLAudioElement | null = null;
 
@@ -437,6 +442,8 @@ function createBoundAudio(): HTMLAudioElement {
   });
   a.addEventListener('ended', () => {
     if (handoffSeal) return;
+    // 冷切歌还在等备用元素出声：当前曲播完也不往前跳，等新流接上或失败收口。
+    if (coldSeal && a === activeEl) return;
     if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
     if (a !== activeEl) return;
     next(true);
@@ -450,6 +457,8 @@ function createBoundAudio(): HTMLAudioElement {
       void playSong(song, { index, forceHard: true });
       return;
     }
+    // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
+    if (coldSeal && a !== activeEl) return;
     if (a !== activeEl) return;
     player.error = '播放失败：音源不可达或已过期';
     player.playing = false;
@@ -674,7 +683,11 @@ let _lastSyncedKey = '';
 const OUTPUT_UNSYNCED = '\u0000';
 
 function currentLineText(): string {
-  const idx = activeLineIndex(lyricsState.items, player.progress + lyricsState.offsetMs / 1000);
+  // 与全屏 / 发现页舞台同一套：偏移 + 光带提前量。
+  const idx = activeLineIndex(
+    lyricsState.items,
+    lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
+  );
   return idx >= 0 ? (lyricsState.items[idx]?.text || '') : '';
 }
 
@@ -806,7 +819,10 @@ function syncOutputs(force = false): void {
   void callSafe('syncMiniPlayer', [payload], null);
 
   const dl: DesktopLyricPayload = {
-    currentTime: player.progress,
+    // 桌面窗自己的 locate / 逐字高亮吃这个秒数。
+    // 与全屏、发现页舞台共用 lyricDisplaySeconds（用户偏移 + 光带提前量），
+    // 不然改偏移或开舞台投桌面时三处会对不上句。
+    currentTime: lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
     stage: player.desktopStage,
     coverParticles: player.coverParticles,
     spectrumAtmosphere: player.spectrumAtmosphere,
@@ -1048,8 +1064,17 @@ interface PlaySongRequest {
 }
 
 /**
+ * 当前这首还在出声（或暂停但 src 仍在），冷切歌时标题 / 进度先不动。
+ * 已经 ended 的元素可以复用，不算「占着」。
+ */
+function shouldHoldCurrentAudio(): boolean {
+  return !!(activeEl && activeEl.src && !activeEl.error && !activeEl.ended);
+}
+
+/**
  * 播放单曲（不改变队列；调用方通常先 setQueue）。
  * 邻居已在备用元素上时走交叉，当前曲和媒体键标题留到交叉中点再换。
+ * 邻居还没预热好时：新流挂到备用元素，play() 成功后再换标题；失败则声音与标题都留在当前这首。
  */
 export async function playSong(song: unknown, request: PlaySongRequest = {}): Promise<void> {
   const s = normalizeSong(song);
@@ -1060,43 +1085,74 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
   if (xfade) collapseCrossfade('none');
   const index = Number.isInteger(request.index) ? Number(request.index) : player.queueIdx;
   if (!switching && !request.forceHard && tryBeginCrossfade(s, index)) return;
-  const reqId = ++_reqSeq;
-  player.queueIdx = index;
-  player.current = s;
-  player.error = '';
-  if (!switching) {
-    player.progress = 0;
-    player.duration = (Number(s.duration) || 0) / 1000;
-    publishNotedSource(s);
-  }
-  player.loading = true;
-  // 歌词异步加载：不阻塞出声。同一首只换源时不重载歌词，免得打断演出。
-  if (!(switching && sameSong)) void loadLyricsFor(s);
 
+  // 邻居已经在备用元素上：硬切是瞬时的，标题立刻换（和关交叉时的旧行为一致）。
+  // 只有还要冷取流时，才把标题 / 进度留在当前这首，等备用元素 play() 成功再换。
+  const holdCurrent =
+    !switching
+    && shouldHoldCurrentAudio()
+    && !bufferedElement(s, player.quality);
+  const reqId = ++_reqSeq;
+  player.error = '';
+  player.loading = true;
+
+  if (!holdCurrent) {
+    player.queueIdx = index;
+    player.current = s;
+    if (!switching) {
+      player.progress = 0;
+      player.duration = (Number(s.duration) || 0) / 1000;
+      publishNotedSource(s);
+    }
+    // 歌词异步加载：不阻塞出声。同一首只换源时不重载歌词，免得打断演出。
+    if (!(switching && sameSong)) void loadLyricsFor(s);
+  }
+
+  if (holdCurrent) coldSeal = true;
   try {
     // hold 住即将播放的这首，避免「索引已经挪过去」把正在飞的预取拆掉。
-    if (!switching) armNeighbors(s);
-    const played = await playPreparedOrCold(s, reqId, avoid);
+    // 冷切歌占着当前这首时先不动邻居表，成功后再按新索引预热。
+    if (!switching && !holdCurrent) armNeighbors(s);
+    const played = await playPreparedOrCold(s, reqId, avoid, { holdCurrent });
     if (reqId !== _reqSeq) return;
     if (played) {
+      if (holdCurrent) {
+        player.queueIdx = index;
+        player.current = s;
+        player.progress = activeEl ? (activeEl.currentTime || 0) : 0;
+        if (activeEl && Number.isFinite(activeEl.duration) && activeEl.duration > 0) {
+          player.duration = activeEl.duration;
+        } else {
+          player.duration = (Number(s.duration) || 0) / 1000;
+        }
+        publishNotedSource(s);
+        void loadLyricsFor(s);
+      }
       addRecent(s);
       if (switching) prep.invalidate();
       armNeighbors(null);
     } else if (switching && activeEl && activeEl.src) {
       // 换源失败：原来的那路还在，停掉它用户会以为整首歌没了。
       player.playing = !activeEl.paused;
+    } else if (holdCurrent) {
+      // 取流 / 备用元素 play 失败：标题、进度、声音都留在当前这首。
+      player.playing = !!(activeEl && !activeEl.paused);
     } else {
-      // 取流失败时 activate 还没换元素，上一首会在新标题下面继续出声。
       if (activeEl) activeEl.pause();
       player.playing = false;
       player.progress = 0;
     }
   } catch (e) {
     if (reqId === _reqSeq && !isBenignPlayError(e)) {
-      if (!(switching && activeEl && activeEl.src)) player.playing = false;
+      if (holdCurrent) {
+        player.playing = !!(activeEl && !activeEl.paused);
+      } else if (!(switching && activeEl && activeEl.src)) {
+        player.playing = false;
+      }
       player.error = errorMessage(e) || (s.filePath ? '本地文件播放失败' : '播放异常');
     }
   } finally {
+    if (holdCurrent) coldSeal = false;
     if (reqId === _reqSeq) player.loading = false;
   }
 }
@@ -1115,8 +1171,56 @@ export async function switchPlaySource(): Promise<void> {
   });
 }
 
-async function playPreparedOrCold(s: Song, reqId: number, avoidSource = ''): Promise<boolean> {
+/**
+ * 冷切歌：新地址挂到池里的另一个元素，play() 成功后再成为 active。
+ * 失败时收回备用元素，正在听的那首原样留下。
+ */
+async function activateOnSpare(
+  el: HTMLAudioElement,
+  fileUrl: string,
+  key: string | null,
+  reqId: number,
+): Promise<boolean> {
+  openingEl = el;
+  try {
+    if (urlOf.get(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
+    el.muted = false;
+    gains.set(el, 1);
+    applyAudibleVolume(el);
+    el.playbackRate = player.rate;
+    try {
+      if (el.currentTime !== 0) el.currentTime = 0;
+    } catch { /* 还没有 metadata，play() 会从头开始 */ }
+    await el.play();
+    if (reqId !== _reqSeq) {
+      const spareKey = keyOfEl.get(el);
+      if (spareKey) releaseElement(spareKey);
+      return false;
+    }
+    const prev = activeEl;
+    activeEl = el;
+    if (prev && prev !== el) parkElement(prev);
+    if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
+    player.playing = true;
+    return true;
+  } catch (e) {
+    const spareKey = keyOfEl.get(el);
+    if (spareKey) releaseElement(spareKey);
+    if (!isBenignPlayError(e)) throw e;
+    return false;
+  } finally {
+    if (openingEl === el) openingEl = null;
+  }
+}
+
+async function playPreparedOrCold(
+  s: Song,
+  reqId: number,
+  avoidSource = '',
+  opts: { holdCurrent?: boolean } = {},
+): Promise<boolean> {
   const switching = avoidSource.length > 0;
+  const holdCurrent = opts.holdCurrent === true;
   const qualityAtStart = player.quality;
   const key = prepKey(s, qualityAtStart);
   let el: HTMLAudioElement | null = (!switching && key) ? bufferedElement(s, qualityAtStart) : null;
@@ -1126,6 +1230,11 @@ async function playPreparedOrCold(s: Song, reqId: number, avoidSource = ''): Pro
     if (reqId !== _reqSeq) return false;
     el = bufferedElement(s, player.quality);
     if (!el && hit && hit.fileUrl && player.quality === qualityAtStart) {
+      if (holdCurrent) {
+        // 徽章等成功切过去再写，免得旧歌标题下闪一下新源。
+        notePlaySource(s, hit, false);
+        return activateOnSpare(elementFor(key), hit.fileUrl, key, reqId);
+      }
       el = ensureActive();
       attachUrl(el, key, hit.fileUrl, false);
     }
@@ -1153,13 +1262,18 @@ async function playPreparedOrCold(s: Song, reqId: number, avoidSource = ''): Pro
       player.error = 'error' in resolved && resolved.error ? resolved.error : '无可用音源';
       return false;
     }
-    notePlaySource(s, resolved, true);
+    notePlaySource(s, resolved, !holdCurrent);
     const freshKey = prepKey(s, quality);
+    if (holdCurrent) {
+      const spare = freshKey ? elementFor(freshKey) : createBoundAudio();
+      return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId);
+    }
     el = (freshKey && bufferedElement(s, quality)) || ensureActive();
     if (urlOf.get(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
   }
 
   if (reqId !== _reqSeq) return false;
+  // 已经预热好的元素：立刻硬切。holdCurrent 时也走这里——src 已在备用元素上，activate 只换主元素。
   await activate(el, true);
   return reqId === _reqSeq;
 }

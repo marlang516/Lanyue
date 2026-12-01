@@ -111,6 +111,7 @@ lyrics.items = [
   { t: 12, text: '故事的小黄花' },
   { t: 28, text: '从出生那年就飘着' },
 ];
+lyrics.offsetMs = 500;
 player.playing = true;
 await nextTick();
 
@@ -121,9 +122,15 @@ assert.equal(partialMini.cover, undefined);
 assert.equal(partialMini.playing, true);
 assert.equal(typeof partialMini.progress, 'number');
 assert.equal(typeof partialMini.time, 'string');
+assert.equal(partialMini.lyric, '从出生那年就飘着', '迷你条歌词行应吃偏移与光带提前量');
 const partialDesktop = desktopPayloads.at(-1);
 assert.equal(partialDesktop.lyrics, undefined, '同曲后续帧不应带整份歌词');
 assert.equal(typeof partialDesktop.currentTime, 'number');
+// 30s 进度 + 0.5s 偏移 + 0.15s 光带提前 = 与全屏 / 舞台同一显示秒
+assert.ok(
+  Math.abs(partialDesktop.currentTime - 30.65) < 1e-6,
+  `桌面窗 currentTime 应对齐 lyricDisplaySeconds，实际 ${partialDesktop.currentTime}`,
+);
 assert.equal(partialDesktop.title, undefined);
 
 const miniCount = miniPayloads.length;

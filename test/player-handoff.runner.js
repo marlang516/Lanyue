@@ -245,8 +245,8 @@ await waitFor(() => elOf('k') && elOf('k').paused && player.current.id === 'j', 
 player.mode = 'shuffle';
 const beforeShuffle = player.current.id;
 next();
-await Promise.resolve();
-assert.notEqual(player.current.id, beforeShuffle);
+// 随机猜不到下一首，多数时候走冷切歌：标题要等备用元素 play() 成功才换。
+await waitFor(() => player.current && player.current.id !== beforeShuffle, '随机硬切换到另一首');
 assert.equal(audible().length <= 1, true, '随机模式即使撞上已缓冲的歌也只留一路');
 assert.equal(unpaused().length <= 1, true);
 

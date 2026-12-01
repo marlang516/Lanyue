@@ -297,8 +297,8 @@ player.mode = 'shuffle';
 clock.now = 0;
 const beforeShuffle = player.current.id;
 next();
-await Promise.resolve();
-assert.notEqual(player.current.id, beforeShuffle);
+// 随机常走冷切歌：标题等备用元素 play() 成功才换，不能只等一个 microtask。
+await waitFor(() => player.current && player.current.id !== beforeShuffle, '随机硬切换到另一首');
 assert.equal(unpaused().length <= 1, true, '随机模式即使撞上已缓冲的歌也硬切');
 const stillPlaying = unpaused();
 if (stillPlaying.length === 1) {
