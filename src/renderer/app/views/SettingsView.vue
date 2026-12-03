@@ -133,9 +133,9 @@ function onHeartbeatToggle(e: Event) {
         <div class="group">
           <h4>{{ t('settings.general.defaultQuality') }}</h4>
           <div class="row">
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'standard' }" :aria-pressed="settings.playQuality === 'standard'" @click="chooseQuality('standard')">{{ t('settings.policy.q.standard') }}</button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'hq' }" :aria-pressed="settings.playQuality === 'hq'" @click="chooseQuality('hq')">{{ t('settings.policy.q.hq') }}</button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'lossless' }" :aria-pressed="settings.playQuality === 'lossless'" @click="chooseQuality('lossless')">{{ t('settings.policy.q.lossless') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': player.quality === 'standard' }" :aria-pressed="player.quality === 'standard'" @click="chooseQuality('standard')">{{ t('settings.policy.q.standard') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': player.quality === 'hq' }" :aria-pressed="player.quality === 'hq'" @click="chooseQuality('hq')">{{ t('settings.policy.q.hq') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': player.quality === 'lossless' }" :aria-pressed="player.quality === 'lossless'" @click="chooseQuality('lossless')">{{ t('settings.policy.q.lossless') }}</button>
           </div>
           <p class="hint">{{ t('settings.playback.currentQuality', { q: qualityText }) }}</p>
         </div>

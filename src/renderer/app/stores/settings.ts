@@ -100,7 +100,6 @@ interface SettingsState {
   activeTemplate: string | null;
   defaultDir: string;
   saveDir: string;
-  playQuality: string;
   /** 心动模式：队列播完后自动续播相似歌曲。默认关 */
   heartbeatEnabled: boolean;
   checking: boolean;
@@ -124,7 +123,6 @@ export const settings = reactive<SettingsState>({
   activeTemplate: null,
   defaultDir: '',
   saveDir: '',
-  playQuality: 'standard',
   heartbeatEnabled: false,
   checking: false,
   updateMsg: '',
@@ -168,13 +166,12 @@ export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => setti
 export async function loadSettings(): Promise<void> {
   settings.loading = true;
   try {
-    const [version, platforms, cookies, tpl, defDir, quality, saveDir, off, heartbeat] = await Promise.all([
+    const [version, platforms, cookies, tpl, defDir, saveDir, off, heartbeat] = await Promise.all([
       callSafe<string, string>('getVersion', [], ''),
       callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []),
       callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {}),
       callSafe<TemplatesResult, TemplatesResult>('getDownloadTemplates', [], { templates: [], active: null }),
       callSafe<string, string>('getDefaultDir', [], ''),
-      getPref('quality', 'standard'),
       getPref('saveDir', ''),
       getPref('lyricOffset', 0),
       getPrefBool('heartbeatEnabled', false),
@@ -187,9 +184,7 @@ export async function loadSettings(): Promise<void> {
     settings.activeTemplate = (tpl && tpl.active) || null;
     settings.defaultDir = defDir || '';
     settings.saveDir = saveDir || '';
-    settings.playQuality = quality || 'standard';
     settings.heartbeatEnabled = heartbeat === true;
-    setQuality(settings.playQuality, false);
     lyrics.offsetMs = Number(off) || 0;
   } catch (_e) { /* 各字段独立兜底 */ } finally {
     settings.loading = false;
@@ -217,7 +212,6 @@ export async function chooseLanguage(code: string): Promise<void> {
 
 export async function chooseQuality(q: string): Promise<void> {
   setQuality(q);
-  settings.playQuality = q;
 }
 
 export async function changeVolume(v: number | string): Promise<void> {
