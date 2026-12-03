@@ -83,7 +83,7 @@ function delay(ms) {
 g.window.__LY_MOCK__ = {
   async getDownloadUrlSmart(song) {
     calls.push({ op: 'url', id: String(song.id), at: Date.now() });
-    await delay(RESOLVE_MS);
+    await delay(song.id === 'slow-latest' ? 360 : RESOLVE_MS);
     if (song.id === 'bad' || String(song.id).startsWith('bad')) return { error: '无版权' };
     return { url: `https://cdn.example/${song.id}.mp3`, source: song.source, id: song.id };
   },
@@ -187,5 +187,22 @@ assert.notEqual(player.current.id, 'f');
 await pendingE;
 await waitFor(() => player.current && player.current.id === 'e' && audible() && audible().src.includes('lanyue-stream://e'), 'ended 后仍接到 e');
 assert.notEqual(player.current.id, 'f', '不能因为 ended 连跳到 f');
+
+// —— 被后一个冷切请求取代时，旧请求不能提前解除新请求的 ended 保护 ——
+await playFromList([song('g')], 0);
+await waitFor(() => player.current && player.current.id === 'g' && audible(), '起播 g');
+const gEl = audible();
+setQueue([song('g'), song('old-request'), song('slow-latest'), song('after-latest')], 0);
+const oldRequest = playSong(song('old-request'), { index: 1 });
+await delay(20);
+const latestRequest = playSong(song('slow-latest'), { index: 2 });
+await delay(150);
+assert.equal(player.current.id, 'g', '新请求等待时标题仍应留在当前曲');
+gEl.emit('ended');
+await Promise.resolve();
+assert.equal(player.current.id, 'g', '旧请求结束不能解除最新冷切请求的 ended 保护');
+await Promise.all([oldRequest, latestRequest]);
+await waitFor(() => player.current && player.current.id === 'slow-latest' && audible(), '接到最新冷切请求');
+assert.notEqual(player.current.id, 'after-latest', '不能因旧请求清除保护而推进到下一首');
 
 console.log('player cold cut runner ok');

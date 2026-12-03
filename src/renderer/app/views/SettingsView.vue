@@ -121,7 +121,7 @@ function onVolumeInput(e: Event) {
 
         <div class="group">
           <h4>无缝交叉</h4>
-          <p class="hint">下一首已经缓冲好时，两首歌重叠淡出淡入，中间不再空一段。自动连播也会在当前曲结束前交叉。关则立刻切换。</p>
+          <p class="hint">交叉档位仅保留以兼容已有偏好；不会启用两首歌重叠淡入淡出，单源交接由下方设置独立控制。</p>
           <div class="row">
             <button
               v-for="ms in CROSSFADE_STEPS"
@@ -136,7 +136,7 @@ function onVolumeInput(e: Event) {
 
         <div class="group">
           <h4>单源交接</h4>
-          <p class="hint">与上面的重叠交叉二选一。打开后，下一首在备用元素上静音预热，交接时只让一首出声，两首不会叠在一起。随机、还没预热好、或剩下的时间不够时，仍立刻切换。关掉则沿用上面的无缝交叉。</p>
+          <p class="hint">打开后，下一首在备用元素上静音预热，交接时只让一首出声，两首不会叠在一起。随机、还没预热好、或剩下的时间不够时，仍立刻切换。关掉则始终硬切。</p>
           <div class="row">
             <button
               class="ly-btn ly-btn-sm"

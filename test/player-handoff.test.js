@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
-test('交接：隐藏预热、只留一路出声，关掉后重叠交叉仍在', () => {
+test('交接：隐藏预热、只留一路出声，关闭交接后硬切', () => {
   const runner = path.join(__dirname, 'player-handoff.runner.js');
   const r = spawnSync(process.execPath, ['--experimental-strip-types', runner], {
     encoding: 'utf8',

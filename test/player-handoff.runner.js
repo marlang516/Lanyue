@@ -151,7 +151,7 @@ async function waitFor(fn, label) {
 }
 
 const {
-  player, playFromList, next, setCrossfadeMs, setSingleSourceHandoff, pumpCrossfade,
+  player, playFromList, next, setCrossfadeMs, setSingleSourceHandoff,
 } = await import('../src/renderer/app/stores/player.ts');
 
 setSingleSourceHandoff(true);
@@ -219,15 +219,10 @@ await playFromList([song('f'), song('g')], 0);
 await waitFor(() => elOf('g') && elOf('g').paused && player.current.id === 'f', '预热 g');
 clock.now = 0;
 next();
-await Promise.resolve();
-assert.equal(player.current.id, 'f', '关掉交接后回到重叠交叉');
-assert.equal(unpaused().length, 2);
-assert.equal(elOf('f').muted, false);
+await waitFor(() => player.current.id === 'g', '关掉交接后硬切到 g');
+assert.equal(unpaused().length, 1, '生产切歌始终不能重叠');
 assert.equal(elOf('g').muted, false);
-pumpCrossfade(2000);
-await Promise.resolve();
-assert.equal(player.current.id, 'g');
-assert.equal(unpaused().length, 1);
+assert.equal(elOf('f').paused, true, '硬切后旧曲应暂停');
 
 setSingleSourceHandoff(true);
 setCrossfadeMs(0);

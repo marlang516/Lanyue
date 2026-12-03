@@ -8,9 +8,8 @@
  * 可预测的邻居在当前这首一开始就解析，并静音预热到备用元素上；
  * 点击时直接播那个元素，不再等新的取流。随机模式猜不到下一首，仍走冷路径。
  *
- * 邻居已经在备用元素上、并且交叉档位开着、单源交接关着时，切歌改成重叠：
- * 出去的歌变轻、进来的歌同时变响，中间不留一段静音。编排在
- * playback/crossfade.js，本模块仍是唯一的 audio 所有者和音量写手。
+ * 生产切歌始终硬切。交叉编排仍保留在 playback/crossfade.js，只有测试显式
+ * 注入 allowFade 时才会运行；本模块仍是唯一的 audio 所有者和音量写手。
  * 单源交接打开时走 audioPool 的交接：预热保持不可闻，交接只留一路出声。
  * 旧引擎的 crossfadeTo 继续是占位 —— 生产路径不迁回去。
  *
@@ -180,12 +179,19 @@ let openingEl: HTMLAudioElement | null = null;
 interface CrossfadeClock {
   now: number;
   manual?: boolean;
+  /** 仅测试注入交叉路径；生产页面不设置。 */
+  allowFade?: boolean;
 }
 
 function readCrossfadeClock(): CrossfadeClock | null {
   const clock = (globalThis as { __LY_CROSSFADE_CLOCK__?: CrossfadeClock }).__LY_CROSSFADE_CLOCK__;
   if (!clock || typeof clock !== 'object') return null;
   return clock;
+}
+
+function playbackUsesCrossfade(): boolean {
+  const clock = readCrossfadeClock();
+  return !!(clock && clock.allowFade);
 }
 
 function elementId(el: HTMLAudioElement): string {
@@ -1000,6 +1006,7 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
     if (decision.mode !== 'handoff') return false;
     return beginHandoff(fromEl, incoming, song, index);
   }
+  if (!playbackUsesCrossfade()) return false;
   const decision = decideCrossfade({
     fadeMs: player.crossfadeMs,
     enabled: player.crossfadeMs > 0,
@@ -1015,8 +1022,8 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
 }
 
 /**
- * 自动连播：在当前曲结束前启动交叉。没缓好就什么都不做，
- * 等 ended 走原来的硬切 —— 这里不再发一次取流，避免预载失败打成换源风暴。
+ * 自动连播只在测试显式注入 allowFade 时提前交叉。生产等 ended 硬切；
+ * 单源交接仍由独立偏好控制。
  */
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
   if (handoffSeal || xfade || el !== activeEl || el.paused) return;
@@ -1043,6 +1050,7 @@ function maybeAutoCrossfade(el: HTMLAudioElement): void {
     beginHandoff(el, incoming, song, idx);
     return;
   }
+  if (!playbackUsesCrossfade()) return;
   const decision = decideCrossfade({
     fadeMs: player.crossfadeMs,
     enabled: true,
@@ -1152,7 +1160,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       player.error = errorMessage(e) || (s.filePath ? '本地文件播放失败' : '播放异常');
     }
   } finally {
-    if (holdCurrent) coldSeal = false;
+    if (holdCurrent && reqId === _reqSeq) coldSeal = false;
     if (reqId === _reqSeq) player.loading = false;
   }
 }

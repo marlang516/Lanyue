@@ -71,7 +71,7 @@ class FakeAudio {
 const g = globalThis;
 g.window = g;
 g.Audio = FakeAudio;
-const clock = { now: 0, manual: true };
+const clock = { now: 0, manual: true, allowFade: false };
 g.__LY_CROSSFADE_CLOCK__ = clock;
 
 const session = {
@@ -148,7 +148,7 @@ async function waitFor(fn, label) {
 }
 
 const {
-  player, playFromList, next, togglePlay, seekTo, setVolume, setCrossfadeMs, pumpCrossfade,
+  player, playFromList, playSong, next, prev, togglePlay, seekTo, setVolume, setCrossfadeMs, pumpCrossfade,
 } = await import('../src/renderer/app/stores/player.ts');
 
 const FADE = 2000;
@@ -156,6 +156,32 @@ const MID = 1000;
 setCrossfadeMs(FADE);
 assert.equal(player.crossfadeMs, FADE);
 
+// 生产默认不启用交叉：预热的下一首、上一首、队列选择和自然结束都硬切。
+await playFromList([song('prod-a'), song('prod-b'), song('prod-c')], 0);
+await waitFor(() => elOf('prod-b') && elOf('prod-b').paused && player.current.id === 'prod-a', '生产预热 prod-b');
+next();
+await waitFor(() => player.current.id === 'prod-b', '生产硬切到下一首');
+assert.equal(unpaused().length, 1, '生产 next 不能重叠');
+prev();
+await waitFor(() => player.current.id === 'prod-a', '生产硬切到上一首');
+assert.equal(unpaused().length, 1, '生产 prev 不能重叠');
+await playSong(song('prod-c'), { index: 2 });
+await waitFor(() => player.current.id === 'prod-c', '生产队列选择硬切');
+assert.equal(unpaused().length, 1, '生产队列选择不能重叠');
+
+await playFromList([song('ended-a'), song('ended-b')], 0);
+await waitFor(() => elOf('ended-b') && elOf('ended-b').paused && player.current.id === 'ended-a', '生产预热 ended-b');
+const endedA = elOf('ended-a');
+endedA.currentTime = endedA.duration - 0.01;
+endedA.emit('timeupdate');
+assert.equal(player.current.id, 'ended-a', '曲尾预热时生产不能提前交叉');
+assert.equal(unpaused().length, 1, '曲尾预热不能重叠');
+endedA.emit('ended');
+await waitFor(() => player.current.id === 'ended-b', '自然结束后硬切');
+assert.equal(unpaused().length, 1, '自然结束切歌不能重叠');
+
+// 交叉注入仅用于保留编排/中途收拢的回归覆盖，不代表生产行为。
+clock.allowFade = true;
 const queue = [song('a'), song('b'), song('c')];
 const playing = playFromList(queue, 0);
 await playing;
