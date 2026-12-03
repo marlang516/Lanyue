@@ -53,6 +53,15 @@ class FakeAudio {
     this.playCount += 1;
     this.readyState = 4;
     queueMicrotask(() => this.emit('play'));
+    const wait = typeof g.__playDelay === 'function' ? g.__playDelay(this) : 0;
+    if (wait > 0) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (this.paused) reject(new DOMException('The play() request was interrupted by a call to pause()', 'AbortError'));
+          else resolve();
+        }, wait);
+      });
+    }
     return Promise.resolve();
   }
 
@@ -117,6 +126,10 @@ function elOf(id) {
 
 function audible() {
   return audios.find((a) => a.src && !a.paused && a.muted !== true && a.volume > 0.001) || null;
+}
+
+function audibleAll() {
+  return audios.filter((a) => a.src && !a.paused && a.muted !== true && a.volume > 0.001);
 }
 
 async function waitFor(fn, label) {
@@ -249,5 +262,44 @@ await waitFor(
   '冷请求 A 过期后，B ended 应推进队列',
 );
 assert.notEqual(player.current.id, nextBeforeEnded, '过期冷请求不能残留 ended 封印');
+
+// —— 备用元素 play() 挂起期间：同一时刻只能有一路出声，被取代的歌不能漏声 ——
+g.__playDelay = (el) => (/slow-play|stale-play/.test(String(el.src)) ? 220 : 0);
+
+await playFromList([song('h')], 0);
+await waitFor(() => player.current && player.current.id === 'h' && audible(), '起播 h');
+const hEl = audible();
+setQueue([song('h'), song('h-n1'), song('slow-play'), song('h-n2')], 0);
+const overlapSamples = [];
+const sampler = setInterval(() => overlapSamples.push(audibleAll()), 5);
+const pendingSlow = playSong(song('slow-play'), { index: 2 });
+await waitFor(() => audios.some((a) => a.src.includes('slow-play') && !a.paused), 'slow-play 的 play() 已发出');
+await delay(60);
+assert.equal(player.current.id, 'h', 'play() 挂起时标题仍是当前曲');
+assert.deepEqual(audibleAll(), [hEl], 'play() 挂起时只有当前曲出声');
+await pendingSlow;
+await waitFor(() => player.current && player.current.id === 'slow-play' && audible()?.src.includes('slow-play'), '切到 slow-play');
+clearInterval(sampler);
+assert.ok(overlapSamples.every((list) => list.length <= 1), '任何时刻最多一个元素可听');
+assert.deepEqual(audibleAll().map((a) => a.src), [elOf('slow-play').src], '交接后只剩新曲出声');
+assert.equal(hEl.paused, true, '交接后旧元素停放');
+
+await playFromList([song('i')], 0);
+await waitFor(() => player.current && player.current.id === 'i' && audible(), '起播 i');
+setQueue([song('i'), song('i-n1'), song('stale-play'), song('i-n2'), song('fresh'), song('i-n3')], 0);
+const staleLeaks = [];
+const staleSampler = setInterval(() => {
+  for (const a of audibleAll()) if (a.src.includes('stale-play')) staleLeaks.push(a.src);
+}, 5);
+const stalePending = playSong(song('stale-play'), { index: 2 });
+await waitFor(() => audios.some((a) => a.src.includes('stale-play') && !a.paused), 'stale-play 的 play() 已发出');
+const freshPending = playSong(song('fresh'), { index: 4 });
+await Promise.all([stalePending, freshPending]);
+await waitFor(() => player.current && player.current.id === 'fresh' && audible()?.src.includes('fresh'), '接到最新请求 fresh');
+await delay(30);
+clearInterval(staleSampler);
+assert.deepEqual(staleLeaks, [], '被取代的冷切请求不能出声');
+assert.equal(audibleAll().length, 1, '最终只有一路出声');
+g.__playDelay = null;
 
 console.log('player cold cut runner ok');

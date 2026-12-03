@@ -1192,8 +1192,10 @@ async function activateOnSpare(
   openingEl = el;
   try {
     if (urlOf.get(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
-    el.muted = false;
-    gains.set(el, 1);
+    // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
+    // 被后来请求顶掉的这一路也不会在释放前漏出声音。
+    el.muted = true;
+    gains.set(el, 0);
     applyAudibleVolume(el);
     el.playbackRate = player.rate;
     try {
@@ -1208,6 +1210,9 @@ async function activateOnSpare(
     const prev = activeEl;
     activeEl = el;
     if (prev && prev !== el) parkElement(prev);
+    el.muted = false;
+    gains.set(el, 1);
+    applyAudibleVolume(el);
     if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
     player.playing = true;
     return true;
