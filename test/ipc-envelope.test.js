@@ -23,6 +23,7 @@ const { pathToFileURL } = require('url');
 const { ENVELOPE_KEY, buildContractArg } = require('../src/shared/ipcContract');
 const { handle, getInvokeHandler } = require('../src/main/ipc/register');
 const senderTrust = require('../src/main/ipc/senderTrust');
+const logger = require('../src/utils/logger');
 
 // 来源闸：信封测试走真实 ipcMain 监听器，必须带一个已登记的主窗口 sender。
 senderTrust.configure({ appPath: process.cwd() });
@@ -42,12 +43,22 @@ test('成功返回值被包成 {env, ok:true, data}', async () => {
   assert.deepStrictEqual(env.data, { some: 'value' });
 });
 
-test('handler 抛错被捕获为 {env, ok:false, error}，不再向外抛', async () => {
+test('handler 抛错被记录并捕获为 {env, ok:false, error}，不再向外抛', async () => {
+  const logged = [];
+  const originalError = logger.error;
+  logger.error = (...args) => logged.push(args);
   handle('get-cache-size', async () => { throw new Error('boom'); });
-  const env = await call('get-cache-size');
-  assert.strictEqual(env[ENVELOPE_KEY], 1);
-  assert.strictEqual(env.ok, false);
-  assert.strictEqual(env.error, 'boom');
+  try {
+    const env = await call('get-cache-size');
+    assert.strictEqual(env[ENVELOPE_KEY], 1);
+    assert.strictEqual(env.ok, false);
+    assert.strictEqual(env.error, 'boom');
+    assert.strictEqual(logged.length, 1);
+    assert.match(logged[0][0], /invoke 通道 handler 失败 \(get-cache-size\)/);
+    assert.match(logged[0][1], /Error: boom/);
+  } finally {
+    logger.error = originalError;
+  }
 });
 
 test('参数非法仍是 resolved 值 {error, fatal:true}（零漂移）', async () => {
