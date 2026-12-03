@@ -1,0 +1,462 @@
+/* Split from content.css (2026-12-03). Load order in index.html defines cascade order - do not reorder. */
+/* ── 榜单/歌单歌曲行（首页榜单 + 完整榜单弹窗共用） ──
+   改版前 772px 宽的行只有左侧 ~60px 有内容，且没有封面、按钮 hover 才现形。
+   现在：封面(36) + 序号 + 标题/歌手 + 平台徽标 + 时长 + 操作组，横向铺满。 */
+.top-song-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.top-song-row:hover { background: var(--bg-hover); border-color: var(--stroke-1); }
+.top-song-rank {
+  width: 20px; text-align: center; flex-shrink: 0;
+  font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.top-song-rank.top3 { color: var(--c-warn); }
+
+/* 歌曲封面缩略图：无图时显示内联 SVG 音符（不依赖 emoji 字体）。
+   改版前用 emoji 📀 占位，无 emoji 字体时渲染成一颗褐色实心圆 ——
+   看起来像「加载失败」而不是「本就没有封面」。 */
+.top-song-cover {
+  position: relative; flex-shrink: 0;
+  width: 36px; height: 36px; border-radius: var(--r-sm);
+  overflow: hidden; background: var(--bg-deep);
+  border: 1px solid var(--stroke-1);
+  display: flex; align-items: center; justify-content: center;
+}
+.top-song-cover img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity var(--dur-3) var(--ease);
+}
+.top-song-cover img.loaded { opacity: 1; }
+/* 占位图形垫在图片下层：图片加载完成后自然把它盖住，无需 JS 摘除 */
+.cover-ph-svg {
+  width: 18px; height: 18px; color: var(--fg-3); opacity: .55;
+}
+
+.top-song-info { flex: 1; min-width: 0; }
+.top-song-title {
+  font-size: var(--fs-md); font-weight: var(--fw-med); color: var(--fg-1);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.top-song-artist {
+  font-size: var(--fs-xs); color: var(--fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.top-song-dur {
+  font-size: var(--fs-xs); color: var(--fg-3); flex-shrink: 0;
+  font-variant-numeric: tabular-nums; min-width: 32px; text-align: right;
+}
+
+/* ── 榜单封面卡（2026-10-24）──
+   榜单分区与歌单分区统一为封面网格形态（用户定向「都做成封面网格」）。
+   行模板 songRowsHtml 保留给「查看完整榜单」弹窗；卡片与行共享同一套
+   处理器（播放/下载/加歌/收藏 + 下标+id 双重校验）。名次角标前三名高亮，
+   操作按钮悬停/键盘聚焦显形 —— 与行的「常显半透明」策略不同：卡片场景
+   悬停面积小，常显会糊成一片。 */
+.home-sec--list .list-more-btn { grid-column: 1 / -1; justify-self: start; }
+.home-song-card { cursor: pointer; min-width: 0; }
+.home-song-cover {
+  aspect-ratio: 1; border-radius: var(--r-md); position: relative; overflow: hidden;
+  background: var(--bg-deep); border: 1px solid var(--stroke-1);
+  display: flex; align-items: center; justify-content: center;
+}
+.home-song-cover-img { position: relative; display: block; width: 100%; height: 100%; }
+.home-song-cover-img img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity var(--dur-3) var(--ease);
+}
+.home-song-cover-img img.loaded { opacity: 1; }
+.home-song-cover-img .cover-ph-svg { width: 30%; height: 30%; }
+.home-song-rank {
+  position: absolute; top: 6px; left: 6px; z-index: 1;
+  min-width: 22px; height: 20px; padding: 0 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-sm); background: color-mix(in srgb, var(--bg-deep) 68%, transparent); color: var(--text);
+  font-size: 11px; font-weight: var(--fw-bold); font-variant-numeric: tabular-nums;
+}
+.home-song-rank.top3 { background: var(--accent-ui); color: var(--on-accent); }
+.home-song-hover {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-1);
+  background: color-mix(in srgb, var(--bg-deep) 50%, transparent); opacity: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+.home-song-card:hover .home-song-hover,
+.home-song-card:focus-visible .home-song-hover { opacity: 1; }
+.home-song-hover .top-song-action {
+  width: 28px; height: 28px; background: color-mix(in srgb, var(--bg-deep) 35%, transparent); color: var(--text);
+}
+.home-song-hover .top-song-action:hover {
+  background: var(--accent-ui); color: var(--on-accent);
+}
+.home-song-title {
+  font-size: var(--fs-sm); font-weight: var(--fw-med); color: var(--fg-1); margin-top: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.home-song-artist {
+  font-size: var(--fs-xs); color: var(--fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── 操作按钮组 ──
+   改版前：单个 24×24 且 opacity:0，只在 .top-song-row:hover 时显形。
+   问题有三：(1) 24px 低于 ~32px 的可点阈值；(2) 触屏无 hover，永远看不见；
+   (3) 键盘 Tab 过去时按钮存在但不可见 —— 焦点落在隐形元素上。
+   现在：常显，默认半透明（不抢注意力），hover/focus 时提满。 */
+.top-song-actions { display: flex; gap: var(--sp-1); flex-shrink: 0; }
+.top-song-action {
+  width: 32px; height: 32px; border-radius: var(--r-sm); border: none;
+  background: transparent; color: var(--fg-2); cursor: pointer;
+  line-height: 1; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  /* 0.75 而非更低的 .55：这是一个**量出来的**阈值，不是审美取舍。
+     图标属非文本内容，WCAG 1.4.11 要求对比 ≥3:1。实测（含 alpha 合成）：
+       light 主题 fg-2 @ .55 → 2.35:1  不合格
+       light 主题 fg-2 @ .75 → 3.50:1  通过
+       dark  主题 fg-2 @ .75 → 4.53:1  通过
+     .55 在浅色主题下低于阈值、按钮几乎看不见 —— 而浅色正是默认主题之一。 */
+  opacity: .75;
+  transition: opacity var(--dur-1) var(--ease), background var(--dur-1) var(--ease),
+              color var(--dur-1) var(--ease);
+}
+/* 行内操作图标：16px，颜色继承按钮的 currentColor（hover 反色无需额外规则）。
+   stroke 已在 path 上写死，这里只管盒子尺寸与不缩放。 */
+.row-icon {
+  width: 16px; height: 16px; flex-shrink: 0;
+  display: block; pointer-events: none;
+}
+/* 红心按钮沿用 favorites.js 的字符图标（♥/♡），单独给个字号让它与 SVG 图标等重 */
+.top-song-action.heart-btn { font-size: var(--fs-md); }
+.top-song-row:hover .top-song-action,
+.top-song-action:focus-visible { opacity: 1; }
+.top-song-action:hover { background: var(--accent-ui); color: var(--on-accent); }
+/* 触屏（无 hover）：没有"悬停揭示"这回事，必须始终满不透明 */
+@media (hover: none) {
+  .top-song-action { opacity: 1; }
+}
+
+/* 「查看完整榜单」入口（点击开弹窗，不再原地展开） */
+.list-more-btn {
+  margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-3);
+  width: 100%; border-radius: var(--r-md);
+  font-family: inherit; font-size: var(--fs-sm); cursor: pointer;
+  color: var(--fg-2); background: transparent;
+  border: 1px dashed var(--stroke-2);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
+              border-color var(--dur-1) var(--ease);
+}
+.list-more-btn:hover {
+  color: var(--accent-ui); border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+/* 完整榜单弹窗：复用 .playlist-modal 外壳。
+   ⚠️ 尺寸覆盖必须写在 `.playlist-modal` 基类**之后** —— 两者特异性相同
+   （都是单类选择器），靠源码顺序决出胜负。曾写在基类之前，width:640px
+   被后面的 520px 静默盖掉（实测 getBoundingClientRect().width = 520），
+   外观上无明显异常，只有量了才知道没生效。 */
+
+/* ── 歌单卡（网格容器见 .home-sec--grid） ── */
+.playlist-card {
+  cursor: pointer; display: flex; flex-direction: column; gap: var(--sp-1);
+  transition: transform var(--dur-1) var(--ease);
+}
+.playlist-card:hover { transform: translateY(-2px); }
+.playlist-cover-wrap {
+  width: 100%; aspect-ratio: 1; border-radius: var(--r-md);
+  overflow: hidden; position: relative;
+  background: var(--bg-deep); border: 1px solid var(--stroke-1);
+}
+.playlist-cover {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity var(--dur-3) var(--ease);
+}
+.playlist-cover.loaded { opacity: 1; }
+/* 歌单卡 hover 浏览遮罩 */
+.playlist-hover-play {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg-deep) 55%, transparent);
+  color: var(--fg-1);
+  font-size: var(--fs-sm); font-weight: var(--fw-semi); letter-spacing: .5px;
+  opacity: 0; transition: opacity var(--dur-1) var(--ease);
+  backdrop-filter: blur(1px);
+}
+.playlist-card:hover .playlist-hover-play { opacity: 1; }
+/* 无封面占位：与榜单行一致，用内联 SVG 而非 emoji（字体缺失时 emoji 会退化成色块） */
+.playlist-cover-ph {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--fg-3);
+}
+.playlist-cover-ph .cover-ph-svg { width: 30%; height: 30%; opacity: .4; }
+.playlist-playcount {
+  position: absolute; bottom: var(--sp-1); right: var(--sp-1); z-index: 2;
+  background: color-mix(in srgb, var(--bg-deep) 72%, transparent); color: var(--fg-1);
+  font-size: var(--fs-xs); padding: 2px var(--sp-2); border-radius: var(--r-xs);
+  backdrop-filter: blur(2px); font-variant-numeric: tabular-nums;
+}
+.playlist-name {
+  font-size: var(--fs-sm); font-weight: var(--fw-med); color: var(--fg-1);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: var(--lh-tight);
+}
+.playlist-source { font-size: var(--fs-xs); color: var(--fg-3); }
+
+/* 歌单歌曲弹窗 */
+.playlist-modal-overlay {
+  position: fixed; inset: 0; z-index: 120;
+  background: var(--scrim); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center;
+}
+.playlist-modal-overlay.hidden { display: none; }
+.playlist-modal {
+  background: var(--bg-card); border: 1px solid var(--neon-blue-dim);
+  border-radius: var(--r-lg); width: 520px; max-height: 70vh;
+  display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+/* 完整榜单弹窗：复用 .playlist-modal 外壳，只覆盖尺寸。
+   完整榜单最多 100 行、每行含封面与 4 个按钮，520px 会把标题挤成省略号，
+   故加宽到 640px 并放高到 76vh。
+   ⚠️ 必须写在这里（基类之后）——两者特异性相同（均为单类选择器），
+   靠源码顺序决出胜负。曾写在基类之前，width:640px 被后面的 520px
+   静默盖掉（实测宽度仍是 520），外观没有明显异常，只有量了才发现没生效。 */
+/* 完整榜单弹窗：行左标题右操作，宽度随视口走——1920 最大化下 640px
+   只占三分之一屏（用户实测反馈「页面太小」），上限提到 920 并在小窗
+   收缩到视口内；高度仍是 76vh。 */
+.home-chart-modal { width: min(920px, calc(100vw - 48px)); max-height: 76vh; }
+.home-chart-modal .playlist-modal-body { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+/* 「N 首」计数推到标题右侧 */
+.home-chart-count {
+  font-size: var(--fs-xs); color: var(--fg-3); margin-left: auto;
+  margin-right: var(--sp-2); font-variant-numeric: tabular-nums;
+}
+.playlist-modal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 18px; border-bottom: 1px solid var(--neon-blue-dim);
+  flex-shrink: 0;
+}
+
+/* ── 歌单详情弹窗：布局收口（2026-10-24 真机视觉检查发现）────────────
+   头部一行塞了标题 + 10 个带 inline flex-shrink:0 的动作按钮，而弹窗壳宽
+   只有 520px：按钮把标题挤成竖排（CJK 逐字换行），自己在右缘被
+   overflow:hidden 截断。修复三件事：
+     1) 壳宽随视口 min(920px, 100vw-48px) —— 首轮收口 640px 后用户在
+        1920 最大化下仍反馈「还是很小」（多选工具栏 7 个按钮挤到换行），
+        与 .home-chart-modal 同一处方；内联 max-width 同步抬到 920；
+     2) 头部允许换行（row-gap 补行距），标题禁止折行 —— 换行后按钮不再
+        挤压标题，慢袋兜底；
+     3) 过滤行在多选模式显形 4 个额外按钮时会把 flex:1;min-width:0 的
+        输入框挤成不可用的窄条（实测渲染成黑块）—— 输入框给 180px 最小
+        可用宽度（写在 index.html 内联样式上，与该行其他内联样式同处）。 */
+#playlistDetailModal .playlist-modal { width: min(920px, calc(100vw - 48px)); }
+/* 平台歌单弹窗（首页歌单卡点入）：曾无覆盖、吃基类 520px —— 1920 最大化下
+   工具栏（播放全部/订阅/加入队列/存为歌单…）挤到换行（用户实测截图）。
+   与歌单详情弹窗同一处方。 */
+#playlistModal .playlist-modal { width: min(920px, calc(100vw - 48px)); }
+#playlistDetailModal .playlist-modal-header { flex-wrap: wrap; row-gap: var(--sp-2); }
+#playlistDetailModal .playlist-modal-title { white-space: nowrap; }
+
+/* ── ② 歌单详情右侧抽屉（升级清单 010 原型定稿方向）───────────────
+   从居中弹窗改右滑抽屉：点开歌单时列表上下文保留（010 原型已预演）。
+   几何全在此一处（index.html 行内样式已移除，避免第二真相源）；
+   modal 契约属性（data-modal / data-modal-close / 背景点击关闭）原样
+   保留——Esc 与注册表行为零改动。遮罩减淡：抽屉语义下背景仍可见，
+   全屏压暗反而破坏「列表还在」的感知。 */
+#playlistDetailModal {
+  align-items: stretch;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--bg-deep) 30%, transparent);
+  backdrop-filter: none;
+}
+.playlist-detail-drawer {
+  /* base.css:570 的基类把 .playlist-modal 定为 position:fixed（历史遗留），
+     fixed 元素在 flex 容器里按「静态位」摆放——1100px 窗口碰巧右贴，
+     最大化后偏 18px/右缘 3px（QA 合并核验轮实测抓到）。这里显式锚定
+     top/right/bottom，几何完全确定，不再依赖任何「碰巧」；高度交给
+     top+bottom 撑出，height 不写。 */
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  width: min(420px, calc(100vw - 32px));
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  border-right: none;
+  border-radius: var(--r-lg) 0 0 var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  animation: pl-drawer-in var(--dur-3) var(--ease-out);
+}
+@keyframes pl-drawer-in {
+  from { transform: translateX(48px); opacity: .35; }
+  to   { transform: none; opacity: 1; }
+}
+/* 上方 #playlistDetailModal .playlist-modal { width: min(920px…) } 是
+   居中时代的宽度覆盖；抽屉类以双类特异性压回，不再动那条历史规则 */
+#playlistDetailModal .playlist-detail-drawer { width: min(420px, calc(100vw - 32px)); }
+.playlist-modal-title { font-size: 14px; font-weight: 600; }
+.playlist-modal-close {
+  width: 26px; height: 26px; border-radius: var(--r-sm); border: none;
+  background: transparent; color: var(--neon-dim); cursor: pointer;
+  font-size: 14px; display: flex; align-items: center; justify-content: center;
+}
+.playlist-modal-close:hover { background: var(--red); color: white; }
+/* 打开弹窗时会把焦点移到关闭按钮（键盘用户的逃生口）。但鼠标用户不该看到
+   一圈孤零零的焦点环 —— 用 :focus-visible 只在**键盘**触发时显形，
+   与 .top-song-action / .plat-chip 的处理保持一致。 */
+.playlist-modal-close:focus { outline: none; }
+.playlist-modal-close:focus-visible {
+  outline: 2px solid var(--focus-ring); outline-offset: 2px;
+}
+.playlist-modal-body {
+  overflow-y: auto; padding: 8px 12px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+
+/* 加载中 */
+.loading {
+  display: flex; align-items: center; justify-content: center;
+  padding: 40px; gap: var(--sp-2); color: var(--neon-dim);
+}
+.spinner {
+  width: 20px; height: 20px; border: 2px solid var(--neon-blue-dim);
+  border-top-color: var(--accent); border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 歌曲行 */
+.song-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 8px 12px; border-radius: var(--r-md);
+  transition: background .12s; cursor: default;
+  border: 1px solid transparent;
+}
+.song-row:hover { background: var(--bg-hover); border-color: var(--neon-blue-dim); }
+.song-row.playing { background: var(--accent-soft); border-color: var(--accent-line); }
+
+.song-cover {
+  width: 44px; height: 44px; border-radius: var(--r-md); object-fit: cover;
+  flex-shrink: 0; background: var(--bg-deep);
+  border: 1px solid var(--neon-blue-dim);
+}
+.song-cover-ph {
+  width: 44px; height: 44px; border-radius: var(--r-md); flex-shrink: 0;
+  background: var(--bg-deep); border: 1px solid var(--neon-blue-dim);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--neon-dim); font-size: 18px;
+}
+
+.song-info { flex: 1; min-width: 0; }
+.song-title {
+  font-size: 13.5px; font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; color: var(--neon-text);
+  margin-bottom: 3px;
+}
+.song-meta {
+  font-size: 12px; color: var(--neon-dim); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.song-duration {
+  font-size: 12px; color: var(--neon-dim); flex-shrink: 0;
+  width: 44px; text-align: right;
+}
+.source-badge {
+  font-size: 10px; padding: 2px 6px; border-radius: var(--r-xs);
+  flex-shrink: 0; font-weight: 600; letter-spacing: .3px;
+  /* 平台配色来自 manifest.badge：utils.js 的 applyPlatformBadgeTheme() 运行时注入
+     `.badge-<id>{--badge-bg:…;--badge-fg:…;--badge-border:…}`，此处只消费变量。
+     原来 8 条配色写死在本文件，新增平台忘补**不报错**、只静默掉默认色；
+     变量化后「没有配色」由契约测试断言（见 test/platform-contract.test.js）。
+     下方默认值是"平台清单尚未就绪"（无头验证台 / IPC 失败）时的回落色。
+     ⚠️ 必须用 base.css 里**真实存在**的令牌：曾误写 var(--elev-2)，
+        它在本仓不存在 ⇒ 整条声明失效、背景变透明（实测 getComputedStyle 得
+        rgba(0,0,0,0)）。本仓的底色令牌是 --bg-deep/--bg-card/--bg-hover/--bg-input。 */
+  background: var(--badge-bg, var(--bg-hover));
+  color: var(--badge-fg, var(--text-dim));
+  border: 1px solid var(--badge-border, var(--border));
+}
+/* 「音源可能不全」提示徽标（见 sourceError.js 的 isLowYield）：挂在已知低命中平台的
+   结果行尾，提醒用户别抱太高预期。这是平台策略层面的提示，不代表这一首一定失败 ——
+   具体原因仍由播放那一刻的 sourceErrorText 给出。 */
+.source-hint {
+  font-size: 10px; line-height: 1.6; padding: 2px 6px; border-radius: var(--r-xs);
+  flex-shrink: 0; font-weight: 500; letter-spacing: .2px;
+  color: var(--c-warn);
+  background: color-mix(in srgb, var(--c-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-warn) 26%, transparent);
+  white-space: nowrap;
+}
+/* 失败原因徽标（队列行 + 历史行同一份渲染，见 diagnose.js 的 failureTagHtml）：
+   字色由内联 style 给（语义色跟着码表走），这里只管外形。
+   ⚠️ 老写法把底色边框拼成 `var(--neon-orange)22` —— CSS 变量不能这么串字面量，
+      那两条声明从来没生效过，徽标一直是"只有颜色的几个字"。这里改用 color-mix 补上意图。 */
+.fail-tag {
+  display: inline-block; font-size: 10px; font-weight: 600; line-height: 1.6;
+  padding: 0 6px; border-radius: var(--r-xs); margin-left: 6px; white-space: nowrap;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.album-link { color:var(--text-muted);cursor:pointer;border-bottom:1px dashed var(--border);transition:color .2s; }
+.album-link:hover { color:var(--accent);border-bottom-color:var(--accent); }
+
+.eq-preset-btn { transition:all .2s; }
+.eq-preset-btn:hover { border-color:var(--accent) !important; background:var(--accent-glow) !important; }
+.eq-preset-active { border-color:var(--neon-cyan) !important; background:var(--neon-cyan-dim) !important; color:var(--neon-cyan) !important; box-shadow: none; }
+.eq-bypassed { opacity:.5; filter:grayscale(.6); }
+/* ── 平台徽标配色（v3）──────────────────────────────────
+   原先此处有 8 条 `.badge-<id>{background/color/border}` 硬编码规则。
+   现改为 manifest.badge → 运行时 CSS 变量注入，规则收敛到上面的 .source-badge。
+   这 8 家的配色值原样搬进了各自的 src/api/platforms/<id>.js，视觉零变化。
+   加平台不再需要碰本文件；忘配 badge 会被 test/platform-contract.test.js 拦下。
+   （配色同屏可区分性约束一并搬进 manifest 注释：kugou 取青绿以别于 bilibili 天蓝 /
+   kuwo 蓝；migu 取紫；fivesing 琥珀橙、soda 粉 —— 八色两两可区分。） */
+
+.song-actions { display: flex; gap: var(--sp-1); flex-shrink: 0; }
+.action-btn {
+  width: 30px; height: 30px; border-radius: var(--r-sm); border: 1px solid var(--neon-blue-dim);
+  background: transparent; color: var(--neon-dim); cursor: pointer; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all .15s;
+}
+.action-btn:hover { border-color: var(--accent); color: var(--accent2); background: var(--accent-soft); }
+.action-btn.download-btn:hover { background: var(--accent); border-color: var(--accent); color: white; }
+
+/* ── 分页 ───────────────────────────────────────────── */
+.pagination { display: flex; gap: var(--sp-1); justify-content: center; align-items: center; }
+.page-btn {
+  padding: 5px 12px; border-radius: var(--r-sm); border: 1px solid var(--neon-blue-dim);
+  background: var(--bg-card); color: var(--neon-dim); cursor: pointer;
+  font-size: 12px; transition: all .15s;
+}
+.page-btn:hover { border-color: var(--accent); color: var(--neon-text); }
+.page-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+.page-btn:disabled { opacity: .3; cursor: default; }
+
+/* ── 歌曲行 checkbox ───────────────────────────────── */
+.song-checkbox {
+  width: 15px; height: 15px; cursor: pointer; flex-shrink: 0;
+  margin: 0 4px 0 2px; accent-color: var(--accent);
+  display: none; /* 默认隐藏，批量模式下显示 */
+}
+/* 批量选择模式：显示 checkbox */
+.batch-mode .song-checkbox { display: block; }
+.batch-mode .song-row { cursor: pointer; }
+
+/* ── 歌单详情拖拽排序───────────────────────── */
+.pl-drag-handle {
+  flex-shrink: 0; width: 18px; text-align: center; user-select: none;
+  color: var(--neon-dim); font-size: 14px; cursor: grab;
+}
+.pl-drag-handle:active { cursor: grabbing; }
+.song-row.pl-dragging { opacity: .4; }
+.song-row.pl-drag-over { box-shadow: inset 0 2px 0 var(--accent); background: var(--bg-card); }
+

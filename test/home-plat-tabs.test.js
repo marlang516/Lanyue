@@ -8,10 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { HOME_PLAT_LS_KEY, nextPlatTab, normalizePlatTab, platIdsOf } from '../src/renderer/js/homePlatTabs.js';
+import { readContentCss } from './helpers/contentCss.js';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const HOME = read('../src/renderer/js/views/home.js');
-const CSS = read('../src/renderer/styles/content.css');
+// content.css 已按功能域拆分（2026-12-03），断言跨件与顺序无关
+const CSS = readContentCss();
 const HTML = read('../src/renderer/index.html');
 
 const IDS = ['netease', 'qq', 'bilibili', 'kugou'];

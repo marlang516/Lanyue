@@ -1,0 +1,241 @@
+/* Split from content.css (2026-12-03). Load order in index.html defines cascade order - do not reorder. */
+/* ── 用户歌单页面 ──────────────────────────────────── */
+.user-playlist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-4);
+  padding: 4px 0;
+}
+.playlist-card-cover {
+  width: 100%; aspect-ratio: 1; border-radius: var(--r-lg);
+  overflow: hidden; position: relative;
+  background: var(--bg-deep); border: 1px solid var(--neon-blue-dim);
+}
+.playlist-card-cover img { width: 100%; height: 100%; object-fit: cover; }
+.playlist-card-placeholder {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 40px; background: var(--bg-card);
+}
+.playlist-card-overlay {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  padding: 6px 8px; background: linear-gradient(transparent, color-mix(in srgb, var(--bg-deep) 70%, transparent));
+  display: flex; align-items: center; justify-content: flex-end;
+}
+.playlist-card-count { font-size: 11px; color: var(--fg-1); }
+.playlist-card-info { padding: 4px 2px 0; }
+.playlist-card-name {
+  font-size: 13px; font-weight: 500; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.playlist-card-desc {
+  font-size: 11px; color: var(--text-muted); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.playlist-card-actions {
+  display: flex; gap: var(--sp-1); padding-top: 4px;
+  opacity: 0; transition: opacity .15s;
+}
+.playlist-card:hover .playlist-card-actions { opacity: 1; }
+.playlist-detail-meta { min-height: 28px; }
+.playlist-select-item {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 10px 12px; border-radius: var(--r-md); cursor: pointer;
+  transition: background .15s;
+}
+.playlist-select-item:hover { background: var(--bg-hover); }
+.playlist-select-icon { font-size: 20px; }
+.playlist-select-name { flex: 1; font-size: 13px; color: var(--text); }
+.playlist-select-count { font-size: 11px; color: var(--text-muted); }
+
+/* ── 均衡器 ─────────────────────────────────────────── */
+.eq-controls {
+  display: flex; gap: 2px; align-items: flex-end; justify-content: center;
+  padding: 6px 4px; background: var(--bg-deep); border-radius: var(--r-md);
+  overflow-x: auto;
+}
+.eq-band {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  min-width: 28px;
+}
+.eq-val { font-size: 8px; color: var(--neon-cyan); min-width: 24px; text-align: center; }
+.eq-slider {
+  -webkit-appearance: none; appearance: none;
+  width: 28px; height: 4px;
+  background: var(--neon-blue-dim); border-radius: var(--r-xs); outline: none;
+  writing-mode: vertical-lr; direction: rtl;
+}
+.eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--neon-cyan); cursor: pointer;
+}
+.eq-freq { font-size: 8px; color: var(--text-muted); }
+
+/* ── 重命名预览 ─────────────────────────────────────── */
+.rename-preview {
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  background: var(--bg-deep); border-radius: var(--r-xs);
+}
+.rename-preview-item { color: var(--neon-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── 下载路径模板 ──────────────────────────────────── */
+.dl-template-item {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--bg-input); border: 1px solid var(--border);
+  transition: border-color .15s;
+}
+.dl-template-item.active { border-color: var(--neon-cyan); background: var(--bg-hover); }
+.dl-template-info { flex: 1; cursor: pointer; overflow: hidden; }
+/* 只有这一块是热区（外层 .dl-template-item 没有 cursor），故反馈挂在名字上 */
+.dl-template-info:hover .dl-template-name { color: var(--accent-ui); }
+.dl-template-name { font-size: 13px; color: var(--text); font-weight: 500; display: flex; align-items: center; gap: var(--sp-1); }
+.dl-template-badge { font-size: 10px; padding: 1px 6px; border-radius: var(--r-md); background: var(--neon-cyan); color: #000; font-weight: normal; }
+.dl-template-path { font-size: 11px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: monospace; }
+.dl-template-actions { display: flex; gap: var(--sp-1); opacity: 0; transition: opacity .15s; }
+.dl-template-item:hover .dl-template-actions { opacity: 1; }
+
+/* ── 红心收藏 ───────────────────────────────────── */
+/* 已收藏的心常驻高亮，不受行的 hover-reveal 影响 */
+.heart-btn { color: var(--neon-dim); font-size: 15px; line-height: 1; }
+.heart-btn:hover { color: var(--neon-pink); }
+.heart-btn.fav-on { color: var(--neon-pink); opacity: 1; }
+.heart-btn.fav-on:hover { color: var(--neon-dim); }
+.top-song-action.heart-btn { font-size: 13px; }
+
+/* ── 分平台音质 ───────────────────────────────────────── */
+.quality-map {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--sp-2) var(--sp-3); padding: 12px 14px; margin: 0 0 14px;
+  background: var(--bg-card); border: 1px solid var(--neon-blue-dim); border-radius: var(--r-md);
+}
+.quality-map-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.quality-map-name {
+  font-size: 12.5px; color: var(--neon-dim); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quality-map-row--fixed .quality-map-name { opacity: .6; }
+.quality-map-select { min-width: 0; max-width: 122px; flex: 0 1 auto; }
+
+/* ── 订阅更新 ───────────────────────────────────────────── */
+.sub-card {
+  background: var(--bg-card); border: 1px solid var(--neon-blue-dim);
+  border-radius: var(--r-md); padding: 12px 14px; margin-bottom: 12px;
+}
+.sub-card-unread { border-color: var(--neon-cyan); }
+.sub-card-head { display: flex; align-items: center; gap: var(--sp-2); }
+.sub-card-title { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sub-kind {
+  font-size: 10px; padding: 1px 7px; border-radius: var(--r-md); flex-shrink: 0;
+  background: var(--bg-hover); color: var(--neon-dim);
+}
+.sub-name { font-size: 13.5px; color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub-card-actions { display: flex; gap: var(--sp-1); flex-shrink: 0; }
+.sub-card-meta {
+  display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-top: 6px;
+  font-size: 11px; color: var(--text-muted);
+}
+.sub-error { color: var(--red, #ff5370); }
+.sub-seeded { color: var(--neon-dim); }
+.sub-auto {
+  display: inline-flex; align-items: center; gap: var(--sp-1); margin-top: 8px;
+  font-size: 11.5px; color: var(--neon-dim); cursor: pointer;
+  transition: color var(--dur-2) var(--ease);
+}
+.sub-auto:hover { color: var(--accent-ui); }
+.sub-new { margin-top: 10px; border-top: 1px dashed var(--neon-blue-dim); padding-top: 8px; }
+.sub-new-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  font-size: 12px; color: var(--neon-cyan);
+}
+.sub-new-actions { display: flex; gap: var(--sp-1); }
+.sub-new-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.sub-new-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  font-size: 11.5px; color: var(--text); overflow: hidden;
+}
+.sub-new-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub-new-dl { flex-shrink: 0; padding: 1px 8px; }
+.sub-new-artist { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.sub-new-more { font-size: 11px; color: var(--text-muted); }
+.pl-toolbar-actions .sub-on { color: var(--neon-cyan); border-color: var(--neon-cyan); }
+
+/* ── 剪贴板识别通知条（clipboardWatch → clipboard-link 事件）────── */
+.clip-banner {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  z-index: 1200; display: flex; align-items: center; gap: var(--sp-3);
+  padding: 10px 16px; border-radius: var(--r-lg);
+  background: var(--bg-deep); border: 1px solid var(--neon-cyan);
+  box-shadow: var(--shadow-md);
+  font-size: 13px; color: var(--neon-text);
+  animation: clipBannerIn var(--dur-2) var(--ease);
+}
+.clip-banner .clip-banner-text { white-space: nowrap; }
+@keyframes clipBannerIn {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ── 首启动新手引导浮层（views/welcome.js 动态挂载） ─────── */
+.welcome-overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  background: var(--scrim); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center;
+  animation: fade-in var(--dur-2) var(--ease);
+}
+.welcome-panel {
+  width: min(560px, 92vw); max-height: 86vh; overflow-y: auto;
+  background: var(--bg-deep); border: 1px solid var(--border);
+  border-radius: var(--r-xl); padding: 28px 30px;
+  box-shadow: var(--shadow-lg);
+}
+.welcome-title { font-size: 20px; font-weight: 700; color: var(--neon-text); }
+.welcome-sub { font-size: 13px; color: var(--neon-dim); margin: 4px 0 18px; }
+.welcome-card {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 12px 14px; margin-bottom: 10px;
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.welcome-card-icon { font-size: 22px; flex-shrink: 0; }
+.welcome-card-body { flex: 1; min-width: 0; }
+.welcome-card-title { font-size: 14px; font-weight: 600; color: var(--neon-text); }
+.welcome-card-desc { font-size: 12px; color: var(--neon-dim); margin-top: 2px; line-height: 1.5; }
+.welcome-btn { flex-shrink: 0; font-size: 12px; padding: 6px 12px; }
+.welcome-hint { font-size: 12px; color: var(--neon-dim); margin: 12px 2px 16px; line-height: 1.6; }
+.welcome-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* ── 列表下载状态徽标（dlStatus.js，搜索/歌单行共用） ─────── */
+.dl-badge {
+  flex-shrink: 0; font-size: 11px; padding: 2px 8px;
+  border-radius: var(--r-full); border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dl-badge-queued { color: var(--neon-dim); border-color: var(--neon-dim); }
+.dl-badge-downloading { color: var(--neon-cyan); border-color: var(--neon-cyan); }
+.dl-badge-done { color: var(--neon-green); border-color: var(--neon-green); }
+
+/* 搜索页键盘导航高亮 */
+.suggestion-item.kbd-active,
+.search-history-item.kbd-active { background: var(--bg-hover); }
+.song-row.kbd-focus {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--neon-cyan);
+}
+
+/* 拖拽音乐链接投放提示层 */
+.drop-zone {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--accent-ui) 5%, transparent);
+  border: 2px dashed var(--neon-cyan);
+  pointer-events: none;
+  animation: fade-in var(--dur-2) var(--ease);
+}
+.drop-zone-inner {
+  padding: 10px 22px; border-radius: var(--r-lg);
+  background: var(--bg-card); border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan); font-size: 14px; font-weight: 600;
+}
+

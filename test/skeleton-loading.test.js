@@ -21,6 +21,8 @@ const path = require('node:path');
 
 const R = (...p) => path.join(__dirname, '..', 'src', 'renderer', ...p);
 const read = (...p) => fs.readFileSync(R(...p), 'utf8').replace(/\r\n/g, '\n');
+// content.css 已按功能域拆分（2026-12-03）：骨架规则跨件，统一由 helper 拼接
+const { readContentCss } = require('./helpers/contentCss');
 
 // skeleton.js 是纯字符串生成（不碰 document、不碰 api），node 下可直接动态导入
 const load = async () => import('../src/renderer/js/skeleton.js?tc=' + Math.random());
@@ -181,7 +183,8 @@ test('占位提前了就得负责收回：链接交给弹窗展示时不许留�
 // ── CSS：尺寸必须与真实行同源 ───────────────────────────
 
 function firstRuleNum(cssFile, selector, prop) {
-  const css = read(...cssFile.split('/'));
+  // content.css 拆件（2026-12-03）走 helper 拼接；其余 CSS 仍按原路径读
+  const css = cssFile.includes('content.css') ? readContentCss() : read(...cssFile.split('/'));
   const i = css.indexOf(selector);
   assert.ok(i > 0, `未找到 CSS 选择器 ${selector}`);
   const block = css.slice(i, css.indexOf('}', i));
@@ -191,7 +194,7 @@ function firstRuleNum(cssFile, selector, prop) {
 }
 
 test('骨架缩略图默认 36px 走 --skel-thumb 变量（形状由修饰类决定）', () => {
-  const css = read('styles', 'content.css');
+  const css = readContentCss();
   assert.ok(/\.skel-avatar\s*{[^}]*width:\s*var\(--skel-thumb,\s*36px\)/.test(css),
     '.skel-avatar 的宽高必须由 --skel-thumb 提供，默认 36px 保持首页榜单原样');
 });
@@ -213,12 +216,12 @@ test('四种行骨架的封面尺寸与真实行完全一致（否则骨架自�
 });
 
 test('歌手骨架跟真实行一样是圆头像', () => {
-  const css = read('styles', 'content.css');
+  const css = readContentCss();
   assert.ok(/\.skel-row--singer\s+\.skel-avatar\s*{[^}]*border-radius:\s*50%/.test(css),
     '.singer-avatar 是 50% 圆，骨架用方角会显出形状差');
 });
 
 test('骨架状态文字有独立样式且用弱化色（不与 empty-state 抢层级）', () => {
-  const css = read('styles', 'content.css');
+  const css = readContentCss();
   assert.ok(/\.skel-cap\s*{/.test(css), '缺 .skel-cap 样式：默认无字号会盖过骨架的分量');
 });

@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readContentCss } from './helpers/contentCss.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SUB_JS = readFileSync(path.join(ROOT, 'src/renderer/js/views/subscriptions.js'), 'utf8');
-const CSS = readFileSync(path.join(ROOT, 'src/renderer/styles/content.css'), 'utf8');
+// content.css 已按功能域拆分（2026-12-03），统一由 helper 拼接读取
+const CSS = readContentCss();
 const PALETTE_JS = readFileSync(path.join(ROOT, 'src/renderer/js/commandPalette.js'), 'utf8');
 
 function fresh() {

@@ -27,6 +27,8 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+// content.css 已按功能域拆分（2026-12-03）：.fail-tag 所在的拆件由 helper 统一拼接
+const { readContentCss } = require('./helpers/contentCss');
 const fresh = () => import(`../src/renderer/js/diagnose.js?ck=${Math.random()}`);
 
 /** diagnose 码表里的全部平台回写码（与 src/shared/errors.js 的取流侧码对齐） */
@@ -133,7 +135,7 @@ test('鉴权三码在渲染层只许出现在 diagnose.js 一处', () => {
 });
 
 test('徽标外观由 .fail-tag 一处定义，且不再出现 var(...)22 这种拼不出色的死声明', () => {
-  const css = read('src/renderer/styles/content.css');
+  const css = readContentCss();
   const at = css.indexOf('.fail-tag');
   assert.ok(at > -1, '.fail-tag 规则缺失');
   assert.equal((css.match(/\.fail-tag\s*\{/g) || []).length, 1, '.fail-tag 规则应恰好一处');

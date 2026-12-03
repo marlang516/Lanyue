@@ -36,6 +36,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeDomStub, findClass, dispatchKey, flush } from './helpers/dom-stub.js';
+// content.css 已按功能域拆分（2026-12-03）：.welcome-overlay 所在拆件由 helper 拼接
+import { readContentCss } from './helpers/contentCss.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const R = (...p) => path.join(ROOT, 'src', 'renderer', ...p);
@@ -160,7 +162,7 @@ test('形状钉：引导层自带 dialog 语义、动作零内联 onclick、层�
   assert.ok(/aria-modal/.test(src), '需要 aria-modal');
   assert.ok(!/onclick\s*=/.test(src), '内联 onclick 绝迹——动作走 data-welcome + 事件委托（可测性 + 176 的内联桥纪律）');
   assert.ok(/data-welcome/.test(src), '委托契约的挂点必须存在');
-  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'styles', 'content.css'), 'utf8').replace(/\r\n/g, '\n');
+  const css = readContentCss();
   const rule = css.match(/\.welcome-overlay\s*{[^}]*}/);
   assert.ok(rule, 'content.css 里找不到 .welcome-overlay 规则');
   assert.ok(/z-index:\s*var\(--z-overlay\)/.test(rule[0]),
