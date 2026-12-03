@@ -449,6 +449,8 @@ test('设置页露出交叉档位，prefs 键进白名单', async () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
   const settings = read('../src/renderer/app/stores/settings.ts');
   assert.match(view, /无缝交叉/);
+  assert.match(view, /不会启用两首歌重叠淡入淡出/);
+  assert.doesNotMatch(view, /自动连播也会在当前曲结束前交叉/);
   assert.match(view, /CROSSFADE_STEPS/);
   assert.match(view, /changeCrossfade/);
   assert.match(settings, /setCrossfadeMs/);
