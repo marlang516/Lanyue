@@ -169,10 +169,9 @@ let xfade: CrossfadeSession | null = null;
 /** 交接进行中：这段时间元素的 pause/play 不是用户操作。 */
 let handoffSeal = false;
 /**
- * 冷切歌：新流还在备用元素上取流 / play。
- * 这段时间当前元素继续出声；它若 ended 不能再 next，否则会连跳。
+ * 冷切歌请求拥有的 ended 保护：最新请求 settling 前，当前元素 ended 不推进队列。
  */
-let coldSeal = false;
+let coldSealOwner = 0;
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 let openingEl: HTMLAudioElement | null = null;
 
@@ -449,7 +448,7 @@ function createBoundAudio(): HTMLAudioElement {
   a.addEventListener('ended', () => {
     if (handoffSeal) return;
     // 冷切歌还在等备用元素出声：当前曲播完也不往前跳，等新流接上或失败收口。
-    if (coldSeal && a === activeEl) return;
+    if (coldSealOwner && a === activeEl) return;
     if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
     if (a !== activeEl) return;
     next(true);
@@ -464,7 +463,7 @@ function createBoundAudio(): HTMLAudioElement {
       return;
     }
     // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
-    if (coldSeal && a !== activeEl) return;
+    if (coldSealOwner && a !== activeEl) return;
     if (a !== activeEl) return;
     player.error = '播放失败：音源不可达或已过期';
     player.playing = false;
@@ -1100,7 +1099,11 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     !switching
     && shouldHoldCurrentAudio()
     && !bufferedElement(s, player.quality);
+  const inheritsColdSeal = coldSealOwner !== 0;
   const reqId = ++_reqSeq;
+  // Transfer pending ended protection to this request so an older finally cannot
+  // clear it, and keep it through this request's own activation or failure.
+  coldSealOwner = holdCurrent || inheritsColdSeal ? reqId : 0;
   player.error = '';
   player.loading = true;
 
@@ -1116,7 +1119,6 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     if (!(switching && sameSong)) void loadLyricsFor(s);
   }
 
-  if (holdCurrent) coldSeal = true;
   try {
     // hold 住即将播放的这首，避免「索引已经挪过去」把正在飞的预取拆掉。
     // 冷切歌占着当前这首时先不动邻居表，成功后再按新索引预热。
@@ -1160,7 +1162,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       player.error = errorMessage(e) || (s.filePath ? '本地文件播放失败' : '播放异常');
     }
   } finally {
-    if (holdCurrent && reqId === _reqSeq) coldSeal = false;
+    if (coldSealOwner === reqId) coldSealOwner = 0;
     if (reqId === _reqSeq) player.loading = false;
   }
 }

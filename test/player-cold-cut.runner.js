@@ -83,7 +83,11 @@ function delay(ms) {
 g.window.__LY_MOCK__ = {
   async getDownloadUrlSmart(song) {
     calls.push({ op: 'url', id: String(song.id), at: Date.now() });
-    await delay(song.id === 'slow-latest' ? 360 : RESOLVE_MS);
+    await delay(
+      song.id === 'slow-latest' ? 360
+        : song.id === 'race-cold-a' ? 300
+          : RESOLVE_MS,
+    );
     if (song.id === 'bad' || String(song.id).startsWith('bad')) return { error: '无版权' };
     return { url: `https://cdn.example/${song.id}.mp3`, source: song.source, id: song.id };
   },
@@ -204,5 +208,46 @@ assert.equal(player.current.id, 'g', '旧请求结束不能解除最新冷切请
 await Promise.all([oldRequest, latestRequest]);
 await waitFor(() => player.current && player.current.id === 'slow-latest' && audible(), '接到最新冷切请求');
 assert.notEqual(player.current.id, 'after-latest', '不能因旧请求清除保护而推进到下一首');
+
+// —— 冷请求 A 被缓冲好的 B 取代后，A 不能把 B 的 ended 永久封住 ——
+await playFromList([song('race-anchor'), song('race-buffered'), song('race-next')], 0);
+await waitFor(
+  () => player.current && player.current.id === 'race-anchor' && elOf('race-buffered')?.paused,
+  '预热 race-buffered',
+);
+const coldA = playSong(song('race-cold-a'), { index: 1, forceHard: true });
+await delay(20);
+assert.equal(player.current.id, 'race-anchor', '冷请求 A 等待时保留当前曲标题');
+const anchorEl = audible();
+anchorEl.emit('ended');
+await Promise.resolve();
+assert.equal(player.current.id, 'race-anchor', '冷请求 A 未完成时应抑制当前曲 ended');
+
+const bufferedBEl = elOf('race-buffered');
+const playBufferedB = bufferedBEl.play.bind(bufferedBEl);
+bufferedBEl.play = () => new Promise((resolve, reject) => {
+  setTimeout(() => playBufferedB().then(resolve, reject), 100);
+});
+const bufferedB = playSong(song('race-buffered'), { index: 1, forceHard: true });
+await delay(20);
+assert.equal(player.current.id, 'race-buffered', 'B 开始过渡后标题已更新');
+assert.equal(anchorEl.paused, true, 'B 开始接管后旧元素应停放');
+assert.equal(bufferedBEl.paused, true, 'B 的 play() 尚未完成');
+bufferedBEl.emit('ended');
+await Promise.resolve();
+assert.equal(player.current.id, 'race-buffered', 'B 过渡期间仍应抑制 active 元素的 ended');
+await bufferedB;
+await waitFor(
+  () => player.current && player.current.id === 'race-buffered' && audible()?.src.includes('lanyue-stream://race-buffered'),
+  '缓冲好的 B 成为当前曲',
+);
+await coldA;
+const nextBeforeEnded = player.current.id;
+audible().emit('ended');
+await waitFor(
+  () => player.current && player.current.id === 'race-next',
+  '冷请求 A 过期后，B ended 应推进队列',
+);
+assert.notEqual(player.current.id, nextBeforeEnded, '过期冷请求不能残留 ended 封印');
 
 console.log('player cold cut runner ok');
