@@ -32,12 +32,12 @@ jobs:
     name: Lint & Unit Tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Node 22：package-lock 是 lockfileVersion 3，且 urlGuard 的
       # makePinnedLookup 需要 Node 20+ 的 autoSelectFamily 双形态回调
       # （见 src/utils/urlGuard.js）—— 用 Node 18 会在这里假失败。
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -145,7 +145,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           for ($i = 1; $i -le 3; $i++) {
-            $out = node --test --test-concurrency=2 "test/*.test.js" 2>&1
+            $out = node --test --test-concurrency=2 "test/*.test.js" "test/!(quarantine)/**/*.test.js" 2>&1
             $code = $LASTEXITCODE
             $out | Out-File -FilePath "attempt-$i.tap.txt" -Encoding utf8
             Set-Content -Path "attempt-$i.exit" -Value $code -Encoding ascii
@@ -227,9 +227,9 @@ jobs:
     runs-on: windows-latest
     needs: lint-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -265,7 +265,7 @@ jobs:
       # 不足以复现，因此保留完整解包目录。
       - name: Upload artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: win-unpacked-${{ github.sha }}
           path: .preview/release-smoke/win-unpacked

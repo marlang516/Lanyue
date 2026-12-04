@@ -12,7 +12,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { ALLOWED_PREF_KEYS } = require('../src/main/ipc/prefs');
+const { ALLOWED_PREF_KEYS, READABLE_PREF_KEYS } = require('../src/main/ipc/prefs');
+const prefsUtils = require('../src/utils/prefs');
 
 const RENDERER = path.join(__dirname, '../src/renderer');
 // 设置视图已拆成多文件：GENERAL_PREFS 登记表住在 views/settings/general.js；
@@ -61,5 +62,77 @@ test('7f134d4 补录的 9 个键已在白名单（曾经静默被拒的设置项
     'autoLyric', 'autoCover', 'dismissedSongs', 'lyricsVisible', 'lyricOverrides',
   ]) {
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 未进 ALLOWED_PREF_KEYS`);
+  }
+});
+
+// ── 读侧白名单（get-pref）───────────────────────────────
+// 写侧有白名单、读侧没有，等于「写不进来的键照样读得走」：被 XSS 的渲染层能读走
+// 本机 prefs.json 里的任何一项（凭证键 aiMusicApiKey 更是解回明文）。
+// 读侧白名单的键必须等于渲染层**真的读**的键：少一个 = 那个设置读不回来，
+// 多一个 = 白给的面子（没人读，却把一个键挂在了可读面上）。
+//
+// 扫描器认两种形态：字面量调用点（getPref('theme')）与键常量
+// （const X = 'theme' 后 getPref(X)）；设置页 GENERAL_PREFS 的键经 cfg.key 传入，
+// 扫不出调用点，单独并进来。
+function rendererReadPrefKeys() {
+  const sources = walkRendererSources(RENDERER).map((f) => ({
+    file: f,
+    src: fs.readFileSync(f, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/[^\n]*/g, '$1'),
+  }));
+  // 键常量表：名字 → 字面量值。只收含大写字母的标识符，避开 cfg/key 这类局部变量。
+  const consts = new Map();
+  for (const { src } of sources) {
+    for (const m of src.matchAll(/(?:export\s+)?const\s+([A-Za-z0-9_]*[A-Z][A-Za-z0-9_]*)\s*=\s*'([A-Za-z0-9_]+)'/g)) {
+      if (!consts.has(m[1])) consts.set(m[1], m[2]);
+    }
+  }
+  const keys = new Set();
+  for (const { src } of sources) {
+    for (const m of src.matchAll(/\bgetPref\w*\(\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/\bgetPref\w*\(\s*"([A-Za-z0-9_]+)"/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/callSafe(?:<[^>]*>)?\(\s*'getPref'\s*,\s*\[\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/\bgetPref\w*\(\s*([A-Za-z0-9_]+)/g)) {
+      const v = consts.get(m[1]);
+      if (v) keys.add(v);
+    }
+  }
+  const block = readSettingsView().match(/const GENERAL_PREFS = \{[\s\S]*?\n\};/);
+  assert.ok(block, '未找到设置页 GENERAL_PREFS 登记表（改名或挪走时请同步本测试）');
+  for (const m of block[0].matchAll(/key:\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+  return keys;
+}
+
+test('渲染层读的每个 pref 键都在读侧白名单里（读不到 = 那个设置读不回来）', () => {
+  const missing = [...rendererReadPrefKeys()]
+    .filter((k) => !READABLE_PREF_KEYS.has(k))
+    .sort();
+  assert.deepEqual(missing, [], '这些键渲染层在读，却不在 get-pref 读白名单里: ' + missing.join(', '));
+});
+
+test('读侧白名单里没有幽灵键（登记了却没人读 = 把键挂在了可读面上）', () => {
+  const read = rendererReadPrefKeys();
+  const ghosts = [...READABLE_PREF_KEYS]
+    // 凭证键是另一类东西：渲染层不读它（走 ai-provider-config 的布尔），
+    // 但它必须显式登记在册，见下面那条钉。
+    .filter((k) => !prefsUtils.SECRET_KEYS.has(k))
+    .filter((k) => !read.has(k))
+    .sort();
+  assert.deepEqual(ghosts, [], '这些键在读白名单里，却没有任何渲染层调用点: ' + ghosts.join(', '));
+});
+
+test('每个凭证键都必须在读白名单里显式登记（读到的只能是布尔，不是值）', () => {
+  for (const k of prefsUtils.SECRET_KEYS) {
+    assert.ok(READABLE_PREF_KEYS.has(k),
+      `${k} 是凭证键却没登记进读白名单：要么显式登记（只回布尔），要么让它彻底读不到`);
+  }
+});
+
+test('Base URL 不经通用偏好通道流动（渲染层只走 ai-provider-* 那两条通道）', () => {
+  for (const file of walkRendererSources(RENDERER)) {
+    const body = fs.readFileSync(file, 'utf8');
+    assert.ok(!body.includes('aiProviderBaseUrl'),
+      `${file} 仍在碰 aiProviderBaseUrl：基址只能经 ai-provider-save 写入（出网闸在那条通道后面）`);
   }
 });

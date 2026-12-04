@@ -93,19 +93,84 @@ const ALLOWED_PREF_KEYS = new Set([
   'eqPreset', 'eqGains', 'eqBypass',
   // AI 音乐
   'aiMusicApiKey', 'aiMusicSaveDir',
-  // 大模型厂商三件套（2026-10-15）：Key 是 secret（值改成 {厂商:Key} 的 JSON，
+  // 大模型厂商两件套（2026-10-15）：Key 是 secret（值改成 {厂商:Key} 的 JSON，
   // 键名不变，SECRET_KEYS/redact/cloudSync 排除那三处口径都不动），
-  // 厂商与型号与自定义端点是非 secret。Base URL 不在这里验 —— 验它的地方是出网闸，
+  // 厂商与型号是非 secret。
+  // **Base URL 不在这张表里**：它只能经 ai-provider-save 写入（那条通道走
+  // src/api/aiProviders.js 的校验 + utils/urlGuard 的出网闸）。曾经它也在白名单里，
+  // 于是渲染层能改基址 —— 而 Key 本体不过界、出网的却是它：改基址等于把计费 Key
+  // 送到任意公网主机。Base URL 也不必在这里验：验它的地方是出网闸，
   // 在这儿再攒一份判据就是将来两处漂移的开始。
-  'aiProvider', 'aiProviderModel', 'aiProviderBaseUrl',
+  'aiProvider', 'aiProviderModel',
   // 转码输出目录 / 响度归一开关（P0-B）
   'convertOutputDir', 'convertLoudnorm',
   // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set）
   'downloadTemplates', 'searchHistory',
 ]);
 
+// ── 读侧白名单（get-pref）─────────────────────────────────
+// 写侧有白名单、读侧没有，等于「写不进来的键照样读得走」：被 XSS 的渲染层能读走
+// 本机 prefs.json 里的任何一项（凭证键 aiMusicApiKey 更是解回明文）。
+// 键的来源 = 渲染层真实的读取调用点（grep 核过一遍）：
+//   · src/renderer/js 下的老层：api.getPref('…')、getPref('…')
+//   · src/renderer/app 下的 Vue 层：core/prefs.ts 的 getPref / getPrefBool
+//   · 设置页 GENERAL_PREFS 登记表（views/settings/general.js，键经 cfg.key 传入）
+//   · 跨文件的键常量（WELCOME_PREF_KEY / OUTPUT_DIR_PREF / LOUDNORM_PREF /
+//     CROSSFADE_PREF_KEY / HANDOFF_PREF_KEY / COVER_PARTICLES_PREF_KEY /
+//     SPECTRUM_ATMOSPHERE_PREF_KEY / PREF_KEY / ppmKey / ppmMigratedKey）
+// 双向对账在 test/prefs-whitelist.test.js：渲染层读了却没登记 ⇒ 读不到（红）；
+// 登记了却没人读 ⇒ 幽灵键（红）。两边任何一侧漂移都当场变红。
+// 凭证键登记在册（每个凭证键都必须显式登记），但读到的只是「配过没有」的布尔，
+// 不是值 —— 口径与 src/api/aiProviders.js 的 providerConfig 一致。
+const READABLE_PREF_KEYS = new Set([
+  // 目录 / 通用
+  'saveDir', 'localDirPath', 'theme', 'language',
+  'quality', 'concurrency', 'speedLimit', 'notifications',
+  'perSourceConcurrency', 'maxAttempts',
+  'clipboardWatch', 'subscriptionCheckIntervalHours',
+  // 发现页布局（boot-restore + 设置页回填）
+  'discoverLayout',
+  // 命名模板（boot-restore + 设置页回填）
+  'namingTemplate',
+  // 首次下载庆祝标记（firstDownloadCelebration.js 的 WELCOME_PREF_KEY）
+  'firstDownloadCelebrated',
+  // 音质与换源策略
+  'qualityBySource', 'qualityPolicyRules',
+  'crossSourceAutoFallback', 'fallbackDisabledPlatforms',
+  // 下载完成钩子 / 队列收尾 / 定时下载
+  'autoLyric', 'autoCover', 'afterQueueDone', 'scheduledDownloads',
+  // 播放行为与记忆
+  'playerVolume', 'playbackRate',
+  'playProgressMemory', 'playProgressMemoryMigrated', 'playProgressMap',
+  'recentlyPlayed', 'playStats', 'lastSession',
+  'lyricFontSize', 'lyricOffset', 'lyricsVisible', 'lyricOverrides',
+  'heartbeatEnabled', 'globalShortcuts',
+  'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
+  'fadeInMs', 'fadeOutMs', 'crossfadeMs', 'singleSourceHandoff',
+  'coverParticles', 'spectrumAtmosphere',
+  'eqPreset', 'eqGains', 'eqBypass',
+  // 页面状态
+  'dismissedSongs', 'welcomeSeen',
+  // 转码输出目录 / 响度归一
+  'convertOutputDir', 'convertLoudnorm',
+  // AI 音乐输出目录
+  'aiMusicSaveDir',
+  // 凭证键：登记在册，但读侧只回布尔（见下面 get-pref 的处理）
+  'aiMusicApiKey',
+]);
+
 function register() {
-  handle('get-pref', (_, key) => prefs.get(key));
+  handle('get-pref', (_, key) => {
+    if (!READABLE_PREF_KEYS.has(key)) {
+      logger.warn('[prefs] 拒绝读取未白名单的键:', key);
+      return undefined;
+    }
+    // 凭证键只回「配过没有」的布尔：prefs.get 对 SECRET_KEYS 是透明解密回明文的，
+    // 界面不需要那根 Key（口径与 src/api/aiProviders.js 的 providerConfig 一致）。
+    // 这一支必须排在 prefs.get 之前 —— 顺序反了就是明文跨界。
+    if (prefs.isSecretKey(key)) return prefs.hasSecret(key);
+    return prefs.get(key);
+  });
   handle('set-pref', (_, key, value) => {
     if (!ALLOWED_PREF_KEYS.has(key)) {
       logger.warn('[prefs] 拒绝写入未白名单的键:', key);
@@ -128,4 +193,4 @@ function register() {
   });
 }
 
-module.exports = { register, ALLOWED_PREF_KEYS };
+module.exports = { register, ALLOWED_PREF_KEYS, READABLE_PREF_KEYS };

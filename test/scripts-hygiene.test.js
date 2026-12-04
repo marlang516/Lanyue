@@ -23,6 +23,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPTS = path.join(ROOT, 'scripts');
@@ -83,5 +84,78 @@ test('判据模块导出的每个名字都得在本文件里真有定义（打�
     const missing = names.filter((name) => !new RegExp(
       `(?:function\\s+${name}\\b|(?:const|let|var)\\s+${name}\\b)`, 'm').test(src));
     assert.deepEqual(missing, [], `${n} 导出了未定义的名字：${missing.join(', ')}`);
+  }
+});
+
+// ── 单测 glob 口径：子目录必须进得来，隔离区必须进不来 ──────────────────
+
+/**
+ * 为什么要有这条：`node --test "test/*.test.js"` 只匹配 test/ **顶层**，
+ * 于是 `test/platforms/` 下的三个文件（contract / kugou / stub）从来没执行过 ——
+ * 门禁一直报「全绿」，实际上一批用例从没跑过。这种盲区不报错，只会让人误以为
+ * 平台契约有守卫。所以口径必须钉死：**四处**（package.json 的 test / test:coverage、
+ * ci.yml、release.yml 的 `node --test` 行）用同一对 glob。
+ *
+ * 隔离区（test/quarantine/）的反面同样要钉：glob 用 `**` 覆盖子目录之后，
+ * 隔离区里的用例也会被扫进来 —— 那些用例依赖真实网络/账号/硬件，
+ * 跑起来是噪声与伪失败。显式排除是唯一靠得住的做法。
+ */
+const GLOB_PAIR = '"test/*.test.js" "test/!(quarantine)/**/*.test.js"';
+/** 覆盖子目录的那一半（只匹配顶层的那一半覆盖不了 test/platforms/） */
+const GLOB_SUBDIR = '"test/!(quarantine)/**/*.test.js"';
+
+test('单测 glob 覆盖子目录、排除 test/quarantine/，且四处口径一致', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const ci = read('.github', 'workflows', 'ci.yml');
+  const rel = read('.github', 'workflows', 'release.yml');
+
+  // ① package.json 两条脚本
+  for (const name of ['test', 'test:coverage']) {
+    const cmd = pkg.scripts[name];
+    assert.ok(cmd && cmd.includes(GLOB_PAIR),
+      `package.json 的 scripts.${name} 没带覆盖子目录且排除隔离区的 glob：${cmd}`);
+    assert.ok(cmd.includes(GLOB_SUBDIR),
+      `scripts.${name} 的 glob 少了覆盖子目录的那一半 —— test/platforms/ 会继续被漏掉`);
+  }
+
+  // ② 两条 workflow 的 `node --test` 命令行
+  for (const [file, text] of [['ci.yml', ci], ['release.yml', rel]]) {
+    const line = text.split(/\r?\n/).find((l) => /node --test/.test(l));
+    assert.ok(line, `${file} 里找不到 \`node --test\` 命令行`);
+    assert.ok(line.includes(GLOB_PAIR),
+      `${file} 的 node --test 行与 package.json 的 glob 不一致：${line.trim()}`);
+  }
+
+  // ③ 跑批脚本必须同一口径（它是手写实现，glob 改了它必须一起改）
+  const stable = read('scripts', 'test-stable.cjs');
+  assert.ok(stable.includes('QUARANTINE_DIR'),
+    'scripts/test-stable.cjs 不再排除隔离区 —— 跑批口径与 npm 脚本口径分叉了');
+  assert.ok(stable.includes('quarantine'),
+    'scripts/test-stable.cjs 里找不到隔离区目录名');
+  // 语法自检：跑批脚本一旦语法坏掉，npm run test:stable 会直接起不来，
+  // 而「跑批脚本」既不在 lint 范围（本仓 lint 只扫 src/ test/ scripts/ci-doctor.cjs）
+  // 也不在单测覆盖范围 —— 坏掉时没有任何东西会报警。
+  assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', 'scripts/test-stable.cjs'],
+    { cwd: ROOT, stdio: 'pipe' }),
+    'scripts/test-stable.cjs 有语法错误 —— 跑批入口起不来');
+
+  // ④ 排除目标必须真的存在：排除一个不存在的目录 = 排除了一句空话
+  assert.ok(fs.existsSync(path.join(ROOT, 'test', 'quarantine', 'README.md')),
+    'test/quarantine/README.md 不在了 —— 隔离区约定没了，glob 里的排除也就没有对象');
+
+  // ⑤ 被覆盖的子目录必须真的还有可执行的用例：glob 覆盖「子目录」这件事要有对象。
+  //    注意断言的对象不是某个具体文件名 —— 具体文件可能因为真触网被移进隔离区，
+  //    但「test/platforms/ 下仍有进默认门禁的用例」这条必须成立，否则子目录覆盖形同虚设。
+  const platformDir = path.join(ROOT, 'test', 'platforms');
+  assert.ok(fs.existsSync(platformDir)
+    && fs.readdirSync(platformDir).some((n) => n.endsWith('.test.js')),
+    'test/platforms/ 下没有任何 *.test.js —— 子目录覆盖这条守卫失去对象');
+
+  // ⑥ 移进隔离区的用例必须登记：登记表是「谁移的、为什么、何时能放回」的唯一去处。
+  //    没登记 = 视为未隔离（下一个人既不知道它为什么在这儿，也不知道它什么时候能回来）。
+  const qr = read('test', 'quarantine', 'README.md');
+  for (const isolated of ['contract.test.js']) {
+    assert.ok(qr.includes(isolated),
+      `test/quarantine/README.md 没登记 ${isolated} —— 隔离用例必须登记，否则等于偷偷跳过`);
   }
 });
