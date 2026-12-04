@@ -265,8 +265,8 @@ npm run bench -- --check     # 与基线对比，劣化超阈值则退出码 1
    `{ name, email }` 对象形态。
 2. **`extraResources` 用 `*.py` 通配** → 把开发期脚本一起发给了最终用户：
    `add-try-catch.py`（给 JS 源码加 try/catch 的 codemod）与 `convert_audio.py`
-   （旧转码兜底，`src/` 里零引用 —— 转码链路早已直接走 ffmpeg，见
-   `src/utils/audioConvert.js`）。已改为逐个点名，只带 `write_tags.py`。
+   （旧转码兜底，`src/` 里零引用 —— 转码链路早已直接走 ffmpeg；转码功能本身
+   已在阶段 1 整体删除）。已改为逐个点名，只带 `write_tags.py`。
    ⚠️ 这两项在**已发布的 Windows 版本里就有**，属产物卫生缺陷，不是跨平台专属。
 3. **mac `artifactName` 用 `${name}`** → 打出 `music-downloader-*.dmg`（旧品牌）。
    已改为 `Lanyue-${version}-${os}-${arch}.${ext}`，与 nsis 同口径。

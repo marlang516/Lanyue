@@ -1071,8 +1071,7 @@ window.mergePlaylistIntoCurrent = mergePlaylistIntoCurrent;
 window.dedupeCurrentPlaylist = dedupeCurrentPlaylist;
 window.copyPlaylistListText = copyPlaylistListText;
 window.locatePlayingInDetail = locatePlayingInDetail;
-// 分片排空句柄也桥出去：local.js（localGridRenderIdle）与 converter.js
-// （converterRenderIdle）都这么做，本文件是三家里唯一没有的。桥出去有两个用处 ——
+// 分片排空句柄也桥出去：local.js（localGridRenderIdle）也这么做，本文件是两家唯一没有的。桥出去有两个用处 ——
 // 别的视图/命令面板可以"等列表画完"再做按下标的操作，测试也不必再靠
 // setTimeout 猜帧数（那正是首版测试假红/挂死的来源）。
 window.playlistRenderIdle = _plRenderIdle;

@@ -102,10 +102,13 @@ test('errBrief.js 零依赖：不 import、不碰 api/window/document（纯函�
 
 // ── 接线钉：全渲染层的用户可见拼接全部改走 errBrief ──────
 
-const WIRED_VIEWS = ['playlist.js', 'history.js', 'subscriptions.js', 'ai-music.js',
+// 原来名单里有 subscriptions.js / ai-music.js（视图）与 abClip.js / converter-core.js（js）：
+// 订阅、AI 音乐、应用内助手与转码这四个功能整体删除后，这些文件不复存在，
+// 点名它们等于点名一个不存在的文件。名单只留今天还在的文件。
+const WIRED_VIEWS = ['playlist.js', 'history.js',
   'download.js', 'settings.js', 'local.js', 'home.js', 'search.js',
   'local-stats.js', 'nameBatch.js', 'dragdrop.js'];
-const WIRED_JS = ['abClip.js', 'app.js', 'artistGroups.js', 'converter-core.js', 'favorites.js',
+const WIRED_JS = ['app.js', 'artistGroups.js', 'favorites.js',
   'folderGroups.js', 'historyTrend.js', 'lyricEditor.js', 'm3uToPlaylist.js', 'playRetry.js',
   'updater.js'];
 

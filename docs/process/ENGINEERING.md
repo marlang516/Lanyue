@@ -190,7 +190,7 @@ test('<被守的规则>：违规清单必须为空', () => {
 ```
 
 三条纪律：①**先有扫描自测再断言**——`test/css-token-integrity.test.js` 首条钉「文件数 ≥100、令牌数 ≥60、`--accent-ui` 必须既被定义又被引用」，否则正则失效时门禁静默变绿（`test/toast-i18n.test.js` 用合成文本跑 5 枚自测同理）；②**判据要能抓绕法**——反引号算字面量、`'前缀' + 变量` 算、`parts.push(中文)` 再 `join` 进出线也算（`accumulatorSites`），抓不住的如实记台账并注明盲区；③**白名单精确到行且自证未过期**——`test/encoding-guard.test.js` 按 `相对路径:行号` 且要求该行是注释。
-> 为什么注释必须写「谁修过」：`test/inline-handler-escape.test.js` 记录的坑真实发生过两次（`subscriptions.js` 6 处、`ai-music.js` 1 处），更糟的是 `test/subscription-new-dl.test.js` 曾把 `escAttr` 版本当「已转义」钉住——**用测试保护了 bug**。没有「当初为什么这么写」，下一个人会把守卫当风格偏好绕开。
+> 为什么注释必须写「谁修过」：`test/inline-handler-escape.test.js` 记录的坑真实发生过两次（`subscriptions.js` 6 处、`ai-music.js` 1 处），更糟的是当年那条订阅新歌下载的用例曾把 `escAttr` 版本当「已转义」钉住——**用测试保护了 bug**。没有「当初为什么这么写」，下一个人会把守卫当风格偏好绕开。
 
 ## 七、CSS token 增删流程（最易踩）
 
@@ -269,10 +269,10 @@ git status --porcelain | wc -l      # 未提交项数（基线铁律）
 
 | # | 文件 | 改动 | 验证 |
 |---|---|---|---|
-| 1 | `src/shared/ipcContract.js` | `CHANNELS['song-story-refresh']`（invoke: MAIN；args `title`/`artist`/`lang`） | `node --test test/ipc-contract.test.js` 绿 |
-| 2 | `src/main/ipc/register.js` | `handle` 注册该通道，handler 调 `services.songStory()` | 启动无「未声明在契约」；无人注册 warn 不含该通道 |
-| 3 | `src/renderer/js/views/home.js` | `refreshStory()` 改调 `musicAPI.songStoryRefresh()` | DevTools 里调用返回对象 |
-| 4 | `test/song-story.test.js` | 新增用例「同曲第二次点不出网」 | `npm test` 该用例名出现在 `# pass` |
+| 1 | `src/shared/ipcContract.js` | `CHANNELS['aggregate-cross-source']`（invoke: MAIN；args `opts`） | `node --test test/ipc-contract.test.js` 绿 |
+| 2 | `src/main/ipc/register.js` | `handle` 注册该通道，handler 调跨源聚合服务 | 启动无「未声明在契约」；无人注册 warn 不含该通道 |
+| 3 | `src/renderer/js/views/aggregate.js` | 聚合页改调 `api.aggregateCrossSource()` | DevTools 里调用返回对象 |
+| 4 | `test/crossSourceAggregate.test.js` | 新增用例「关键词变更后重新聚合」 | `npm test` 该用例名出现在 `# pass` |
 
 **反例**：`优化 UI`、`提升性能`、`重构播放器`、`把设置页理顺`——共同缺陷是**无文件路径（不知改哪）、无可验证值（不知何时算完）**，接收方只能凭感觉开工。
 > 为什么必须到文件：H2 判据①就是「每个任务能对应到具体文件路径」，H2 常见退回原因第一条是「粒度停在优化一下」。这不是形式——契约改动一旦少了②，表现是启动即抛，而写着「接入新通道」的任务清单会让②整整消失。

@@ -8,7 +8,7 @@
  *   3. **什么时候再排一次**（终态后有 pending ⇒ 100ms 唤醒；重试退避 ⇒ 500ms）
  *
  * 本模块**不持有队列数组**：数组身份是引擎契约（`getQueue()` 返回活引用，
- * index.js / IPC / subscriptions 直写同一个对象），owner 是 `queueStore`。
+ * index.js / IPC 直写同一个对象），owner 是 `queueStore`。
  * 这里只经注入的 `getQueue` 读它，任何变更都是原地 push/splice（由外部完成）。
  *
  * 状态所有权（ADR 0003 §2.1）：`activeDownloads` / `processTimer` /

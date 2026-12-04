@@ -36,22 +36,12 @@ const ipcLibrary = require('./ipc/library');
 const ipcPrefs   = require('./ipc/prefs');
 const ipcCheckLocal = require('./ipc/checkLocal');
 const ipcHistory = require('./ipc/history');
-const ipcAiMusic = require('./ipc/ai-music');
-const ipcSongStory = require('./ipc/songStory');
-const ipcTasteProfile = require('./ipc/tasteProfile');
-const ipcProvider = require('./ipc/ai-provider');
 const ipcPlaylist = require('./ipc/playlist');
 const ipcDownloadTemplates = require('./ipc/downloadTemplates');
 const ipcCloudSync = require('./ipc/cloudSync');
-const ipcSubscriptions = require('./ipc/subscriptions');
 const ipcMcp = require('./ipc/mcp');
-const ipcAssistant = require('./ipc/ai-assistant');
-const ipcSmartPlaylist = require('./ipc/smart-playlist');
-const ipcPlaylistAudit = require('./ipc/playlistAudit');
 const ipcHeartbeat = require('./ipc/heartbeat');
 const { registerAllIpcHandlers: registerAllIpc } = require('./ipc');
-const subscriptions = require('./subscriptions');
-const { createSubscriptions } = require('./subscriptions');
 const clipboardWatch = require('./clipboardWatch');
 const { createLibraryWatcher } = require('./libraryWatcher');
 const { buildAppMenu } = require('./appMenu');
@@ -336,12 +326,12 @@ app.whenReady().then(async () => {
   registerAllIpc({
     app, dialog, shell, BrowserWindow,
     ipcWindow, ipcSearch, ipcDownload, ipcCookie, ipcLibrary, ipcPrefs, ipcCheckLocal,
-    ipcHistory, ipcAiMusic, ipcSongStory, ipcTasteProfile, ipcProvider, ipcPlaylist,
-    ipcDownloadTemplates, ipcCloudSync, ipcSubscriptions, ipcMcp, ipcAssistant,
-    ipcSmartPlaylist, ipcPlaylistAudit, ipcHeartbeat, createSubscriptions,
+    ipcHistory, ipcPlaylist,
+    ipcDownloadTemplates, ipcCloudSync, ipcMcp,
+    ipcHeartbeat,
     downloadQueueEngine, libraryWatcher, downloadProgressPort,
-    safeSend, persistPlayQueue, loadPersistedPlayQueue,
-    api, history, logger, prefs, trayMod, globalShortcuts,
+    persistPlayQueue, loadPersistedPlayQueue,
+    logger, prefs, trayMod, globalShortcuts,
     ipcHandle, ipcOn, initContext,
     mainWindowGetter: () => mainWindow,
   });
@@ -375,10 +365,6 @@ app.whenReady().then(async () => {
     playCache.cleanupExpired().catch((e) => logger.warn('[playCache] GC 失败:', e.message));
   }, playCache.PLAY_CACHE_GC_INTERVAL);
   if (gcTimer.unref) gcTimer.unref();
-
-  // 订阅更新：界面已下线（2026-11-07），不再启动后台轮询。
-  // IPC 仍保留，旧层回退时可手动检查；这里只是不再自动发网络请求。
-  // subscriptions.startScheduler();
 
   // 剪贴板音乐链接嗅探（unref；prefs.clipboardWatch 每次 tick 现读，设置页即时生效）
   clipboardWatch.start();
@@ -430,7 +416,6 @@ app.on('window-all-closed', () => {
   // 防抖窗口内挂起的播放队列变更立即落盘（只清定时器会把最后一次变更丢掉）
   try { flushPlayQueueNow(); } catch (e) { logger.warn('[index] 播放队列退出冲刷失败:', e.message); }
   // 防抖定时器由 flushPlayQueueNow() 内部清理，无需在此重复
-  subscriptions.stopScheduler();
   clipboardWatch.stop();
   globalShortcuts.unregisterGlobalShortcuts();
   try { prefs.flush(); } catch (e) { logger.warn('prefs.flush 失败:', e.message); }

@@ -45,7 +45,7 @@ function toolText(id, isError, text) {
  * @param {string} deps.serverVersion
  * @param {(channel:string, args:any[])=>Promise<any>} deps.callTool
  * @param {(entry:Object)=>void} [deps.onCall] 每次 tools/call 的审计回调（entry 见 auditStore）
- * @param {'agent'|'assistant'} [deps.source] 调用方身份：外部 Agent 还是应用内助手
+ * @param {'agent'} [deps.source] 调用方身份：外部 Agent
  * @returns {(msg:Object) => Promise<Object|null>} JSON-RPC 分发；通知返回 null
  */
 function createMcpHandler({ tools, serverVersion, callTool, onCall = null, source = 'agent' }) {
@@ -90,12 +90,9 @@ function createMcpHandler({ tools, serverVersion, callTool, onCall = null, sourc
         const tool = byName.get(name);
         if (!tool) return rpcError(id, -32602, `未知工具: ${String(name).slice(0, 64)}`);
         const base = { ts: Date.now(), tool: name };
-        // auditContext 是**进程内**给助手用的扩展字段（哪一轮、批量还是单项、几档风险）：
-        // 外部 Agent 的 JSON-RPC 体里也能塞这个键，所以只在 source==='assistant' 时采信，
-        // 否则外部调用方可以伪造「这步已被单项批准/属某一轮」污染审计（日志投毒）。
-        const auditContext = (source === 'assistant' && params && params.auditContext
-          && typeof params.auditContext === 'object') ? params.auditContext : null;
-        if (auditContext) Object.assign(base, auditContext);
+        // auditContext 曾是给应用内助手用的扩展字段（哪一轮、批量还是单项、几档风险）。
+        // 助手下线后只剩外部 Agent 一个调用方，而外部调用方能自己在 JSON-RPC 体里塞这个键 ——
+        // 采信它等于让外部调用方伪造「这步已被单项批准/属某一轮」污染审计（日志投毒），故一律忽略。
         const named = params && params.arguments;
         const r = namedToPositional(tool.channel, named);
         if (!r.ok) {

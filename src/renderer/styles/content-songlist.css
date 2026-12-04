@@ -260,7 +260,7 @@
         可用宽度（写在 index.html 内联样式上，与该行其他内联样式同处）。 */
 #playlistDetailModal .playlist-modal { width: min(920px, calc(100vw - 48px)); }
 /* 平台歌单弹窗（首页歌单卡点入）：曾无覆盖、吃基类 520px —— 1920 最大化下
-   工具栏（播放全部/订阅/加入队列/存为歌单…）挤到换行（用户实测截图）。
+   工具栏（播放全部/加入队列/存为歌单…）挤到换行（用户实测截图）。
    与歌单详情弹窗同一处方。 */
 #playlistModal .playlist-modal { width: min(920px, calc(100vw - 48px)); }
 #playlistDetailModal .playlist-modal-header { flex-wrap: wrap; row-gap: var(--sp-2); }

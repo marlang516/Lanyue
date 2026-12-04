@@ -1,7 +1,7 @@
 /**
  * 搜索 / 歌词 / 推荐 IPC —— 三层架构接线层
  *
- * 注册：search-music / nl-search-music / get-lyrics / get-home-recommendations /
+ * 注册：search-music / get-lyrics / get-home-recommendations /
  *       get-home-section / get-playlist-songs / search-singer / get-singer-songs /
  *       get-singer-albums / get-album-songs / search-album / get-song-by-link /
  *       get-platforms / get-source-health / probe-sources
@@ -11,7 +11,7 @@
  * handler 只接收规范化后的位置参数。
  *
  * 所有业务逻辑委托给 domain/*，所有外部依赖经 infra/* 注入。
- * 本模块不直接 require electron / api / prefs / cookieStore / ai 等全局模块。
+ * 本模块不直接 require electron / api / prefs / cookieStore 等全局模块。
  */
 
 const { handle } = require('./register');
@@ -33,7 +33,6 @@ function register(deps = {}) {
   }
   const requiredDomain = [
     'searchMusic',
-    'nlSearch',
     'getLyrics',
     'getHomeRecommendations',
     'getHomeSection',
@@ -53,11 +52,11 @@ function register(deps = {}) {
       throw new Error(`[ipc/search] domain.${name} 必须是函数`);
     }
   }
-  if (!infra.api || !infra.cookie || !infra.prefs || !infra.ai || !infra.logger) {
-    throw new Error('[ipc/search] infra 必须包含 api/cookie/prefs/ai/logger');
+  if (!infra.api || !infra.cookie || !infra.logger) {
+    throw new Error('[ipc/search] infra 必须包含 api/cookie/logger');
   }
 
-  const { api, cookie, prefs, ai, logger } = infra;
+  const { api, cookie, logger } = infra;
 
   // ── 搜索 ──────────────────────────────────────────────
   handle('search-music', async (_, keyword, source, page) => {
@@ -71,25 +70,6 @@ function register(deps = {}) {
       });
     } catch (e) {
       return { error: e.message, songs: [] };
-    }
-  });
-
-  // 自然语言搜索（P0-A）：LLM 把口语需求改写成 1~3 个关键词，
-  // 并行扇出走 'all' 聚合搜索再合并去重。改写失败退回原句，功能不回归。
-  handle('nl-search-music', async (_, phrase) => {
-    try {
-      return await domain.nlSearch({
-        api,
-        ai,
-        prefs,
-        phrase,
-        source: 'all',
-        page: 1,
-        opts: { loggedIn: cookie.getLoggedInSources() },
-      });
-    } catch (e) {
-      logger.warn('AI 搜索失败:', e.message || e);
-      return { songs: [], queries: [], error: e.message };
     }
   });
 

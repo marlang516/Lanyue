@@ -96,12 +96,17 @@ test('契约结构合法（方向、窗口、参数规格）', () => {
 });
 
 test('通道数量钉死（意外增删即失败，逼迫改动者过目契约）', () => {
-  assert.strictEqual(MAIN_INVOKE.size, 115); // +aggregate-cross-source（3-B 跨源聚合） // +ai-cancel-generation（AI 生成中断） // +mcp-audit +mcp-audit-clear（MCP 调用审计） +mcp-connect-snippet（接入配置片段）；+ai-assistant-tools/plan/tool-call（应用内助手）；+smart-playlist-generate（AI 智能歌单，只读：写库仍走既有 save-user-playlist）；+ai-provider-config/save（大模型厂商配置：名单与判据在 api/aiProviders.js，界面经通道取而不镜像）；+get-song-story（歌曲讲解，候选方向 1）；+get-taste-profile（品味解读，候选方向 2：出网文本在服务层收口，只带歌手聚合不含歌名）；+playlist-audit（歌单语义运维，候选方向 3：只读，改名/删歌仍走既有 save/remove 通道）；余项：-flush-prefs -flush-history（无人调用的僵尸通道）；+generate-heartbeat（心动模式：队列播完续播候选）
+  // 阶段 1 共摘掉 25 条 invoke 通道（每一条都必须连同实现一起消失）：
+  //   AI 音乐 7（生成/中断/生成歌词/翻译歌词/历史 3 条）、大模型厂商 2（config/save）、
+  //   应用内 AI 助手 3（tools/plan/tool-call）、AI 关联 4（get-song-story / get-taste-profile /
+  //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
+  //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
+  assert.strictEqual(MAIN_INVOKE.size, 90);
   assert.strictEqual(MAIN_SEND.size, 16);
-  assert.strictEqual(MAIN_RECEIVE.size, 26); // 余项：-library-scan-progress（main 发了没人收）
+  assert.strictEqual(MAIN_RECEIVE.size, 24); // 阶段 1 摘掉 2 条 receive：subscriptions-updated / convert-audio-progress
   assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 112); // +aggregateCrossSource（3-B 跨源聚合） // +aiCancelGeneration；+aiProviderConfig/aiProviderSave（厂商配置下拉）；+getSongStory（歌曲讲解，候选方向 1）；+getTasteProfile（品味解读，候选方向 2）；+playlistAudit（歌单语义运维，候选方向 3）；余项：-windowToggleFullscreen -closeDesktopLyric（死键）// mcp-* 走 ipcRenderer.invoke，不进 METHODS 语法糖；+generateHeartbeat（心动模式）
+  assert.strictEqual(Object.keys(METHODS).length, 91); // 阶段 1 摘掉 21 个方法（mcp-* 走 ipcRenderer.invoke，不进 METHODS 语法糖）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {
@@ -344,36 +349,11 @@ test('normalizeArgs: 其余 obj 通道仍只判对象（批次1对照）', () =>
   assert.deepStrictEqual(r2.args[0], { id: 1, extra: true });
 });
 
-// ── 4d. 字段级 shape（批次2新增：convert-audio / save-user-playlist / aggregate-cross-source） ──
+// ── 4d. 字段级 shape（批次2新增：save-user-playlist / aggregate-cross-source） ──
 // 合法字段原样通过；白名单外字段与类型不符均拒绝，错误带通道名与字段名。
 // required 缺失拒绝（save-user-playlist 的 name）。其余 obj 通道保持原语义（只判「是不是对象」）。
-
-test('normalizeArgs: convert-audio 的 params 走 t.obj()（只判对象）', () => {
-  // 合法对象原样通过（不复制、不改写）
-  const good = { inputPath: 'C:/music/a.wav', outputFormat: 'mp3', bitrate: '192k', outputDir: 'C:/out', revealFolder: true, timeoutMs: 300000, start: 0, end: 120 };
-  const ok = normalizeArgs('convert-audio', [good]);
-  assert.strictEqual(ok.ok, true);
-  assert.deepStrictEqual(ok.args[0], good);
-
-  // 白名单外字段不拒绝（t.obj() 只判是不是对象）
-  const unknown = normalizeArgs('convert-audio', [{ inputPath: 'C:/music/a.wav', evil: 1 }]);
-  assert.strictEqual(unknown.ok, true);
-  assert.deepStrictEqual(unknown.args[0], { inputPath: 'C:/music/a.wav', evil: 1 });
-
-  // 字段类型不符不拒绝（t.obj() 不做字段级校验）
-  const badType = normalizeArgs('convert-audio', [{ inputPath: 'C:/music/a.wav', bitrate: 123 }]);
-  assert.strictEqual(badType.ok, true);
-  assert.deepStrictEqual(badType.args[0], { inputPath: 'C:/music/a.wav', bitrate: 123 });
-
-  // required 缺失不拒绝（t.obj() 不做 required 校验）
-  const missing = normalizeArgs('convert-audio', [{ outputFormat: 'mp3' }]);
-  assert.strictEqual(missing.ok, true);
-  assert.deepStrictEqual(missing.args[0], { outputFormat: 'mp3' });
-
-  // 非对象应被拒绝
-  const notObj = normalizeArgs('convert-audio', ['not-object']);
-  assert.strictEqual(notObj.ok, false);
-});
+// （这一组原来还有 convert-audio —— 转码功能整体删除后，那条通道与它的参数规格
+//  都不复存在了，所以这里只剩今天仍然活着的 obj 通道。）
 
 test('normalizeArgs: save-user-playlist 的 playlist 走 t.obj()（只判对象）', () => {
   // 合法对象原样通过（不复制、不改写）
@@ -504,12 +484,6 @@ const UNMAPPED_ALLOWLIST = new Set([
   'mcp-audit',
   'mcp-audit-clear',
   'mcp-connect-snippet',
-  // 应用内 AI 助手：助手面板直接 invoke，写操作需 confirmed 门控，不暴露为通用 musicAPI
-  'ai-assistant-tools',
-  'ai-assistant-plan',
-  'ai-assistant-tool-call',
-  // AI 智能歌单：只读生成通道，写库走既有 save-user-playlist，不进 METHODS/MCP 白名单
-  'smart-playlist-generate',
   // 桌面歌词/迷你播放器控制：二级窗口通过 miniAPI.send 字面通道或主进程内部协调，无主窗口 musicAPI 方法
   'desktop-lyric-close',
   'desktop-lyric-lock',
@@ -559,6 +533,8 @@ test('未映射通道必须在显式豁免白名单中（新增通道漏声明�
   );
 
   // 数量钉死：意外增删即失败
-  assert.strictEqual(unmapped.length, 25, `未映射通道数量应为 25，实际 ${unmapped.length}: ${unmapped.join(', ')}`); // +desktop-stage-hit
-  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 25);
+  // 25 → 21：应用内 AI 助手（3 条）与 AI 智能歌单（1 条）这 4 条通道随对应功能整体删除，
+  // 契约里已不存在，白名单里留着就是「豁免了一个不存在的通道」。
+  assert.strictEqual(unmapped.length, 21, `未映射通道数量应为 21，实际 ${unmapped.length}: ${unmapped.join(', ')}`); // +desktop-stage-hit
+  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 21);
 });

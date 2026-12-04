@@ -6,7 +6,8 @@
 #   · 工作树里却有 97 个文件是 CRLF（w/crlf）；
 #   · 测试里凡是「读取源码文件 + 用带 \n 的正则匹配」的断言，
 #     在 Linux CI 上绿、在 Windows 本地红（例如
-#     test/subscription-new-dl.test.js 的「防抖重渲染订阅徽标」）。
+#     test/home-plat-tabs.test.js 的「home.js 接线：tab 切换取代锚点滚动」——
+#     它用 includes([...].join('\n')) 去对源码，而 read() 不做 CRLF 归一）。
 #
 # 这类假失败的真正代价不是「一条用例红」，而是让团队习惯性忽略测试结果，
 # 真实回归就混在里面被无视。

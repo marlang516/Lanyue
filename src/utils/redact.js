@@ -41,7 +41,7 @@ const _q = SENSITIVE_QUERY_KEYS.join('|');
 const RE_QUERY = new RegExp(`([?&](?:${_q})=)[^&\\s"'\`]*`, 'gi');
 
 /**
- * 通用键值形态：`apiKey: "x"` / `"access_token":"x"` / `aiMusicApiKey=x` / `__csrf=x`
+ * 通用键值形态：`apiKey: "x"` / `"access_token":"x"` / `mcpToken=x` / `__csrf=x`
  *
  * ── 为什么用「键名 + 判断函数」而不是「键名白名单正则」─────────────────
  *
@@ -73,7 +73,7 @@ const RE_HEADER_COOKIE = /\b(set-cookie|cookie)\s*[:=]\s*[^;\n]+/gi;
 const RE_BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g;
 
 /** `apiKey: "xxx"` / `"password":"xxx"` 这类键值形态由 RE_PAIR + isSensitiveKey 覆盖，
- *  这里不再单独维护一份键名表 —— 两份表必然漂移（前一版就漏了 aiMusicApiKey）。 */
+ *  这里不再单独维护一份键名表 —— 两份表必然漂移（前一版就漏了当时的计费密钥键）。 */
 
 const REDACTED = '[redacted]';
 
@@ -150,7 +150,7 @@ function redactValue(value, opts = {}) {
  *
  * 这一处是 redactText 与 redactValue **共用的唯一判定**，所以「哪些键算敏感」
  * 只有一份定义。正则必须是**包含**匹配而不是精确匹配：本仓真实存在的键名是
- * `aiMusicApiKey` / `mcpToken` / `refresh_token` 这类带前缀/带修饰的形态，
+ * `mcpToken` / `webdavPass` / `refresh_token` 这类带前缀/带修饰的形态，
  * 精确匹配会把它们全部漏掉。
  */
 function isSensitiveKey(key) {

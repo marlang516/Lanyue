@@ -20,9 +20,9 @@ import { plState } from './state.js';
 // 一句完全错误的诊断，把用户往排序/过滤上带，而真正的原因只是分片没跑完。
 // 所以"分片全部落地"的时刻必须交出去，让调用方 await 它再查。
 //
-// 三个视图（playlist 详情 / local 网格 / converter 列表）统一这一套约定。
+// 两个视图（playlist 详情 / local 网格）统一这一套约定。
 // 不抽公共模块是因为抽出去就得新增一个 src 模块，超出本次改动面；这段只有
-// 十来行、且三家形状完全一致，抄一份比新增跨视图依赖便宜。
+// 十来行、且两家形状完全一致，抄一份比新增跨视图依赖便宜。
 // plState.PL_RENDER_CHUNK / plState._plRenderToken / plState._plRenderPending 已迁出到 plState（阶段 4 第 A 步）。
 
 /**

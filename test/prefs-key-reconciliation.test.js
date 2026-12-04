@@ -10,9 +10,11 @@
  *    miniPlayerAlwaysOnTop —— 四枚从 v2 首个提交（4d06dbc）就挂在白名单里，界面上
  *    从没长出过对应控件。set-pref 对它们返回 true，等于对调用方承诺「设置已保存」，
  *    而这件事永远不会发生；老备份里的这些键还会被导入重新装回 prefs.json。
- *  B 死旋钮（有人读、没人能写）：subscriptionCheckIntervalHours —— 主进程每次算检查
- *    间隔都读它，但它不在白名单 ⇒ 渲染层任何写法都被拒，只有测试能直接塞进 prefs。
- *    用户看到的就是「订阅永远每 6 小时查一次，想改改不了」。
+ *  B 死旋钮（有人读、没人能写）：**曾经**是 subscriptionCheckIntervalHours —— 主进程
+ *    每次算检查间隔都读它，但它不在白名单 ⇒ 渲染层任何写法都被拒，只有测试能直接塞进
+ *    prefs。用户看到的就是「订阅永远每 6 小时查一次，想改改不了」。
+ *    订阅功能连同「订阅新歌检查间隔」这一档已在阶段 1 整条删除，死旋钮随之消失：
+ *    既没人读它，也没人能写它，它连白名单都不在。
  *
  * 本文件把两个方向同时钉住，并给扫描器配自测：扫描器一旦坏掉，这两枚钉会永远绿着，
  * 那比没有钉更糟。
@@ -30,10 +32,8 @@ prefs.init(TMP);
 
 const { ALLOWED_PREF_KEYS } = require('../src/main/ipc/prefs');
 const cloudSync = require('../src/main/ipc/cloudSync');
-const subs = require('../src/main/subscriptions');
 
 const ROOT = path.join(__dirname, '..');
-const HOUR = 3600 * 1000;
 const { readSettingsView, isSettingsViewPath } = require('./helpers/settingsViewSource.js');
 
 test.after(() => {
@@ -115,7 +115,7 @@ const GHOST4 = ['downloadQuality', 'autoPlay', 'showLyrics', 'miniPlayerAlwaysOn
 
 test('扫描器自测：合成幽灵必被逮、真键不误逮、注释与无引号属性名不算消费方', () => {
   const blobs = {
-    'a.js': `const t = 'theme'; prefs.get('subscriptionCheckIntervalHours'); // 'autoPlay' 只在注释里
+    'a.js': `const t = 'theme'; prefs.get('afterQueueDone'); // 'autoPlay' 只在注释里
       const menu = { downloadQuality: (q) => q };`,
   };
   assert.deepEqual(ghostKeys(['theme', 'zzNoSuchPrefKey'], blobs), ['zzNoSuchPrefKey']);
@@ -123,7 +123,7 @@ test('扫描器自测：合成幽灵必被逮、真键不误逮、注释与无�
   assert.deepEqual(ghostKeys(['downloadQuality'], blobs), ['downloadQuality'],
     '无引号的对象属性名（右键菜单回调名）不是 pref 引用，不该把它当成消费方');
   // 真白名单里确有消费方的键，扫面必须认得（否则第 1 测会恒红在错的地方）
-  assert.deepEqual(ghostKeys(['theme', 'saveDir', 'searchHistory', 'convertOutputDir'], codeBlobs()), []);
+  assert.deepEqual(ghostKeys(['theme', 'saveDir', 'searchHistory', 'afterQueueDone'], codeBlobs()), []);
 });
 
 test('扫描器自测：死旋钮判据既认自写键、也认白名单键，只留真空档', () => {
@@ -161,7 +161,7 @@ test('点名单：四枚幽灵键已从白名单删净（写了会成功、但�
 
 test('活音质/播放键一枚不少：删幽灵不等于清库', () => {
   for (const k of ['quality', 'qualityBySource', 'playbackRate', 'playerVolume', 'afterQueueDone',
-    'eqBypass', 'lyricsVisible', 'clipboardWatch', 'welcomeSeen', 'subscriptionCheckIntervalHours']) {
+    'eqBypass', 'lyricsVisible', 'clipboardWatch', 'welcomeSeen', 'heartbeatEnabled']) {
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 是有消费方的真设置键，不该消失`);
   }
 });
@@ -176,91 +176,16 @@ test('导入侧真行为：老备份里的幽灵键不再被装回，正常键�
   }
 });
 
-// ── 3. 死旋钮的兑现：订阅检查间隔真的能改、真的生效 ──────
-
-test('_intervalMs 真按 pref 走：设 3 小时就是 3 小时，字符串 12（输入框交来的）也认', () => {
-  const { _intervalMs } = subs._internal;
-  prefs.set('subscriptionCheckIntervalHours', 3);
-  assert.equal(_intervalMs(), 3 * HOUR);
-  prefs.set('subscriptionCheckIntervalHours', '12');
-  assert.equal(_intervalMs(), 12 * HOUR);
-  prefs.set('subscriptionCheckIntervalHours', 168);
-  assert.equal(_intervalMs(), 168 * HOUR);
-});
-
-test('未设置与脏值一律回落到默认档，且越界值被夹在可用区间内', () => {
-  const { _intervalMs, DEFAULT_CHECK_INTERVAL_HOURS, MIN_CHECK_INTERVAL_HOURS, MAX_CHECK_INTERVAL_HOURS } = subs._internal;
-  assert.equal(DEFAULT_CHECK_INTERVAL_HOURS, 6, '默认档是 6 小时，改动它要连设置页的 default 一起改');
-  prefs.set('subscriptionCheckIntervalHours', 'abc');
-  assert.equal(_intervalMs(), DEFAULT_CHECK_INTERVAL_HOURS * HOUR);
-  for (const bad of [0, -5, 0.5, null, '', {}, undefined]) {
-    prefs.set('subscriptionCheckIntervalHours', bad);
-    assert.ok(_intervalMs() >= MIN_CHECK_INTERVAL_HOURS * HOUR, `${JSON.stringify(bad)} 应落到下限`);
-  }
-  prefs.set('subscriptionCheckIntervalHours', 99999);
-  assert.equal(_intervalMs(), MAX_CHECK_INTERVAL_HOURS * HOUR, '上限必须封顶，否则等于悄悄关掉自动检查');
-});
-
-test('下限不得小于调度器醒来的粒度（设了更快却不会更快 = 又一个假开关）', () => {
-  const { MIN_CHECK_INTERVAL_HOURS } = subs._internal;
-  assert.ok(MIN_CHECK_INTERVAL_HOURS * HOUR >= subs._internal.CHECK_TICK_MS,
-    '检查间隔下限必须 ≥ 调度 tick，否则用户调到最小也毫无变化');
-});
-
-// ── 4. 接线契约：间隔这一档真的长在设置页上，且两份数字是一家 ──
-
-test('设置页真的能改检查间隔：登记表有条目、DOM 有数字框、上下限与主进程同源', () => {
-  const settings = stripComments(read('src/renderer/js/views/settings.js'));
-  const html = read('src/renderer/index.html');
-  const { DEFAULT_CHECK_INTERVAL_HOURS, MIN_CHECK_INTERVAL_HOURS, MAX_CHECK_INTERVAL_HOURS } = subs._internal;
-  const row = settings.match(/subscriptionCheckIntervalHours:\s*\{\s*key:\s*'subscriptionCheckIntervalHours',\s*default:\s*(\d+),\s*el:\s*'(\w+)'\s*\}/);
-  assert.ok(row, 'GENERAL_PREFS 里没有订阅检查间隔 —— 回填与「恢复默认」都够不到它');
-  assert.equal(Number(row[1]), DEFAULT_CHECK_INTERVAL_HOURS, '设置页 default 与主进程默认档漂移了');
-  const el = html.match(new RegExp(`<input[^>]*id="${row[2]}"[^>]*>`));
-  assert.ok(el, `设置页缺少 #${row[2]}`);
-  const attrs = el[0];
-  assert.match(attrs, /type="number"/, '间隔必须是数字输入');
-  assert.match(attrs, new RegExp(`min="${MIN_CHECK_INTERVAL_HOURS}"`), '输入框下限与主进程夹逼不一致');
-  assert.match(attrs, new RegExp(`max="${MAX_CHECK_INTERVAL_HOURS}"`), '输入框上限与主进程夹逼不一致');
-});
-
-test('新行的双语词典齐备（只加中文=切到 English 后该行退化成中文）', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  const html = read('src/renderer/index.html');
-  const key = (html.match(/data-i18n="([^"]+)"[^>]*>[^<]*订阅[^<]*检查[^<]*</) || [])[1];
-  assert.ok(key, '订阅检查间隔的 label 没挂 data-i18n');
-  assert.ok(zh[key], `zh.json 缺 ${key}`);
-  assert.ok(en[key], `en.json 缺 ${key}`);
-  assert.notEqual(en[key], zh[key], '英文词条照抄了中文');
-});
-
-test('零新 IPC：pref 读写仍只走既有四个通道，新档位不另开通道', () => {
-  const code = stripComments(read('src/main/ipc/prefs.js'));
-  const channels = [...code.matchAll(/handle\(\s*'([a-z0-9-]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(channels.sort(), ['get-pref', 'get-search-history', 'set-pref', 'set-search-history']);
-  const settings = stripComments(read('src/renderer/js/views/settings.js'));
-  assert.ok(/api\.setPref\(cfg\.key, val\)/.test(settings),
-    '设置页改走通用写入口（新档位不该另开一条跨进程路）');
-});
-
-// ── 5. 读侧白名单与写侧白名单的分工（2026-12 安全加固）──────
+// ── 3. 读侧白名单与写侧白名单的分工（2026-12 安全加固）──────
 // 白名单原来只有一张：set-pref 的写侧。读侧（get-pref）曾经是
 // `(_, key) => prefs.get(key)` —— 任意键都能读。于是「写不进来的键照样读得走」，
-// 凭证键 aiMusicApiKey 更是被解回明文递给渲染层。
+// 凭证键更会被解回明文递给渲染层。
 // 现在两张表各管一头：写侧管「谁能改」，读侧管「谁能看」。
-
-test('Base URL 不在 set-pref 白名单里：它只能经 ai-provider-save 写入', () => {
-  assert.ok(!ALLOWED_PREF_KEYS.has('aiProviderBaseUrl'),
-    'aiProviderBaseUrl 仍在写侧白名单：渲染层能改基址 = 能把计费 Key 送到任意公网主机');
-  const { PREF_KEYS } = require('../src/api/aiProviders');
-  assert.equal(PREF_KEYS.baseUrl, 'aiProviderBaseUrl', '登记表里的键名漂移了，两处就对不上');
-});
 
 test('读白名单 ⊆ 写白名单：读得到的键也必须写得进去（否则是死旋钮）', () => {
   const { READABLE_PREF_KEYS } = require('../src/main/ipc/prefs');
   const missing = [...READABLE_PREF_KEYS].filter((k) => !ALLOWED_PREF_KEYS.has(k)).sort();
-  assert.deepEqual(missing, [], '这些键读得到却写不进去: ' + missing.join(', '));
+  assert.deepEqual(missing, [], `这些键读得到却写不进去: ${missing.join(', ')}`);
 });
 
 test('读侧白名单独立于写侧：写白名单里的键不一定都该被读到', () => {
@@ -273,7 +198,8 @@ test('读侧白名单独立于写侧：写白名单里的键不一定都该被�
   }
 });
 
-test('凭证键仍在写侧白名单里（导入白名单两侧排除它的口径依赖这一点）', () => {
+test('凭证键（若将来新增）必须留在写侧白名单里（导入侧白名单两侧排除它的口径依赖这一点）', () => {
+  // AI 音乐与大模型厂商被删后已无凭证键，这条钉暂时空跑；将来新增凭证键时它自动重新生效。
   for (const k of prefs.SECRET_KEYS) {
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 若不在写白名单里，导入侧的排除口径就断了`);
   }

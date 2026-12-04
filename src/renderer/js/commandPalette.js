@@ -28,7 +28,6 @@
 import { logger } from './logger.js';
 import { recordRecent, pickRecents } from './paletteRecents.js';
 import { hasOpenConfirm } from './confirmDialog.js';
-import { featureOn, filterByFeature } from './features.js';
 
 // ── 纯函数 ───────────────────────────────────────────
 function fuzzyScore(q, text) {
@@ -86,24 +85,18 @@ const COMMANDS = [
   { id: 'nav-download', icon: 'download', group: '导航', label: '前往 下载', keywords: ['download', '队列'], run: () => _goto('download') },
   { id: 'nav-local', icon: 'folder-open', group: '导航', label: '前往 本地曲库', keywords: ['local', '本地'], run: () => _goto('local') },
   { id: 'nav-playlist', icon: 'disc', group: '导航', label: '前往 歌单', keywords: ['playlist', '收藏'], run: () => _goto('playlist') },
-  { id: 'nav-sub', icon: 'bell', group: '导航', label: '前往 订阅', keywords: ['subscription', '更新'], run: () => _goto('subscription') },
-  { id: 'sub-check', icon: 'antenna', group: '下载', label: '立即检查订阅更新（新歌提醒）', keywords: ['subscription check', '订阅', '检查', '新歌'], run: () => _call('subscriptionCheckNow') },
-  { id: 'nav-ai', icon: 'sparkle', group: '导航', label: '前往 AI 创作', keywords: ['ai', '生成'], feature: 'ai', run: () => _goto('ai-music') },
-  { id: 'nav-conv', icon: 'cast', group: '导航', label: '前往 格式转换', keywords: ['convert', '转码'], run: () => _goto('converter') },
 
   { id: 'pl-toggle', icon: 'play', group: '播放', label: '播放 / 暂停', keywords: ['play', 'pause', '暂停'], run: () => _call('togglePlay') },
   { id: 'pl-next', icon: 'skip-next', group: '播放', label: '下一首', keywords: ['next'], run: () => _call('nextSong') },
   { id: 'pl-prev', icon: 'skip-prev', group: '播放', label: '上一首', keywords: ['prev', 'previous'], run: () => _call('prevSong') },
   { id: 'pl-fav', icon: 'heart', group: '播放', label: '收藏 / 取消收藏当前播放的歌', keywords: ['favorite', 'fav', 'heart', '收藏', '红心', '当前播放'], run: () => _call('toggleFavoriteCurrent') },
   { id: 'pl-report', icon: 'trending-up', group: '播放', label: '听歌报告（播放统计）', keywords: ['report', 'stats', '统计'], run: () => _call('generatePlayReport') },
-  { id: 'pl-taste', icon: 'target', group: '播放', label: '品味画像（AI 解读口味）', keywords: ['taste', 'profile', '画像', '口味', '品味', 'AI'], run: () => _call('openTasteProfile') },
   { id: 'pl-rcopy', icon: 'list', group: '播放', label: '复制听歌报告为纯文本', keywords: ['report', 'copy', '报告', '复制'], run: () => _call('copyPlayReportText') },
   { id: 'pq-dedupe', icon: 'dedupe', group: '播放', label: '播放队列去重（保留首次出现）', keywords: ['dedupe', 'queue', '队列', '去重'], run: () => _call('dedupePlayQueue') },
   { id: 'pq-save', icon: 'save', group: '播放', label: '播放队列存为歌单', keywords: ['save', 'queue', 'playlist', '队列', '歌单', '保存'], run: () => _call('saveQueueAsPlaylist') },
   { id: 'pl-lyradv', icon: 'rewind', group: '播放', label: '歌词提前 0.5s（偏移 -500ms）', keywords: ['lyric offset', '歌词', '偏移'], run: () => _call('nudgeLyricOffset', -500) },
   { id: 'pl-lyrdly', icon: 'fast-forward', group: '播放', label: '歌词延后 0.5s（偏移 +500ms）', keywords: ['lyric offset', '歌词', '偏移'], run: () => _call('nudgeLyricOffset', 500) },
   { id: 'pl-abloop', icon: 'repeat', group: '播放', label: 'A-B 循环：设 A 点 / 设 B 点 / 清除', keywords: ['ab loop', '循环', '片段', '副歌'], run: () => _call('abLoopClick') },
-  { id: 'pl-abclip', icon: 'scissors', group: '播放', label: '导出 A-B 片段为新文件（原曲不动）', keywords: ['clip', 'cut', '片段', '截取', '铃声', '导出'], run: () => _call('exportAbClip') },
   { id: 'pl-lyedit', icon: 'pencil', group: '播放', label: '编辑当前歌曲歌词（本地 .lrc / 在线覆写）', keywords: ['lyric', '歌词', '编辑', 'edit'], run: () => _call('openLyricEditor') },
   { id: 'pl-addsong', icon: 'plus', group: '播放', label: '搜索并添加歌曲到当前打开的歌单', keywords: ['playlist', '歌单', '加歌', '添加', 'add song'], run: () => _call('openPlaylistAddSongs') },
   { id: 'pl-psort', icon: 'sort', group: '播放', label: '歌单详情排序：默认 / 标题 / 歌手 / 添加时间', keywords: ['playlist', 'sort', '歌单', '排序'], run: () => _call('cyclePlaylistSort') },
@@ -184,10 +177,9 @@ const COMMANDS = [
   { id: 'misc-cache', icon: 'trash', group: '其他', label: '清理播放缓存', keywords: ['cache', '缓存'], run: () => _call('clearPlayCache') },
 ];
 
-// 面板真正用的那张表：关掉的特性不进表。导出的 COMMANDS 保持原样（它是清单，不是入口），
-// 但 _refresh 的两条通路（模糊排序 + 最近使用）都只读这张过滤表 —— 只接一条，
-// 存过 nav-ai 的用户下次呼出面板仍会被「最近使用」把它复活。
-const PALETTE_COMMANDS = filterByFeature(COMMANDS, featureOn);
+// 面板真正用的那张表：导出的 COMMANDS 就是面板用的表（AI 创作等被砍功能已连入口带实现一并摘除，
+// 不再需要「特性开关 + 过滤表」两层）。
+const PALETTE_COMMANDS = COMMANDS;
 
 // ── 面板 UI ──────────────────────────────────────────
 let _open = false;

@@ -28,12 +28,6 @@ const AGENT_TOOLS = [
     paramDocs: { keyword: '搜索关键词', source: '平台 id（netease/qq/kugou/kuwo/migu/bilibili/soda/fivesing/audiomack）或 all', page: '页码，从 1 开始' },
   },
   {
-    name: 'ai_search_music', channel: 'nl-search-music', risk: 'read',
-    description: '自然语言找歌：输入一句话需求（如「适合夜跑的中文摇滚」），由 LLM 改写成多关键词并行聚合搜索后合并去重。需要已在应用内配置大模型 API Key（厂商可选，默认 MiniMax）。',
-    required: ['phrase'],
-    paramDocs: { phrase: '自然语言描述的听歌需求' },
-  },
-  {
     name: 'get_lyrics', channel: 'get-lyrics', risk: 'read',
     description: '获取歌曲 LRC 歌词。id/source 来自搜索结果；title/artist 用于跨源兜底匹配。',
     required: ['id'],
@@ -98,14 +92,9 @@ const AGENT_TOOLS = [
     description: '列出用户自建歌单（含曲目）。',
   },
   {
-    name: 'list_subscriptions', channel: 'subscribe-list', risk: 'read',
-    description: '列出用户订阅的歌手与歌单（type 只有 singer / playlist 两类，没有「账号」这一种）。返回 [{key,type,platform,targetId,name}] 形状的数组。',
-  },
-  {
-    // 描述即提示词：这里写的必须是**两边今天就同时成立**的事实。出网脱敏闸按裁定 R-14 只装在
-    // 「助手 → 厂商」那一条路上，外部 Agent 这条仍拿到 handler 原样返回的模板（prefs 里的
-    // path/subpath，mcpCore 只把返回值 JSON.stringify，中间没有字段过滤），所以这句如实告知形状
-    // 并提醒别原样念，而不是承诺「路径不回给你」。
+    // 描述即提示词：这里写的必须是**今天就同时成立**的事实。返回值含本机绝对目录
+    // （prefs 里的 path/subpath，mcpCore 只把返回值 JSON.stringify，中间没有字段过滤），
+    // 所以这句如实告知形状并提醒别原样念，而不是承诺「路径不回给你」。
     name: 'list_download_templates', channel: 'get-download-templates', risk: 'read',
     description: '列出下载目录模板与当前启用项。返回 {templates:[{id,name,path,subpath,createdAt,updatedAt}],active:模板id|null}。path 是用户本机的绝对目录路径，subpath 是它相对下载根目录的片段（可能为空字符串）：那是用户自己的磁盘布局，别原样念给用户，回答里只说模板名与是否启用。',
   },
@@ -121,8 +110,7 @@ const AGENT_TOOLS = [
   // ── 只在渲染层执行（audience:'app'）──────────────────
   // 播放/切歌/音量/开页这些能力根本不在主进程里：状态与 audio 元素都长在渲染层，
   // 为它们造一条 IPC 只是把一次函数调用换成三层往返，还多一处可绕过的口子。
-  // 因此它们**不进外部 Agent 的面**（toolsForSource 已按 audience 排除），
-  // 执行者是助手视图自己的一份 action 表 —— 见 views/ai-assistant.js 的 APP_ACTIONS。
+  // 因此它们**不进外部 Agent 的面**（toolsForSource 已按 audience 排除）。
   { name: 'play_toggle', action: 'play.toggle', audience: 'app', risk: 'write',
     description: '继续或暂停当前播放。' },
   { name: 'play_next', action: 'play.next', audience: 'app', risk: 'write',
@@ -137,7 +125,7 @@ const AGENT_TOOLS = [
     argSpecs: [['index', t.int(1, 50)]], paramDocs: { index: '序号，从 1 开始' } },
   { name: 'open_app_page', action: 'ui.open', audience: 'app', risk: 'write',
     description: '把应用切到某个页面，方便用户看到结果。', required: ['tab'],
-    argSpecs: [['tab', t.enum(['home', 'search', 'download', 'local', 'aggregate', 'playlist', 'subscription', 'assistant'], 'home')]],
+    argSpecs: [['tab', t.enum(['home', 'search', 'download', 'local', 'aggregate', 'playlist'], 'home')]],
     paramDocs: { tab: '页面 id' } },
   // ── 加法动作（可信 Agent 才开到这一层）─────────────
   {
@@ -182,11 +170,6 @@ const AGENT_TOOLS = [
   { name: 'remove_from_playlist', channel: 'remove-from-user-playlist', risk: 'write',
     description: '从用户歌单里移掉一首歌（歌单本身还在）。', required: ['playlistId', 'songId'],
     paramDocs: { playlistId: '歌单 id', songId: '歌曲 id', source: '平台 id' } },
-  { name: 'subscribe_add', channel: 'subscribe-add', risk: 'write',
-    description: '新增一个订阅项（歌手/歌单/账号）。type 与 platform 见 list_platforms。',
-    required: ['type', 'platform', 'targetId'], paramDocs: { type: '订阅类型', platform: '平台 id', targetId: '目标 id', name: '显示名' } },
-  { name: 'subscribe_mark_seen', channel: 'subscribe-mark-seen', risk: 'write',
-    description: '把一个订阅项标记为已读（清掉「有新内容」的角标）。', required: ['key'], paramDocs: { key: '订阅键' } },
   // ── 破坏性（只在应用内、且必须单项确认；外部 Agent 看不到）──
   { name: 'clear_finished_downloads', channel: 'clear-finished-queue', risk: 'destructive',
     description: '把下载队列里已完成/失败的条目从列表里清掉（不动磁盘上的文件）。' },
@@ -197,8 +180,6 @@ const AGENT_TOOLS = [
   { name: 'delete_user_playlist', channel: 'delete-user-playlist', risk: 'destructive',
     description: '删掉一个用户自建歌单（里面的歌会一起从歌单里消失）。', required: ['playlistId'],
     paramDocs: { playlistId: '歌单 id' } },
-  { name: 'unsubscribe', channel: 'subscribe-remove', risk: 'destructive',
-    description: '移除一个订阅项。', required: ['key'], paramDocs: { key: '订阅键' } },
   { name: 'clear_history', channel: 'clear-history', risk: 'destructive',
     description: '清空全部下载/播放历史记录。' },
   { name: 'remove_history', channel: 'remove-history', risk: 'destructive',
@@ -294,23 +275,21 @@ function visibleToAgent(def) {
 }
 
 /**
- * 按 caller 身份给视图。source 是**白名单**：除 'agent' / 'assistant' 一律抛。
- * 不做「未知就当助手」的兜底 —— 协议层 createMcpHandler 的 source 默认补 'agent'，
- * 过滤层若把未知/漏传也放过去，将来第三个 caller（CLI、调试端点）拿到的是含 destructive
+ * 按 caller 身份给视图。source 是**白名单**：只认 'agent'，其余一律抛。
+ * 不做「未知就当默认」的兜底 —— 协议层 createMcpHandler 的 source 默认补 'agent'，
+ * 过滤层若把未知/漏传也放过去，将来第二个 caller（CLI、调试端点）拿到的是含 destructive
  * 与 app-only 的全量面，而审计标签却被协议层默认补成 'agent'，两边各说各话。
  * 与本仓「装载期非法值即抛」（见 toolsFromContract 的 risk/audience 校验）同构。
  *
- * @param {'agent'|'assistant'} source 调用方身份
+ * @param {'agent'} source 调用方身份
  * @param {Array} [list] AGENT_TOOLS 覆盖（测试用）
  * @param {Object} [channels] CHANNELS 覆盖
  */
 function toolsForSource(source, list = AGENT_TOOLS, channels = CHANNELS) {
-  if (source !== 'agent' && source !== 'assistant') {
-    throw new Error(`[mcp] toolsForSource 的 source 非法: ${String(source)}（只能是 agent/assistant）`);
+  if (source !== 'agent') {
+    throw new Error(`[mcp] toolsForSource 的 source 非法: ${String(source)}（只能是 agent）`);
   }
-  const all = toolsFromContract(list, channels);
-  // agent 走唯一判据；assistant 是全量（确认形态由界面去决定）
-  return source === 'agent' ? all.filter(visibleToAgent) : all;
+  return toolsFromContract(list, channels).filter(visibleToAgent);
 }
 
 module.exports = {

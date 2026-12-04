@@ -35,7 +35,7 @@ let _ports = {
 // 根本解不开，留在备份里只是把密钥材料抄进一个用户可能随手分享的文件）
 // + 本机同步配置（WebDAV 连接参数、MCP 令牌）。
 // 这份清单同时喂导出与导入两侧 —— 曾经导出侧另抄了一份 5 键字面量，漏掉了
-// aiMusicApiKey，结果每次导出都把计费密钥密文写进备份，148 之后导入侧还会把
+// 当时的计费密钥键，结果每次导出都把密钥密文写进备份，148 之后导入侧还会把
 // 别机器的解不开的密文当本地配置装上。derive 之后新增凭证键自动两侧跟上。
 const NONPORTABLE_PREF_KEYS = new Set([...prefs.SECRET_KEYS,
   'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken']);

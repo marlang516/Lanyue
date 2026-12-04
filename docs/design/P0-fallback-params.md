@@ -108,9 +108,9 @@ async function resolve(rawSong, quality, options = {}) {
 **现状**：换源成功时 `:335` 有一行 `logger.log`，结果对象带
 `matchedFrom` / `matchedSong` 字段，UI 层 `fallbackNotice.js` 据此提示。
 
-**问题**：**程序化消费方拿不到事件**。MCP 工具（`src/main/mcp/`）与 AI 助手
-调用 `getDownloadUrlSmart` 时，只能拿到最终结果，无法知道「中间换过源」。
-对 AI 场景这是实打实的缺陷 —— 助手说「正在播放网易云的 X」，实际响的是酷狗的。
+**问题**：**程序化消费方拿不到事件**。MCP 工具（`src/main/mcp/`）调用
+`getDownloadUrlSmart` 时，只能拿到最终结果，无法知道「中间换过源」——
+调用方会以为响的就是它指定的源，实际可能换成了别的源。
 
 **设计**：
 

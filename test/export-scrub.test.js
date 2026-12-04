@@ -6,6 +6,8 @@
  *   prefs.SECRET_KEYS 里的 aiMusicApiKey（AI 服务计费 key，落盘走 safeStorage）
  *   从来没进那份手抄清单，于是每次「导出所有数据」都把密钥密文写进一个
  *   用户可能随手网盘/微信发出去的 JSON 文件。
+ *   （AI 音乐与大模型厂商被删后本仓已无落盘凭证键，prefs.SECRET_KEYS 暂时是空集；
+ *    机制留着 —— 下面这组钉现在守的是「剔除清单 derive 自 SECRET_KEYS」这条纪律本身。）
  *   148 之后更糟：导入白名单 derive 自 ALLOWED，所以别的机器导来的备份会把这个
  *   跨机不可解的密文当本地配置装上（解不开 ⇒ 表现为"未配置"，但盘上留着脏值）。
  * 修法同 148：不再手抄，两边都由 prefs.SECRET_KEYS 派生。
@@ -27,7 +29,11 @@ const LOCAL_ONLY = ['webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt',
 
 test('prefs.SECRET_KEYS 导出为凭证键的唯一权威清单', () => {
   assert.ok(prefsUtils.SECRET_KEYS instanceof Set, 'SECRET_KEYS 没导出，导出/导入两侧只能继续手抄');
-  assert.ok(prefsUtils.SECRET_KEYS.has('aiMusicApiKey'), 'AI 计费 key 必须在这份清单里');
+  // AI 音乐与大模型厂商被删后本仓已无落盘凭证键，这张表暂时是空的；
+  // 纪律还在：登记进来的凭证键，导出侧必须自动跟着进剔除清单（不许再手抄一遍）。
+  for (const k of prefsUtils.SECRET_KEYS) {
+    assert.ok(cloudSync.NONPORTABLE_PREF_KEYS.has(k), `${k} 登记为凭证键，却没进导出侧的剔除清单`);
+  }
 });
 
 test('凭证与本机配置键一律导不出去（含未来新增的凭证键）', () => {
@@ -35,7 +41,6 @@ test('凭证与本机配置键一律导不出去（含未来新增的凭证键�
     theme: 'dark',
     playerVolume: 80,
     saveDir: 'D:/music',
-    aiMusicApiKey: 'enc:v1:bogusBase64Ciphertext',
     webdavUrl: 'https://nas.example/dav',
     webdavUser: 'u',
     webdavPass: 'enc:v1:xxxx',
@@ -46,7 +51,9 @@ test('凭证与本机配置键一律导不出去（含未来新增的凭证键�
   for (const k of [...prefsUtils.SECRET_KEYS, ...LOCAL_ONLY]) {
     assert.ok(!(k in kept), `${k} 泄漏进备份文件了`);
   }
-  assert.equal(dropped, 6, '剔除计数要如实（导出报告用得上）：5 个本机配置 + 1 个凭证键');
+  // 6 → 5：AI 计费 key 随 AI 音乐功能删除后已无落盘凭证键，
+  // 剔除的只剩 5 个本机配置（webdav* 四个 + mcpToken）。
+  assert.equal(dropped, 5, '剔除计数要如实（导出报告用得上）：5 个本机配置（凭证键表当前为空）');
   assert.deepEqual(kept, { theme: 'dark', playerVolume: 80, saveDir: 'D:/music' });
 });
 
@@ -68,13 +75,16 @@ test('清单 derive 而非手抄：任何 SECRET_KEYS 成员都进不了导出�
   assert.ok(!/for \(const k of \[/.test(cs), '还留着手抄字面量的 delete 循环');
 });
 
-test('真 prefs 走一遍：设过的密钥不出现在导出结果里', () => {
+test('真 prefs 走一遍：不可携的键不出现在导出结果里', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'musicdl-export-scrub-'));
   prefsUtils.init(dir);
   prefsUtils.set('theme', 'dark');
-  prefsUtils.set('aiMusicApiKey', 'sk-test-123456');
+  // 样本换成仍然活着的本机专属键（WebDAV 地址）——
+  // 原来用的是 AI 计费 key，AI 音乐功能删除后已无落盘凭证键可用。
+  // 钉的还是同一件事：不可携的键（凭证/本机配置）一律不进备份。
+  prefsUtils.set('webdavUrl', 'https://nas.example/dav');
   const { kept, dropped } = cloudSync.pickExportablePrefs(prefsUtils.getAll());
-  assert.ok(!('aiMusicApiKey' in kept), '密文（或不可加密环境下的原文）都不能进备份');
+  assert.ok(!('webdavUrl' in kept), '本机专属配置（连同密文形态的凭证）都不能进备份');
   assert.equal(dropped, 1);
   assert.equal(kept.theme, 'dark');
   prefsUtils.destroy();

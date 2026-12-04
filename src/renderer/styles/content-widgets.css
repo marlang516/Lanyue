@@ -59,6 +59,12 @@
   max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .stat-label { font-size: var(--fs-xs); color: var(--fg-3); }
+/* stat-most 是歌名（长文本），不是数字：沿用 .stat-num 的 fs-xl 会让省略号极短，
+   降一档字号才放得下歌名。 */
+.stat-most { font-size: var(--fs-md); }
+
+/* 面板角标：下载页队列计数 / 历史页状态文本共用。 */
+.panel-badge { font-size: var(--fs-xs); color: var(--fg-3); padding: 0 var(--sp-2); }
 
 /* 首页统计卡：横向紧凑排布（图标在左，数字/标签在右）。
    96px → ~68px。改版目标是「一屏内看到多平台内容」，

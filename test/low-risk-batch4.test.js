@@ -47,35 +47,12 @@ test('onlineCover: 每跳过 urlGuard、重定向有上限、body 有体积上�
   assert.match(src, /MAX_IMAGE_BYTES/, '图片 body 要有大小上限');
 });
 
-test('ai-music: 计费 LLM 调用禁自动重试（chatcompletion_v2 三处都要 retries:0）', () => {
-  const src = read('api', 'ai-music.js');
-  const n = (src.match(/retries: 0/g) || []).length;
-  assert.ok(n >= 4, `计费接口 retries:0 应至少 4 处（music_generation + 3 处 chatcompletion），当前 ${n}`);
-});
+// 这一组原来有四条钉（AI 计费的禁重试 / 历史串行化 / 取消链路，以及订阅的 platform 透传）。
+// AI 音乐与订阅两个功能整体删除后：前三钉的实现（src/api/ai-music.js、src/main/ipc/ai-music.js、
+// 渲染层 ai-music 视图）连同契约里的取消通道一起消失，第四钉只剩 recommendations 门面那一半
+// 仍然活着（心动模式 utils/heartbeatEngine.js 还在用 platform 形参），故保留为下面这条。
 
-test('ai-music: 历史写入必须串行化（并发生成多版本时读改写互相覆盖丢条目）', () => {
-  const src = read('api', 'ai-music.js');
-  assert.match(src, /_historyChain/, 'addToHistory 走 promise 链串行化');
-});
-
-test('ai-music 取消链路：request 支持 signal + IPC cancel 通道 + 渲染层传 requestId', () => {
-  assert.match(read('api', 'request.js'), /options\.signal/,
-    '请求层要能被 AbortSignal 打断');
-  const contract = read('shared', 'ipcContract.js');
-  assert.match(contract, /'ai-cancel-generation'/, '契约要注册取消通道');
-  assert.match(contract, /aiCancelGeneration/, 'METHODS 映射要暴露给渲染层');
-  const ipc = read('main', 'ipc', 'ai-music.js');
-  assert.match(ipc, /ai-cancel-generation/, '主进程要注册取消 handler');
-  assert.match(ipc, /AbortController/, 'ai-generate-music 期间持有可中止的 controller');
-  const view = read('renderer', 'js', 'views', 'ai-music.js');
-  assert.match(view, /requestId/, '生成调用要带 requestId');
-  assert.match(view, /aiCancelGeneration\(/, '取消要通知主进程，不能只改 UI');
-});
-
-test('订阅：歌手检查更新必须透传 platform（否则按 id 形态猜平台会路由错源）', () => {
-  assert.match(read('main', 'subscriptions.js'),
-    /api\.getSingerSongs\(entry\.targetId, SINGER_LIMIT, entry\.platform\)/,
-    '订阅条目带着 platform，丢弃它等于每次更新都换一次源');
+test('recommendations 门面：getSingerSongs 必须接受 platform（显式指定时直达该源，不按偏好猜）', () => {
   assert.match(read('api', 'recommendations.js'),
     /async function getSingerSongs\(singerMid, limit = 30, platform = ''\)/,
     '门面要接受 platform，显式指定时直达 gateway 不再按 SOURCE_PREFERENCE 猜');
@@ -114,17 +91,6 @@ test('history: 下一页必须受总页数约束（可无限翻到空页）', ()
   const src = read('renderer', 'js', 'views', 'history.js');
   assert.match(src, /function historyNextPage\(\) \{[^}]*Math\.min/,
     '翻页前按已知总页数钳制');
-});
-
-test('ai-music 历史 tab：迟到回包必须带序号守卫（切走后覆盖当前 tab 内容）', () => {
-  const src = read('renderer', 'js', 'views', 'ai-music.js');
-  const n = (src.match(/_historyRenderSeq/g) || []).length;
-  assert.ok(n >= 2, '渲染入口自增 + 回包校验，至少两处引用');
-});
-
-test('converter: 行内格式下拉选中项必须跟随 item.format（此前恒显默认格式）', () => {
-  const src = read('renderer', 'js', 'views', 'converter.js');
-  assert.match(src, /f\.value === item\.format \? ' selected' : ''/);
 });
 
 test('shortcuts: 帮助弹窗要能切换且 Esc 可关；Ctrl 组合不得被输入框焦点挡掉', () => {

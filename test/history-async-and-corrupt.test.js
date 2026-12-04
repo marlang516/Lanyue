@@ -2,9 +2,10 @@
  * 判活走异步（P2-9）与损坏历史自愈（P2-10）
  *
  * P2-9：findDownloaded 内部是 fs.existsSync，而它被放在**逐首循环**里
- *   （批量入队 download.js、订阅轮询 subscriptions.js）。网络盘/离线 NAS 上单次
+ *   （批量入队 download.js）。网络盘/离线 NAS 上单次
  *   stat 可达数十毫秒，几百首批量会把主进程（= UI 线程）卡住一整轮 —— 而仓库自己
  *   的规矩就写着「主进程即 UI 线程：判活必须异步 stat」。
+ *   （原来这条钉还管着订阅轮询 subscriptions.js —— 订阅功能整体删除后该文件不复存在。）
  *
  * P2-10：safeReadJson 遇到损坏只把它复制成 .bak，原名原样留着 ⇒ 每次冷启动都重演
  *   一遍「整文件读 + 复制」，坏文件与 .bak 长期共存，那段历史永远进不了库。
@@ -59,7 +60,8 @@ test('P2-9：findDownloadedAsync 与同步版语义一致（命中 / 文件已�
 
 test('P2-9（守卫钉）：入队/订阅路径一律不许用同步判活', () => {
   // 下载 IPC 已按域拆分：判活调用点在 queue.js，取流域单独守卫
-  for (const rel of ['src/main/ipc/download.js', 'src/main/ipc/download/stream.js', 'src/main/ipc/download/queue.js', 'src/main/subscriptions.js']) {
+  // （原来这条名单里还有 src/main/subscriptions.js —— 订阅功能整体删除后该文件已不存在。）
+  for (const rel of ['src/main/ipc/download.js', 'src/main/ipc/download/stream.js', 'src/main/ipc/download/queue.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.ok(!/history\.findDownloaded\(/.test(src),
       `${rel} 仍在用同步判活 findDownloaded（应改用 findDownloadedAsync）—— `

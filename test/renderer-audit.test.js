@@ -153,14 +153,6 @@ test('download.js: 勾选不得双触发（input onchange 与容器 onclick 各 
     'input 的 click 冒泡到容器 onclick 已 toggle，onchange 再 toggle 一次 = 永远选不中');
 });
 
-test('local.js: 转码选中必须读本视图的 _selectedLocal（selectedSongs 是搜索页的状态，本地页恒空）', () => {
-  const src = read('js', 'views', 'local.js');
-  assert.doesNotMatch(src, /getState\('selectedSongs'\)/,
-    'local.js 不该引用搜索页的 selectedSongs 状态');
-  assert.match(src, /function _selectedSongsToConvert\(\) \{[\s\S]{0,500}_selectedLocal/,
-    '转码选中应来自本视图的 _selectedLocal');
-});
-
 // ── 批③：播放链竞态（2026-09 第二轮审计 M7/M8/M9 + 定时停止反恢复）──
 
 test('player.js: 恢复进度监听必须先移除旧监听再挂新（once 监听跨歌泄漏，歌A metadata 慢会把歌B seek 到A的位置）', () => {
@@ -519,24 +511,24 @@ test('顶栏 D6：侧栏已退役，导航链接在 .topbar 内按播放器优�
   // 裸调 api.openFolder 在主进程沙箱拒绝时是静默失败，用户点了没反应也没提示。
   assert.ok(right.includes('openFolderSafe(') && right.includes('openSettings()'),
     '顶栏右端必须保留 打开下载目录 + 设置 两个动作');
-  // 订阅徽标必须仍长在订阅条目上（挪丢=红点静默消失）
-  const subItem = tb.slice(tb.indexOf('data-tab="subscription"'), tb.indexOf('data-tab="download"'));
-  assert.ok(subItem.includes('id="subBadge"'), '订阅未读徽标必须仍在订阅条目内');
+  // 原来这里还钉着「订阅未读徽标必须仍长在订阅条目上」——
+  // 订阅入口与它的未读徽标随订阅功能整体删除，顶栏里已没有这条，故一并撤掉。
   // 分组标题随侧栏退役：i18n 孤儿键不许复活
   assert.ok(!tb.includes('nav.sidebar.title') && !tb.includes('nav.operations.title'),
     '侧栏分组 i18n 键已随竖栏退役，顶栏不挂分组标题');
 });
 
-test('顶栏条目：七个 data-tab（010 音乐库收拢 10→7，recent/playlist/local/aggregate 并入 library），顺序沿用 D1/D6', () => {
+test('顶栏条目：三个 data-tab（订阅/转码/AI 音乐/助手四个入口随功能删除）', () => {
   const html = read('index.html');
   const tb = html.slice(html.indexOf('<div class="topbar">'), html.indexOf('<div class="main">'));
   const tabs = [...tb.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
-  // D1 定的顺序在 D6 原样搬进顶栏：home 打头，订阅在下载前。
+  // D1 定的顺序在 D6 原样搬进顶栏：home 打头。
   // 2026-10-24 晚 010 信息架构收拢（原型 docs/design/prototype-music-library.html 定稿）：
-  // recent/playlist/local/aggregate 四个音乐类入口收进「音乐库」子页签，
-  // converter 文案改「工具」但 data-tab 不变（路由零改动）；ai-music 保留特性门控。
-  // 旧 tab 名在 app.js 路由层仍可解析（switchTab('recent') → library 子页），键盘/⌘K/首页链接零改动。
-  assert.deepStrictEqual(tabs, ['home', 'library', 'subscription', 'download', 'converter', 'ai-music', 'assistant'],
+  // recent/playlist/local/aggregate 四个音乐类入口收进「音乐库」子页签。
+  // 原来这里是七个（home/library/subscription/download/converter/ai-music/assistant）；
+  // 订阅、转码、AI 音乐、应用内助手这四个功能整体删除后，对应的四个入口随之消失，
+  // 顶栏只剩发现/音乐库/下载管理三个 —— 少掉的是被删功能，不是被改坏的导航。
+  assert.deepStrictEqual(tabs, ['home', 'library', 'download'],
     '条目增删/换序会破坏 switchTab 兜底查询与 ⌘K/快捷键的 data-tab 反查 —— 增删须连同本钉一起改');
   for (const t of tabs) {
     assert.ok(tb.includes(`onclick="switchTab('${t}',this)"`), `${t} 的 onclick 形状被改，切换链路可能断`);
