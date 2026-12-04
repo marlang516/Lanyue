@@ -36,6 +36,9 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.backup', '.preview', 'dist'
 const SKIP_EXACT = new Set(['package-lock.json']);
 const CODE_EXT = new Set([
   '.js', '.cjs', '.mjs', '.ts', '.json', '.html', '.css', '.md',
+  // '.vue' 必须在内：旧渲染层的视图是 .js，新渲染层的视图全是 .vue。
+  // 少了它，守卫对新层**用户可见文案**完全失明 —— 那正是旧名复发的地方。
+  '.vue',
   '.py', '.sh', '.ps1', '.yml', '.yaml', '.bat', '.cmd',
 ]);
 
@@ -54,8 +57,8 @@ const ALLOWED = new Map([
 const MUST_HAVE = new Map([
   ['package.json', /揽乐|Lanyue/],
   ['build/config.cjs', /揽乐|Lanyue/],
-  ['src/renderer/js/lang/zh.json', /揽乐/],
-  ['src/renderer/js/lang/en.json', /Lanyue/],
+  ['src/renderer/app/core/lang/zh.json', /揽乐/],
+  ['src/renderer/app/core/lang/en.json', /Lanyue/],
 ]);
 
 function walk(dir, out) {
@@ -140,7 +143,7 @@ const key = (f, n) => `${f}:${n}`;
 test('扫描面非空且覆盖渲染层——守卫空转比守卫出错更危险', () => {
   const files = collect();
   assert.ok(files.length >= 150, `扫描面只剩 ${files.length} 个文件，SCAN_DIRS 可能配错了`);
-  assert.ok(files.some((f) => f.startsWith('src/renderer/js/views/')),
+  assert.ok(files.some((f) => f.startsWith('src/renderer/app/views/')),
     '渲染层视图没被扫到——那正是旧名复发的地方');
   assert.ok(files.includes('package.json'));
   assert.ok(files.includes('build/config.cjs'));

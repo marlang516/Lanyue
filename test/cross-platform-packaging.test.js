@@ -149,19 +149,18 @@ function actuallyShippedPy() {
   return [...out].sort();
 }
 
-test('开发期 Python 脚本（codemod 与旧转码兜底）不得进安装包', () => {
-  // 前提：它们确实存在于 scripts/（所以通配才会把它们带进去）
-  const devScripts = ['add-try-catch.py', 'convert_audio.py'];
-  for (const f of devScripts) {
-    assert.ok(exists(`scripts/${f}`),
-      `scripts/${f} 已被移走或删除，本条守卫失去意义，请同步更新`);
+test('开发期 Python 脚本已删除，且不得进安装包', () => {
+  // 旧渲染层整层删除后，add-try-catch.py（给旧层 JS 批量加 try/catch 的 codemod，
+  // 它硬编码的改造目标 src/renderer/js/views/*.js 已全部不存在）失去了存在理由；
+  // convert_audio.py 是旧转码兜底，转码链路在阶段 1a 已整体删除，同样是死文件。
+  // 运行期真正需要的 Python 脚本只剩 write_tags.py（非 MP3 格式的标签写入）。
+  for (const f of ['add-try-catch.py', 'convert_audio.py']) {
+    assert.ok(!exists(`scripts/${f}`),
+      `scripts/${f} 又出现了：它没有任何调用方，请删掉，或改写这条守卫`);
   }
   const shipped = actuallyShippedPy();
-  const leaked = devScripts.filter((f) => shipped.includes(f));
-  assert.deepStrictEqual(leaked, [],
-    `开发期脚本进了安装包：${leaked.join(', ')}（实际分发清单：${shipped.join(', ')}）\n`
-    + 'add-try-catch.py 是给 JS 源码加 try/catch 的 codemod；'
-    + 'convert_audio.py 是旧转码兜底，转码链路早已直接走 ffmpeg（转码功能已整体删除）');
+  assert.deepStrictEqual(shipped, ['write_tags.py'],
+    `随包分发的 Python 脚本应只剩 write_tags.py，实际：${shipped.join(', ')}`);
 });
 
 test('scripts/ 下未被点名的 .py 必须都是开发期脚本（防漏掉运行期依赖）', () => {

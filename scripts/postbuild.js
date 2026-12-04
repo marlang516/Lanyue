@@ -112,7 +112,16 @@ function runPostbuild(options = {}) {
   // 独立窗口（mini-player / desktop-lyric）不在 Vite 入口内，其 <link href="./styles/base.css">
   // 必须让 dist 下真有该文件：主 index.html 的样式会被 Vite 合并成 assets/index-<hash>.css，
   // 独立窗口无法引用那个 hash 名。只复制 base.css（令牌 + 重置 + 通用组件）以保持令牌单源。
-  const sharedCss = path.join(src, 'renderer', 'styles', 'base.css');
+  //
+  // 为什么源在 src/renderer/windows/styles/：旧渲染层整层删除后，主渲染层不再需要这份
+  // 令牌（它有自己的 src/renderer/app/styles/），只有这两个独立窗口页还在用 —— 把它与
+  // 主渲染层分开住，语义才准：这份就是「独立窗口页的样式」。
+  //
+  // ⚠️ **目标路径固定为 dist/renderer/styles/base.css**，不能跟着源路径一起搬：
+  // 独立窗口页在 dist 里是 dist/renderer/mini-player.html（主进程按 dist/renderer/... 加载），
+  // 页面里的相对引用 ./styles/base.css 指的就是 dist/renderer/styles/base.css；
+  // 改了目标路径，独立窗口页就会裸奔（无样式）。
+  const sharedCss = path.join(src, 'renderer', 'windows', 'styles', 'base.css');
   const sharedCssDest = path.join(dist, 'renderer', 'styles', 'base.css');
   if (fs.existsSync(sharedCss)) {
     fs.mkdirSync(path.dirname(sharedCssDest), { recursive: true });

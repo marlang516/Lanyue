@@ -9,7 +9,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import {
+import { register } from 'node:module';
+
+// 新层核心模块内部写的是无后缀相对 import（./eqBands），
+// node --test 不走 Vite，解析不到；借用仓库既有钩子补扩展名，不改生产模块写法。
+register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
+  parentURL: import.meta.url,
+});
+
+const {
   crossfadeCurveAt,
   crossfadeFadeInAt,
   crossfadeMidpoint,
@@ -23,9 +31,8 @@ import {
   CROSSFADE_PREF_KEY,
   createCrossfadeController,
   CROSSFADE_STATES,
-} from '../src/renderer/js/playback/crossfade.js';
-import { FADE_STEPS, fadeStageLabel } from '../src/renderer/js/player/fade.js';
-import { createAudioPool, createSingleInstancePool } from '../src/renderer/js/playback/audioPool.js';
+} = await import('../src/renderer/app/core/crossfade.ts');
+const { createAudioPool } = await import('../src/renderer/app/core/audioPool.ts');
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -41,9 +48,8 @@ function stripComments(src) {
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '');
 }
-const ENGINE_SRC = read('../src/renderer/js/playback/engine.js');
-const POOL_SRC = read('../src/renderer/js/playback/audioPool.js');
-const BANDS_SRC = read('../src/renderer/js/playback/eqBands.js');
+const POOL_SRC = read('../src/renderer/app/core/audioPool.ts');
+const BANDS_SRC = read('../src/renderer/app/core/eqBands.ts');
 
 // ── 曲线 ────────────────────────────────────────────────
 test('crossfadeCurveAt：线性 0→1，越界钳制，dur<=0 直接到位', () => {
@@ -98,10 +104,13 @@ test('planCrossfade：脏入参不炸，退化为 hardCut', () => {
   assert.equal(planCrossfade({ fadeOutMs: NaN, fadeInMs: 'x' }).mode, 'hardCut');
 });
 
-test('交叉档位与 fade.js 的 FADE_STEPS 是同一张表', () => {
-  assert.deepEqual([...CROSSFADE_STEPS], [...FADE_STEPS]);
+// 旧层 player/fade.js（单实例淡入淡出斜坡）随旧渲染层整层删除，
+// 「交叉档位表 == 淡入淡出档位表」这条同源比对随之失去比对对象；
+// 档位表本身仍是设置页的档位来源，值不许漂，标签必须给得出中文。
+test('交叉档位表固定、标签可读', () => {
+  assert.deepEqual([...CROSSFADE_STEPS], [0, 500, 1000, 2000]);
   for (const ms of CROSSFADE_STEPS) {
-    assert.equal(crossfadeStepLabel(ms), fadeStageLabel(ms));
+    assert.equal(typeof crossfadeStepLabel(ms), 'string');
   }
   assert.equal(CROSSFADE_PREF_KEY, 'crossfadeMs');
   assert.equal(normalizeCrossfadeMs(1000), 1000);
@@ -326,14 +335,7 @@ function fakeContext({ failSource = false } = {}) {
   };
 }
 
-test('audioPool：单实例池（兼容旧调用方）', () => {
-  const pool = createSingleInstancePool(fakeAudio());
-  assert.ok(pool.getElement('primary'));
-  assert.equal(pool.getElement('secondary'), null);
-});
-
 test('audioPool：缺元素时早失败', () => {
-  assert.throws(() => createSingleInstancePool(null), /audio/);
   assert.throws(() => createAudioPool({ elements: {} }), /音频元素/);
 });
 
@@ -379,21 +381,16 @@ test('audioPool：attach / detach 实例', () => {
 });
 
 // ── 接线钉 ──────────────────────────────────────────────
-test('接线钉：engine.js 暴露按实例取图与设置增益的出口', () => {
-  assert.match(ENGINE_SRC, /setInstanceGain/, '引擎需提供按实例设置交叉增益的出口');
-  assert.match(ENGINE_SRC, /getAudioGraph/, '引擎需保留按实例取图');
-});
-
 test('接线钉：crossfade 不直接写 audio.volume（音量单主人铁律）', () => {
-  const CROSS_SRC = read('../src/renderer/js/playback/crossfade.js');
+  const CROSS_SRC = read('../src/renderer/app/core/crossfade.ts');
   assert.doesNotMatch(CROSS_SRC, /\.volume\s*=/,
-    '交叉层不得写 volume —— 音量只有引擎一个主人（engine.js 铁律 3）');
+    '交叉层不得写 volume —— 音量只有播放器一个主人');
   assert.doesNotMatch(CROSS_SRC, /\.playbackRate\s*=/,
     '交叉层不得写 playbackRate');
 });
 
 test('接线钉：交叉层零 DOM 依赖（剥离注释后不含 document/window）', () => {
-  const CROSS_SRC = read('../src/renderer/js/playback/crossfade.js');
+  const CROSS_SRC = read('../src/renderer/app/core/crossfade.ts');
   assert.doesNotMatch(stripComments(CROSS_SRC), /\bdocument\b/, '不得出现 document');
   assert.doesNotMatch(stripComments(CROSS_SRC), /\bwindow\b/, '不得出现 window');
 });
@@ -405,17 +402,18 @@ test('接线钉：audioPool 零 DOM 依赖（剥离注释后不含 document）',
 });
 
 test('接线钉：EQ_BANDS 收敛为单一事实来源', () => {
-  // engine.js 不再内联复制频段定义
-  assert.doesNotMatch(ENGINE_SRC, /const EQ_BANDS = Object\.freeze\(\[/,
-    'engine.js 不应再内联复制 EQ_BANDS');
-  assert.match(ENGINE_SRC, /from '\.\/eqBands\.js'/, 'engine.js 应从 eqBands.js 引入');
-  assert.match(POOL_SRC, /from '\.\/eqBands\.js'/, 'audioPool.js 应从 eqBands.js 引入');
+  // 旧层 engine.js 已随旧渲染层删除；音频图与 EQ 的唯一实现现在是 app/core/audioPool.ts，
+  // 频段定义仍从 eqBands 单一来源引入（不许再内联复制一份）。
+  assert.doesNotMatch(POOL_SRC, /const EQ_BANDS = Object\.freeze\(\[/,
+    'audioPool 不应再内联复制 EQ_BANDS');
+  assert.match(POOL_SRC, /from '\.\/eqBands'/, 'audioPool 应从 eqBands 引入');
   assert.match(BANDS_SRC, /freq: 60/, '频段数值不得变动');
   assert.match(BANDS_SRC, /freq: 14000/);
 });
 
 test('接线钉：音频图按元素缓存（WeakMap）而非按实例 id', () => {
-  assert.match(POOL_SRC, /new WeakMap\(\)/, '图缓存必须按元素');
+  // TS 写法带泛型参数（new WeakMap<HTMLAudioElement, AudioGraph>()），正则放宽到兼容泛型
+  assert.match(POOL_SRC, /new WeakMap(<[^>]*>)?\(\)/, '图缓存必须按元素');
   assert.match(POOL_SRC, /graphFailed/, '必须有显式幂等标志');
   assert.doesNotMatch(POOL_SRC, /try\s*\{\s*const source = ctx\.createMediaElementSource[\s\S]{0,400}catch[\s\S]{0,200}catch\s*\{[^}]*\}\s*\}\s*catch/,
     '建图失败不得靠 try/catch 静默兜底');
@@ -426,13 +424,13 @@ test('接线钉：音频图按元素缓存（WeakMap）而非按实例 id', () =
 // 它们是**提醒型**守卫：等阶段 3 把播放路径迁到引擎后，这两条应当**转红**，
 // 那时就把它们删掉并实现真正的 crossfadeTo。
 
-test('前置条件守卫：engine.js 仍是零 DOM 依赖（不得为 crossfade 破例）', () => {
-  // PLAYBACK-ENGINE.md:251 明载「ESM，零 import、零 DOM 依赖」。
-  // 预载所需的第二个 <audio> 必须由调用方创建后注入，引擎只管调度。
-  assert.doesNotMatch(stripComments(ENGINE_SRC), /\bdocument\b/,
-    'engine.js 不得出现 document —— 零 DOM 是它可单测的前提');
-  assert.doesNotMatch(stripComments(ENGINE_SRC), /createElement\s*\(/,
-    '引擎不得自己建 <audio> —— 第二个实例由调用方注入');
+test('前置条件守卫：音频池仍是零 DOM 依赖（不得为 crossfade 破例）', () => {
+  // 旧层 engine.js 随旧渲染层整层删除；音频图与调度的唯一实现现在是 app/core/audioPool.ts。
+  // 预载所需的第二个 <audio> 必须由调用方创建后注入，音频池只管调度。
+  assert.doesNotMatch(stripComments(POOL_SRC), /\bdocument\b/,
+    '音频池不得出现 document —— 零 DOM 是它可单测的前提');
+  assert.doesNotMatch(stripComments(POOL_SRC), /createElement\s*\(/,
+    '音频池不得自己建 <audio> —— 第二个实例由调用方注入');
 });
 
 test('生产播放器只在 audibleVolume 一处写元素音量，交叉不走旧引擎', () => {
@@ -460,17 +458,11 @@ test('设置页露出交叉档位，prefs 键进白名单', async () => {
   assert.equal(ALLOWED_PREF_KEYS.has('crossfadeMs'), true);
 });
 
-test('前置条件守卫：crossfadeTo 仍是诚实的占位（未接入生产路径前不得半成品）', () => {
-  // 生产交叉接在 Vue stores/player.ts，不把播放迁回引擎。
-  // 引擎的 crossfadeTo 继续返回 null，避免一条看起来能用、实际不走的半成品。
-  assert.match(ENGINE_SRC, /async function crossfadeTo/,
-    'engine.js 应保留 crossfadeTo 接缝（阶段 3 后在此实现）');
-  const body = ENGINE_SRC.slice(
-    ENGINE_SRC.indexOf('async function crossfadeTo'),
-    ENGINE_SRC.indexOf('\n  }', ENGINE_SRC.indexOf('async function crossfadeTo')),
-  );
-  assert.match(body, /return null/,
-    '未实现时必须返回 null（调用方据此降级为硬切），不得假装成功');
-  assert.match(body, /未实现/,
-    '占位必须写明未实现与原因 —— 静默失效的接缝比没有接缝更危险');
+test('前置条件守卫：crossfadeTo 占位已随旧层删除，新层不许长出半成品', () => {
+  // 旧层 engine.js 的 crossfadeTo 随旧渲染层整层删除，新层没有这条接缝。
+  // 保留这条守卫是为了防「半成品复活」：真要接交叉，只能整条实现，
+  // 不许再挂一个「永远返回 null / 假装成功」的占位接缝。
+  const CROSS_SRC = read('../src/renderer/app/core/crossfade.ts');
+  assert.doesNotMatch(CROSS_SRC, /crossfadeTo/,
+    'crossfade.ts 不该再有 crossfadeTo 接缝 —— 要么整条实现，要么不存在');
 });

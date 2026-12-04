@@ -9,8 +9,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const {
   assignAltSource,
@@ -61,21 +59,3 @@ test('slimAltSource：只留 source 与 id，没有记忆时不造空对象', ()
   assert.strictEqual(slimAltSource({ _altSource: { source: '', id: '1' } }), undefined);
 });
 
-test('接线：播放入口用 rememberAltSource，会话瘦身保留 _altSource', () => {
-  const root = path.join(__dirname, '..');
-  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-  const player = read('src/renderer/js/player.js');
-  assert.match(player, /rememberAltSource\(/);
-  assert.match(player, /_altSource: slimAltSource\(s\)/);
-  for (const rel of [
-    'src/renderer/js/app.js',
-    'src/renderer/js/views/home.js',
-    'src/renderer/js/views/playlist/playback.js',
-    'src/renderer/js/views/search.js',
-  ]) {
-    assert.match(read(rel), /rememberAltSource\(/, `${rel} 仍在原地写 _altSource`);
-  }
-  const audio = read('src/renderer/js/audio-events.js');
-  assert.match(audio, /forgetAltSource\(/);
-  assert.doesNotMatch(audio, /delete cur\._altSource/);
-});

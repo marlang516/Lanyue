@@ -1,13 +1,14 @@
 /**
  * core/i18n.ts —— 新渲染层的轻量 i18n
  *
- * 语言包直接复用旧层 src/renderer/js/lang/{zh,en}.json（单一事实来源，
- * 不在新层复制第二份词条）。旧层是 document 扫描式翻译，新层改成
- * reactive lang + t()，组件按需读取。
+ * 语言包现在住在 core/lang/{zh,en}.json（单一事实来源，不在别处复制第二份
+ * 词条）。它们原先在旧层 src/renderer/js/lang/，旧层整层删除时一并搬进
+ * 新层 —— 新层是这两个文件唯一的消费方。
+ * 旧层是 document 扫描式翻译，新层改成 reactive lang + t()，组件按需读取。
  */
 import { reactive, computed } from 'vue';
-import zh from '../../js/lang/zh.json';
-import en from '../../js/lang/en.json';
+import zh from './lang/zh.json';
+import en from './lang/en.json';
 import { callSafe } from './bridge';
 
 /** 语言包在编译期按 JSON 字面量推导；词条值为中文串或分组对象 */

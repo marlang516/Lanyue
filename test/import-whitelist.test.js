@@ -24,9 +24,18 @@ const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 /** 曾经被静默丢弃的键：逐个点名，别只验一个泛化关系 */
 const DRIFTED = [
   'fallbackDisabledPlatforms', 'perSourceConcurrency', 'maxAttempts',
-  'autoLyric', 'autoCover', 'playerVolume', 'playbackRate', 'globalShortcuts',
-  'fadeInMs', 'fadeOutMs', 'lyricsVisible', 'lyricOverrides', 'dismissedSongs',
-  'clipboardWatch', 'afterQueueDone', 'scheduledDownloads', 'welcomeSeen',
+  'playerVolume', 'playbackRate', 'globalShortcuts', 'clipboardWatch',
+];
+
+/**
+ * 旧渲染层删除后，这批键已无任何消费方：既不该能被写入，也不该被导入流程
+ * 从老备份里装回 prefs.json —— 装回来就是一份读不动的死配置，
+ * 而用户以为自己的设置被恢复了。
+ */
+const LEGACY_GHOST = [
+  'autoLyric', 'autoCover', 'fadeInMs', 'fadeOutMs', 'lyricsVisible',
+  'lyricOverrides', 'dismissedSongs', 'afterQueueDone', 'scheduledDownloads',
+  'welcomeSeen',
 ];
 
 test('ALLOWED 里的每个非凭证键都可导入（备份里有却 import 不进去 = 静默丢设置）', () => {
@@ -49,6 +58,20 @@ test('密文与本机同步配置永不进导入白名单（safeStorage 密文�
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 若不在 ALLOWED 就不必特殊处理`);
     assert.ok(cloudSync.NONPORTABLE_PREF_KEYS.has(k), `${k} 未列入不可携清单`);
     assert.ok(!cloudSync.IMPORTABLE_PREF_KEYS.has(k), `${k} 仍可被导入安装`);
+  }
+});
+
+test('旧层幽灵键既不可写也不可导入（老备份里的残留不该被装回来）', () => {
+  for (const k of LEGACY_GHOST) {
+    assert.ok(!ALLOWED_PREF_KEYS.has(k), `${k} 根本不该是 pref 白名单键`);
+    assert.ok(!cloudSync.IMPORTABLE_PREF_KEYS.has(k), `${k} 被带进导入白名单了`);
+  }
+  // 实行为：老备份里带着这批键，导入时必须被丢掉
+  const legacy = Object.fromEntries(LEGACY_GHOST.map((k) => [k, 1]));
+  const { kept } = cloudSync.pickImportablePrefs({ ...legacy, theme: 'neon' });
+  assert.equal(kept.theme, 'neon');
+  for (const k of LEGACY_GHOST) {
+    assert.ok(!(k in kept), `${k} 已无消费方，备份里的残留值不该再装回 prefs.json`);
   }
 });
 

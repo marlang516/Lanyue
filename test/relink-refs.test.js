@@ -246,13 +246,3 @@ test('接线：rename-file 成功后必走 relink，且没有为它开新通道'
   assert.match(read('src/main/ipc/library/infra/relink.js'), /sidecarPathFor/, 'relink 适配器未透出 sidecarPathFor');
 });
 
-test('接线：批量重命名后刷新内存歌单，并把回写失败如实说出口', () => {
-  const local = read('src/renderer/js/views/local.js');
-  const block = local.slice(local.indexOf('async function executeBatchRename'), local.indexOf('async function batchDownloadCovers'));
-  // 主进程回写的是盘上的 prefs；渲染层还攥着一份旧的 userPlaylists，
-  // 不刷新的话用户下次收藏/建歌单就把刚回写的路径又覆盖回去（回写白做）
-  assert.ok(block.indexOf('api.renameFile') < block.indexOf('loadUserPlaylists'), '改名之后必须重拉歌单');
-  assert.ok(block.includes('relink'), '主进程如实上报的回写结果得被用上：失败要提示，不能闷声');
-  // 仍然只用既有那一条通道，不给渲染层新开口子
-  assert.ok(!/api\.(relink|syncPath|renameRefs)/.test(local), '不该为此功能新增前端 API');
-});

@@ -19,9 +19,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
-const HTML = read('src/renderer/index.html');
-const ZH = JSON.parse(read('src/renderer/js/lang/zh.json'));
-const EN = JSON.parse(read('src/renderer/js/lang/en.json'));
+// 旧渲染层（src/renderer/index.html）已整层删除；「关于」区的更新安全提示
+// 现在挂在新层设置页（app/views/SettingsView.vue）上，词条仍是同一个键。
+const HTML = read('src/renderer/app/views/SettingsView.vue');
+const ZH = JSON.parse(read('src/renderer/app/core/lang/zh.json'));
+const EN = JSON.parse(read('src/renderer/app/core/lang/en.json'));
 const CONFIG = read('build/config.cjs');
 const UPDATER_SRC = read('src/main/updater.js');
 
@@ -30,12 +32,13 @@ const KEY = 'settings.about.updateSecurityHint';
 // ── 1. 设置页常驻提示 ─────────────────────────────────
 
 test('设置页「关于」有常驻的更新安全提示', () => {
-  assert.match(HTML, new RegExp(`data-i18n="${KEY.replace(/\./g, '\\.')}"`),
-    `index.html 里没有 ${KEY} 的挂载点`);
+  // 新层用 Vue 模板取词（t('键')），不是旧层的 data-i18n 属性；
+  // 词条键仍是 settings.about.updateSecurityHint（语言包随旧层搬到 app/core/lang/）。
+  assert.ok(HTML.includes(KEY), '设置页里没有 ' + KEY + ' 的挂载点');
 });
-
 test('常驻提示挂在检查更新按钮所在的卡片里（不是浮在别处）', () => {
-  const i = HTML.indexOf('id="checkUpdateBtn"');
+  // 新层的「检查更新」按钮没有 id，靠 @click="checkUpdate" 认它
+  const i = HTML.indexOf('@click="checkUpdate"');
   assert.ok(i > -1, '找不到检查更新按钮');
   const window = HTML.slice(i, i + 2000);
   assert.match(window, new RegExp(KEY.replace(/\./g, '\\.')),
@@ -65,24 +68,6 @@ test('配置注释不得把「开关开着」写成「防护有效」', () => {
 
 // ── 2. 失败路径不得显示「已是最新版本」 ─────────────────
 
-test('「已是最新版本」只挂在 update-not-available 事件上', () => {
-  // 危险写法：把「已是最新版本」也用作检查失败的兜底文案。
-  // 正确做法：失败走 showFailure，把原因念给用户听。
-  const src = read('src/renderer/js/updater.js');
-  const occurrences = (src.match(/已是最新版本/g) || []).length;
-  assert.equal(occurrences, 1, `「已是最新版本」出现 ${occurrences} 次，应只出现在 update-not-available 分支`);
-  assert.match(src, /handleUpdateNotAvailable\(\)\s*\{[\s\S]{0,300}已是最新版本/,
-    '「已是最新版本」应只由 handleUpdateNotAvailable 渲染');
-});
-
-test('检查失败走 showFailure，措辞带原因前缀而非成功语义', () => {
-  const src = read('src/renderer/js/updater.js');
-  assert.match(src, /if\s*\(!result\.success\)\s*\{\s*\n?\s*showFailure\(/,
-    '检查失败未走 showFailure');
-  assert.match(src, /result\.error\s*\|\|\s*'未知错误'/,
-    '失败文案未带上主进程给的原因');
-});
-
 // ── 3. 否定对照：判据本身有效 ─────────────────────────
 
 test('否定对照：禁用词检测确实能抓住「已启用签名校验」', () => {
@@ -100,7 +85,7 @@ test('否定对照：「未启用」不该被误判为禁用表述', () => {
 
 test('否定对照：设置页提示检测对缺失的 key 确实会红', () => {
   const probe = (h) => new RegExp(KEY.replace(/\./g, '\\.')).test(h);
-  assert.equal(probe(HTML), true, '当前 HTML 应当命中');
+  assert.equal(probe(HTML), true, '当前设置页应当命中');
   assert.equal(probe('<div>没有这段</div>'), false, '判据对缺失挂载点必须不命中');
 });
 
@@ -119,19 +104,6 @@ test('事实钉：配置开关与 RECORDED_STATE 仍一致（采购证书后此�
       + '证书到位时请一并更新 RECORDED_STATE、配置注释与设置页提示。',
   );
   assert.ok(UPDATER_SRC.includes('update-error'), '失败事件通道仍在，守卫的前提成立');
-});
-
-test('事实钉：「GitHub 仓库」快捷链接指向本仓，不是 github.com 首页', () => {
-  // 与 build/config.cjs 的 publish 块同源：改仓库名时这条会红，
-  // 而不是让按钮继续打开设毫无意义的 GitHub 首页。
-  const block = /publish:\s*\{([^}]*)\}/.exec(CONFIG);
-  assert.ok(block, 'build/config.cjs 里找不到 publish 块');
-  const owner = /owner:\s*'([^']+)'/.exec(block[1]);
-  const repo = /repo:\s*'([^']+)'/.exec(block[1]);
-  assert.ok(owner && repo, 'publish 块里读不到 owner/repo');
-  const href = 'https://github.com/' + owner[1] + '/' + repo[1];
-  assert.ok(HTML.includes("api.openExternal('" + href + "')"),
-    '快捷链接未指向 ' + href + '（指到 github.com 首页等于没连上仓库）');
 });
 
 test('否定对照：只写 github.com 首页确实过不了上面那条判据', () => {

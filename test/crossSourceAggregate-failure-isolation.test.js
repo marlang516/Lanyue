@@ -91,13 +91,6 @@ test('D 组：handler 侧对抛出的失败仍是降级而非整体失败', () =
 // 调用方不止聚合一处。逐个确认它们本来就有处理抛错的能力，
 // 否则这一改会把失败从"看起来正常"变成"崩在别处"。
 
-test('D 组：渲染层歌单视图捕获拉取失败并给可读提示', () => {
-  const APP = read('src/renderer/js/app.js');
-  const i = APP.indexOf('await api.getPlaylistSongs(platform, id, 200)');
-  assert.ok(i > -1, '未找到歌单视图的拉取调用');
-  const ctx = APP.slice(i, i + 1200);
-  assert.match(ctx, /catch\s*\(/, '歌单视图必须 catch 拉取失败');
-});
 
 test('D 组：失败降级路径不把异常文案当成曲目数据渲染', () => {
   const IPC = read('src/main/ipc/playlist.js');

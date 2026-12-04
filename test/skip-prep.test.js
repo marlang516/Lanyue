@@ -7,7 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkipPrep, neighborIndex, prepKey, PREP_RETRY_MS } from '../src/renderer/js/skipPrep.js';
+import { createSkipPrep, neighborIndex, prepKey, PREP_RETRY_MS } from '../src/renderer/app/core/skipPrep.ts';
 
 function song(id, extra = {}) {
   return { id, source: 'netease', title: id, ...extra };

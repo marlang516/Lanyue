@@ -16,10 +16,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { readSettingsView, isSettingsViewPath } = require('./helpers/settingsViewSource.js');
 const _readFile = (p) => fs.readFileSync(path.resolve(p), 'utf8');
-// 设置视图已拆成多文件：读到 settings 相关路径时返回整视图（兼容层 + 子模块）源码
-const read = (p) => (isSettingsViewPath(p) ? readSettingsView() : _readFile(p));
 
 // ADR 0003 §5 步骤 6：单曲 attempt 循环（快照 / 循环界 / 重试条件）已迁到
 // src/main/downloadQueue/songTask.js；MAX_RETRY 与 getMaxAttempts 仍留在 facade。
@@ -88,37 +85,3 @@ test('downloadQueue.js + songTask.js：循环界/重试条件/日志都走 maxAt
 });
 
 // ── 3. 等值钉：UI 与引擎域对齐 ───────────────────────────────
-test('settings.js + index.html + zh/en：maxAttempts 设置四件套齐备且域一致', () => {
-  const settings = read('src/renderer/js/views/settings.js');
-  assert.match(
-    settings,
-    /maxAttempts:\s*\{[^}]*key:\s*'maxAttempts'[^}]*default:\s*2[^}]*el:\s*'settingMaxAttempts'/,
-    'GENERAL_PREFS 缺行/变形 → 回显、监听、resetAllSettings 三套机制都不接这项'
-  );
-  const html = read('src/renderer/index.html');
-  const tag = html.match(/<input[^>]*id="settingMaxAttempts"[^>]*>/);
-  assert.ok(tag, 'index.html 缺 settingMaxAttempts 输入框');
-  assert.match(tag[0], /type="number"/);
-  assert.match(tag[0], /min="1"/);
-  assert.match(tag[0], /max="5"/);
-  assert.ok(html.includes('data-i18n="settings.general.maxAttempts"'), 'label 缺 i18n key');
-  assert.ok(html.includes('data-i18n="settings.general.maxAttemptsHint"'), 'hint 缺 i18n key');
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  for (const key of ['settings.general.maxAttempts', 'settings.general.maxAttemptsHint']) {
-    assert.ok(typeof zh[key] === 'string' && zh[key].length > 0, `zh 缺 ${key}`);
-    assert.ok(typeof en[key] === 'string' && en[key].length > 0, `en 缺 ${key}`);
-  }
-});
-
-test('等值钉：UI default/min/max == 引擎 MAX_RETRY/域界（防"看到的≠生效的"漂移）', () => {
-  const src = PIPELINE_SRC;
-  const def = Number(src.match(/const MAX_RETRY = (\d+)/)[1]);
-  const range = src.match(/n >= (\d+) && n <= (\d+) \? n : MAX_RETRY/);
-  assert.ok(range, 'getMaxAttempts 的整数域校验形态变了，本测试需同步');
-  const settings = read('src/renderer/js/views/settings.js');
-  const html = read('src/renderer/index.html');
-  assert.equal(Number(settings.match(/maxAttempts:\s*\{[^}]*default:\s*(\d+)/)[1]), def, 'UI 默认值与引擎回落漂移');
-  assert.equal(Number(html.match(/id="settingMaxAttempts"[^>]*min="(\d+)"/)[1]), Number(range[1]), 'UI min 与引擎下界漂移');
-  assert.equal(Number(html.match(/id="settingMaxAttempts"[^>]*max="(\d+)"/)[1]), Number(range[2]), 'UI max 与引擎上界漂移');
-});

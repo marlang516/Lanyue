@@ -64,49 +64,7 @@ test('退出时必须立即落盘挂起的播放队列（防抖窗口内的变�
 });
 
 // ── 渲染层 ──────────────────────────────────────────────────
+// 旧渲染层的六条静态锚（home ×2 / nameBatch / history / shortcuts / songGroups）
+// 随旧渲染层整层删除一并撤下 —— 它们锚的是已不存在的源码文件。
+// 渲染层现在的门禁在新层自己的测试里（test/app-renderer-contract.test.js 等）。
 
-test('home: fetchSection 在 await 后必须重读平台状态（reloadPlatform 会整体替换状态对象）', () => {
-  const src = read('renderer', 'js', 'views', 'home.js');
-  assert.match(src, /const st2 = _platState\(plat\);/, 'await 之后重新取当前状态对象');
-  assert.match(src, /st2\.sections\[meta\.sec\] = data;/, '成功写当前对象');
-  assert.match(src, /st2\.fail\+\+/, '失败计数同样写当前对象');
-});
-
-test('home: 榜单行回查必须带歌曲 id 校验（弹窗快照与 live 数组错位时点 A 播 B）', () => {
-  const src = read('renderer', 'js', 'views', 'home.js');
-  assert.match(src, /function _resolveSectionSong\(/, '按下标+id 双重解析的助手');
-  assert.match(src, /playRecommendById\('\$\{escQ\(meta\.sec\)\}',\$\{i\},'\$\{escQ\(s\.id\)\}'\)/,
-    '行模板要把歌曲 id 一起烘焙进回调');
-});
-
-test('nameBatch: 勾选态必须落在 _rows（换一换全量重绘会把用户取消的勾选复位）', () => {
-  const src = read('renderer', 'js', 'views', 'nameBatch.js');
-  assert.match(src, /onchange="_nbSetCheck\(/, 'checkbox 变更要回写数据');
-  assert.match(src, /r\.checked/, '勾选态存行对象');
-  assert.doesNotMatch(src, /\$\{c \? 'checked' : ''\}/,
-    '模板恒写 checked = 忽略用户取消');
-});
-
-test('history: 下一页必须受总页数约束（可无限翻到空页）', () => {
-  const src = read('renderer', 'js', 'views', 'history.js');
-  assert.match(src, /function historyNextPage\(\) \{[^}]*Math\.min/,
-    '翻页前按已知总页数钳制');
-});
-
-test('shortcuts: 帮助弹窗要能切换且 Esc 可关；Ctrl 组合不得被输入框焦点挡掉', () => {
-  const src = read('renderer', 'js', 'shortcuts.js');
-  assert.match(src, /if \(overlay\) \{\s*overlay\.remove\(\);\s*return;/,
-    '帮助开着时按 ? 应关闭（toggle），不是移除后无条件重建');
-  // 重钉：closeActiveModal 不再点名 shortcutsHelp（手抄清单已拆），
-  // 「Esc 关帮助」改由注册表承载——创建点必须自报关闭契约，实弹行为见 modal-registry ⑧。
-  assert.match(src, /overlay\.setAttribute\('data-modal-close', '-'\)/,
-    '帮助浮层须登记 Esc 关闭契约（短横哨兵 = 注册表摘除本体）');
-  assert.match(src, /if \(inInput && !ctrlOrCmd\) return;/,
-    '输入框中只跳过非组合键，Ctrl+F/切歌/音量照常');
-});
-
-test('songGroups: 弹层必须按当前 state.songs 重解析下标（构建期快照会点 A 播 B）', () => {
-  const src = read('renderer', 'js', 'songGroups.js');
-  assert.match(src, /function _resolveVariantIdx\(/,
-    '打开/渲染弹层时按 source+id 在当前结果里重解析下标');
-});

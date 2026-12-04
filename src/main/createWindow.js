@@ -1,11 +1,23 @@
 /**
  * 主窗口创建（M2-T5：从 main/index.js 抽出）
  *
- * 只负责「造窗口 + 装窗口级防护」：渲染层入口白名单校验、导航拦截、快捷键屏蔽、
+ * 只负责「造窗口 + 装窗口级防护」：渲染层入口校验、导航拦截、快捷键屏蔽、
  * 关闭转托盘。生命周期/托盘/队列装配仍留在 main/index.js。
  *
  * 依赖显式注入：Electron 能力（BrowserWindow / app）与队列引用都从参数来，
  * 本模块不读取共享上下文。
+ *
+ * 为什么现在只剩一个渲染层入口（2026-12-04，旧渲染层整层删除）：
+ *   旧层还在时，主进程靠一个环境变量在新旧两套渲染层产物之间切换，
+ *   并把该变量限制在「穷举白名单目录」内 —— 因为主窗口挂着全量特权 IPC 桥，
+ *   任何能被指到任意本机目录的开关，都是把攻击者页面放进特权窗口的攻击面。
+ *   旧层删除后，回退分支失去存在意义：唯一该被加载的入口就是
+ *   dist/renderer/index.html。入口于是从「运行期可配置 + 白名单校验」
+ *   变成「编译期常量」—— **没有可配置面，就没有需要校验的面**，
+ *   攻击面随开关一起消失。
+ *   但入口收敛 ≠ 可以放弃校验：包内若被塞进指向包外的符号链接
+ *   （供应链投毒 / 解包篡改），固定路径照样会被拐走，所以仍保留
+ *   「realpath 必须仍在 dist 内」这一道。
  */
 
 const path = require('path');
@@ -15,12 +27,13 @@ const senderTrust = require('./ipc/senderTrust');
 
 // dist 根：打包后 __dirname 是 <app>/dist/main，上一级即 <app>/dist。
 const DIST_ROOT = path.resolve(__dirname, '..');
-// 唯一允许的渲染层目录（迁移期双轨）：默认新层 dist/renderer；显式回退 dist/renderer-legacy。
-// 注意这是**穷举白名单**：dist 下其他子目录即使有 index.html 也不放行。
-const RENDERER_DIR_WHITELIST = Object.freeze([
-  path.join(DIST_ROOT, 'renderer'),
-  path.join(DIST_ROOT, 'renderer-legacy'),
-]);
+// 主窗口渲染层目录与入口：唯一入口，且是编译期常量（没有环境变量能改它）。
+//
+// ⚠️ 别把独立窗口页算进来：迷你播放器（mini-player.html）与桌面歌词
+// （desktop-lyric.html）由 src/main/ipc/window.js 直接 loadFile
+// dist/renderer/<page>.html，与主窗口入口是两条路径 —— 主窗口收口不影响它们。
+const RENDERER_DIR = path.join(DIST_ROOT, 'renderer');
+const RENDERER_ENTRY = path.join(RENDERER_DIR, 'index.html');
 
 /**
  * target 是否严格位于 root 之下（root 自身不算）。
@@ -34,46 +47,40 @@ function isStrictlyInside(root, target) {
 }
 
 /**
- * 解析主窗口入口（默认 dist/renderer/index.html）。
+ * 解析主窗口入口（固定 dist/renderer/index.html）。
  *
- * 为什么必须校验：主窗口挂着全量特权 IPC 桥，LY_RENDERER_DIR 若被指向任意
- * 本机目录（比如临时目录里的钓鱼 HTML），等于把攻击者页面直接放进特权窗口——
- * 页面脚本可以调用 preload 暴露的全部通道（写文件、读 Cookie、发起下载…）。
- * 因此只允许**白名单目录**：dist/renderer（默认）、dist/renderer-legacy（旧层回退），
- * 不是「dist 根下任意子目录」——即便其他目录也塞了 index.html 一律拒绝。
- * 另外真实路径（realpath）必须仍在 dist 根内（防 symlink 逃逸），入口文件必须存在；
- * 非法值回退默认入口并告警，不阻断启动。
+ * 为什么还要校验（入口已经是常量了）：主窗口挂着全量特权 IPC 桥
+ * （写文件、读 Cookie、发起下载…），入口一旦被拐到 dist 之外，等于把任意
+ * 本机 HTML 放进特权窗口。入口不再能被环境变量指走，但包内若被塞进指向包外
+ * 的符号链接（供应链投毒 / 解包篡改），固定路径照样会被拐走 —— 所以仍要求
+ * realpath 后仍在 dist 根内，且入口必须是个普通文件。
+ *
+ * 为什么「文件不存在」不算校验失败：开发态的渲染层由 vite dev server 提供，
+ * dist/renderer/index.html 本来就可能不存在（loadFile 失败后由调用方回退
+ * dev server URL）。把它判成非法，开发态就起不来了。
+ *
+ * 校验不过时返回 null —— **不回退到任何别的入口**：旧层已删除，没有第二个
+ * 候选；凭空造一个「兜底入口」等于把刚收掉的可配置面又打开。
  *
  * @param {{ logger: object }} deps
- * @returns {string} 可交给 loadFile 的绝对路径 */
+ * @returns {string|null} 可交给 loadFile 的绝对路径；null 表示不可加载 */
 function resolveRendererEntry({ logger }) {
-  const defaultEntry = path.join(DIST_ROOT, 'renderer', 'index.html');
-  const requested = process.env.LY_RENDERER_DIR;
-  if (!requested) return defaultEntry;
-
   try {
-    const dir = path.resolve(requested);
-    if (!RENDERER_DIR_WHITELIST.includes(dir)) {
-      logger.warn('[main] LY_RENDERER_DIR 非法，回退默认入口:', requested);
-      return defaultEntry;
+    if (!fs.existsSync(RENDERER_ENTRY)) return RENDERER_ENTRY; // 开发态：交给 dev server 回退
+    const realRoot = fs.realpathSync(DIST_ROOT);
+    const realEntry = fs.realpathSync(RENDERER_ENTRY);
+    if (!isStrictlyInside(realRoot, realEntry)) {
+      logger.warn('[main] 渲染层入口不在 dist 内，拒绝加载:', RENDERER_ENTRY);
+      return null;
     }
-    if (!isStrictlyInside(DIST_ROOT, dir)) {
-      logger.warn('[main] LY_RENDERER_DIR 非法，回退默认入口:', requested);
-      return defaultEntry;
+    if (!fs.statSync(realEntry).isFile()) {
+      logger.warn('[main] 渲染层入口不是普通文件，拒绝加载:', RENDERER_ENTRY);
+      return null;
     }
-    if (!isStrictlyInside(fs.realpathSync(DIST_ROOT), fs.realpathSync(dir))) {
-      logger.warn('[main] LY_RENDERER_DIR 非法，回退默认入口:', requested);
-      return defaultEntry;
-    }
-    const entry = path.join(dir, 'index.html');
-    if (!fs.statSync(entry).isFile()) {
-      logger.warn('[main] LY_RENDERER_DIR 非法，回退默认入口:', requested);
-      return defaultEntry;
-    }
-    return entry;
+    return RENDERER_ENTRY;
   } catch (e) {
-    logger.warn('[main] LY_RENDERER_DIR 非法，回退默认入口:', (e && e.message) || String(e));
-    return defaultEntry;
+    logger.warn('[main] 渲染层入口校验失败:', (e && e.message) || String(e));
+    return null;
   }
 }
 
@@ -127,40 +134,43 @@ function createWindow({
   // 首屏脚本的第一条 invoke 就能通过来源闸。
   senderTrust.trust(win.webContents, 'main');
 
-  // 默认入口是重写后的新渲染层（dist/renderer）。LY_RENDERER_DIR 只是显式回退
-  // 开关（例如指向 dist/renderer-legacy），且必须先过 resolveRendererEntry 的
-  // 包内校验 —— 否则任意本机 HTML 都能被加载进这个持有全量 IPC 桥的窗口。
+  // 唯一入口：dist/renderer/index.html（编译期常量；旧层删除后不再有回退分支，
+  // 也没有那个能把入口指到任意本机目录的环境变量开关）。
+  // 校验不通过就什么都不加载 —— 没有第二个入口可退，凭空造兜底等于把攻击面又打开。
   const rendererEntry = resolveRendererEntry({ logger });
-  logger.log('[main] 渲染层入口:', rendererEntry);
-  win.loadFile(rendererEntry).then(() => {
-    logger.log('[main] loadFile done');
-  }).catch(err => {
-    logger.warn('[main] loadFile failed:', err);
-    // 开发模式下可能 dist/renderer 还没构建好
-    const devUrl = process.env.VITE_DEV_SERVER_URL;
-    if (devUrl) {
-      if (app.isPackaged) {
-        logger.warn('[main] 已打包应用忽略 VITE_DEV_SERVER_URL');
-        return;
+  if (!rendererEntry) {
+    logger.warn('[main] 渲染层入口不可用，主窗口不加载任何页面');
+  } else {
+    logger.log('[main] 渲染层入口:', rendererEntry);
+    win.loadFile(rendererEntry).then(() => {
+      logger.log('[main] loadFile done');
+    }).catch(err => {
+      logger.warn('[main] loadFile failed:', err);
+      // 开发模式下可能 dist/renderer 还没构建好
+      const devUrl = process.env.VITE_DEV_SERVER_URL;
+      if (devUrl) {
+        if (app.isPackaged) {
+          logger.warn('[main] 已打包应用忽略 VITE_DEV_SERVER_URL');
+          return;
+        }
+        let parsedDevUrl;
+        try { parsedDevUrl = new URL(devUrl); } catch (_) { parsedDevUrl = null; }
+        if (!parsedDevUrl
+          || parsedDevUrl.protocol !== 'http:'
+          || !['localhost', '127.0.0.1', '[::1]'].includes(parsedDevUrl.hostname)
+          || parsedDevUrl.username
+          || parsedDevUrl.password) {
+          logger.warn('[main] 拒绝非本地开发渲染层 URL');
+          return;
+        }
+        logger.log('[main] trying dev server URL:', devUrl);
+        win.loadURL(devUrl).catch(e => logger.warn('[main] loadURL also failed:', e));
       }
-      let parsedDevUrl;
-      try { parsedDevUrl = new URL(devUrl); } catch (_) { parsedDevUrl = null; }
-      if (!parsedDevUrl
-        || parsedDevUrl.protocol !== 'http:'
-        || !['localhost', '127.0.0.1', '[::1]'].includes(parsedDevUrl.hostname)
-        || parsedDevUrl.username
-        || parsedDevUrl.password) {
-        logger.warn('[main] 拒绝非本地开发渲染层 URL');
-        return;
-      }
-      logger.log('[main] trying dev server URL:', devUrl);
-      win.loadURL(devUrl).catch(e => logger.warn('[main] loadURL also failed:', e));
-    }
-  });
+    });
+  }
 
   // 渲染层就绪后补发一次队列快照：新界面首次打开下载页即可看到重启前遗留的
-  // pending/downloading 任务。旧层只靠增量事件，重启后会漏展示（本改动对旧层
-  // 只是一次幂等整表刷新，行为无变化）。
+  // pending/downloading 任务（只靠增量事件的话，重启后会漏展示）。
   win.webContents.on('did-finish-load', () => {
     // 首屏就绪耗时：从模块加载到渲染层 load 完成（与 [perf] app-ready 同一基准）。
     logger.log(`[perf] window-ready ${Date.now() - bootT0}ms`);

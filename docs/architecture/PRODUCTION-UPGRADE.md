@@ -25,7 +25,7 @@
 | 进程安全 | contextIsolation、无 nodeIntegration、CSP、导航拦截、协议白名单、approvedDirs、secretStore | 全项清单 + 权限处理器 + sandbox 显式化 | 未显式 `sandbox: true`；无 `setPermissionRequestHandler` | P0 |
 | IPC 契约 | `src/shared/ipcContract.js` 26KB、111 个 METHODS、启动覆盖对账 | 契约生成类型/客户端/文档/MCP | 纯 JS 手写，类型与实现可能漂移 | P0 |
 | 主进程结构 | `index.js` 23KB、`downloadQueue.js` 39KB、ipc 15 模块 | 领域边界清晰、单文件可控 | 编排与业务混在入口；引擎过大 | P1 |
-| 渲染层 | 新 Vue3 层已切换，旧层保留为 `renderer-legacy` | 单层、类型化、可测试 | 双轨并存；无类型；组件级测试缺失 | P1 |
+| 渲染层 | 旧层已整层删除，只剩 Vue3 层（`src/renderer/app/`） | 单层、类型化、可测试 | 组件级测试仍缺失 | P1 |
 | 测试 | 380+ 个 `node:test` 文件；大量静态源码断言（renderer-audit 39KB 等） | 单元/集成/E2E 金字塔 | 行为覆盖不足；重构即红的断言多；E2E=0 | P0 |
 | 类型 | 全 JS；typecheck 已覆盖 `src/shared` 全部 8 个文件（已验证） | 核心域 strict TS | strict 与核心域覆盖仍缺失 | P0 |
 | CI | 已有 lint/audit 豁免/死依赖/攻击面/单测重试/构建冒烟 | + typecheck + coverage + E2E + 产物签名 | 缺类型与 E2E 门禁 | P0 |
@@ -242,6 +242,12 @@ release：
    - 用户回退请求为 0
    - 旧层静态断言已迁移或删除
 4. 删除动作：源码、测试、构建脚本、`LY_RENDERER_DIR` 回退分支、文档同步。
+
+> **双轨已于 2026-12-04 退出（已执行）**：旧渲染层整层删除，主窗口只有
+> `src/renderer/app/` 一个入口，构建产物只有 `dist/renderer` 一份；
+> `LY_RENDERER_DIR` 那个「把特权窗口的入口指到任意本机目录」的开关连同白名单一起撤掉
+> —— 入口从「运行期可配置」变成「编译期常量」，攻击面随开关一起消失。
+> 保留 realpath 越界校验（包内符号链接仍可能把固定路径拐出 dist）。
 
 ---
 

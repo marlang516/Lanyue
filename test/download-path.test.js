@@ -230,48 +230,8 @@ test('downloadTemplates IPC: 保存时落子路径，且沿用同一份推导', 
   assert.match(src, /path\.resolve\(base, raw\)/);
 });
 
-test('设置页: 展示相对片段并说明它是「相对下载目录」', () => {
-  const src = read('src/renderer/js/views/settings.js');
-  assert.match(src, /tpl\.subpath/, '列表要显示相对片段');
-  assert.match(src, /相对下载目录/, '要说清口径，别让用户以为要写绝对路径');
-});
 
-test('下载队列行: 📂 定位真实文件所在目录，不再打开全局下载目录', () => {
-  const src = read('src/renderer/js/views/download.js');
-  // 三个入口统一走 openFolderSafe（utils.js 的唯一出口）而不是裸调 api.openFolder：
-  // 主进程 open-folder 有 approvedDirs 沙箱，裸调会让「被拒」变成静默失败 ——
-  // 用户点了没反应也没有提示。判据见 test/open-folder-entry.test.js。
-  const openSites = src.match(/\bopenFolderSafe\(/g) || [];
-  assert.equal(openSites.length, 3, 'openFolderSafe 调用点数量变了，复核一遍归属');
-  assert.doesNotMatch(src, /api\.openFolder\(/, '裸调 api.openFolder 会静默失败');
-  // 行内按钮与右键菜单：都按该行的 savePath 定位（和历史页同一口径 —— 显示的就是那首歌）
-  assert.equal(countOf(src, "openFolderSafe('${escQ(s.savePath)}')"), 1);
-  assert.equal(countOf(src, 'openFolderSafe(s.savePath)'), 1);
-  // 工具栏那个「打开下载目录」按钮仍指向全局目录，属另一个语义，不许被顺手改掉
-  assert.equal(countOf(src, 'openFolderSafe(saveDir)'), 1);
-  // 也不许把全局目录按钮改成「按当前行的 savePath 定位」——那是本条要防的回归
-  assert.equal(countOf(src, "openFolderSafe('${escQ(getState('saveDir')"), 0);
-});
 
-test('零新 IPC 通道：本增量只用既有方法', () => {
-  const { METHODS, CHANNELS } = require('../src/shared/ipcContract');
-  const files = [
-    'src/renderer/js/views/settings.js',
-    'src/renderer/js/views/download.js',
-  ];
-  const used = new Set();
-  const invoked = new Set();
-  for (const f of files) {
-    const src = read(f);
-    for (const m of src.matchAll(/\bapi\.([A-Za-z0-9_]+)\s*\(/g)) used.add(m[1]);
-    // api.invoke 是通用逃生口（通道名是实参，不在 METHODS 里），单独按字面量收
-    for (const m of src.matchAll(/\bapi\.invoke\(\s*'([^']+)'/g)) invoked.add(m[1]);
-  }
-  const unknown = Array.from(used).filter((k) => k !== 'invoke' && !(k in METHODS));
-  assert.deepEqual(unknown, [], '出现契约外方法: ' + unknown.join(', '));
-  const unknownCh = Array.from(invoked).filter((c) => !(c in CHANNELS));
-  assert.deepEqual(unknownCh, [], '出现契约外通道: ' + unknownCh.join(', '));
-});
 
 // ── 路径模板实时预览（编辑器里当场看见「下一首歌会落到哪」）────────
 //
@@ -327,14 +287,3 @@ test('renderPathSegments 仍返回字符串数组（downloadQueue 直接 path.jo
 // 主进程那一侧不在这里钉：handler 真调得动（契约校验 + 信封 + prefs），
 // 已有 test/downloadTemplatePreview.test.js 覆盖，字符串钉只会重复且更弱。
 
-test('设置页路径模板编辑器接上实时预览（元素由 JS 造，不动 index.html）', () => {
-  const src = read('src/renderer/js/views/settings.js');
-  assert.ok(/function ensureDlTemplatePreview\(/.test(src), '预览节点要有生成的地方');
-  assert.ok(/function updateDlPathPreview\(/.test(src), '预览刷新要有函数');
-  assert.ok(/addEventListener\('input'/.test(src), '输入要绑到刷新（不靠 HTML 内联 oninput）');
-  assert.ok(/api\.previewNamingTemplate\(\s*\{/.test(src), '跨进程取预览值');
-  assert.ok(/示例落点/.test(src), '预览文案要用人话');
-  assert.ok(/textContent/.test(src.slice(src.indexOf('function updateDlPathPreview'))), '预览写 textContent 不写 innerHTML');
-  // 元素不写进 index.html：模态框是本增量自己造壳，避免与并发会话抢同一份 HTML
-  assert.equal(read('src/renderer/index.html').includes('dlTemplatePathPreview'), false);
-});

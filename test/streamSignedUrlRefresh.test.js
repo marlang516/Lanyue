@@ -422,28 +422,6 @@ test('接线：proxy-play 登记重取回调，签名 URL 仍只落登记簿', (
   assert.ok(!/searchParams|\?url=/.test(REG), 'scheme URL 里不得带上游参数');
 });
 
-test('接线：渲染层每个 proxy-play 调用点都回传了实际取流的 (source,id)', () => {
-  const files = [
-    'src/renderer/js/player.js',
-    'src/renderer/js/views/home.js',
-    'src/renderer/js/views/search.js',
-    'src/renderer/js/views/playlist.js',
-    'src/renderer/js/views/playlist/playback.js',
-    'src/renderer/js/app.js',
-  ];
-  let total = 0;
-  for (const f of files) {
-    const src = read(f);
-    const calls = src.match(/api\.proxyPlay\(/g) || [];
-    const withRefresh = src.match(/api\.proxyPlay\([\s\S]*?\n\s*\}\);/g) || [];
-    total += calls.length;
-    assert.equal(withRefresh.length, calls.length,
-      `${f}: ${calls.length} 处 proxyPlay 调用里只有 ${withRefresh.length} 处回传了重取描述`);
-    assert.ok(!/api\.proxyPlay\(result\.url, referer\);/.test(src),
-      `${f}: 仍有裸的 api.proxyPlay(result.url, referer) 调用 —— 该处拿不到重取能力`);
-  }
-  assert.ok(total >= 6, `期望 6 处调用点，实际 ${total}`);
-});
 
 // ── 8. 反向变异（V1–V6）：这些断言必须对变异源码变红 ────────
 

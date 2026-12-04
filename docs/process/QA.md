@@ -307,14 +307,14 @@ grep -nE '^(EXIT=|# (tests|pass|fail|cancelled|skipped)|not ok |npm error)' "$LO
 | # | 红线 | 合规做法 / 违例处置 |
 |---|---|---|
 | ① | **不触网**：单测必须离线 | 需要网络的逻辑靠依赖注入（`deps` 对象）替换。历史事故：文件名猜出来的标题被拿去搜在线封面，CI 向外部发真请求——**这是可定罪的缺陷，不是环境抖动** → 按实现错打回（§五），不许重跑过关 |
-| ② | **渲染层模块不在单测里 import**（依赖 `window`/`document` 会炸链） | 三条替代路径：把纯函数抽到独立模块再测／静态断言源码文本／把源码读出来 `new Function` 求值（见 `test/escape-fallback.test.js`）。装 `jsdom` 硬 import = 破坏「零测试依赖」；用 `try/catch` 包住 import 让用例「不炸就行」= 零信息量，判不合格 |
+| ② | **渲染层模块不在单测里 import**（依赖 `window`/`document` 会炸链） | 三条替代路径：把纯函数抽到独立模块再测／静态断言源码文本／把源码读出来 `new Function` 求值（旧层示范见 test/escape-fallback.test.js，已随旧渲染层删除）。装 `jsdom` 硬 import = 破坏「零测试依赖」；用 `try/catch` 包住 import 让用例「不炸就行」= 零信息量，判不合格 |
 | ③ | **Electron 主进程模块无法 require**（顶层 `require('electron')`） | 静态守卫 + 依赖注入。直接 require 后靠条件跳过 = 该用例永绿，不拦任何东西 |
 | ④ | **改行为必须有用例；新增「不得再犯」的坑必须加守卫测试并写清它在防什么** | 新用例名出现在 `npm test` 计数里；守卫测试首段注释写清「在防哪次事故」。只改实现不补用例 = `DELIVERY.md` DoD-2 缺项；守卫无注释 = 半年后没人知道能不能删 |
 
 > 为什么①要用「可定罪」：`scripts/ci-doctor.cjs` 的 `EGRESS_RE` 里那串 `songsearch.` / `c.y.qq.com` / `kugou` 就是那次事故的化石，
 > `test/ciDoctor.test.js` 的 fixture ③ 也是。把出网归成环境抖动，等于把最贵的一次教训降级成噪声。
 >
-> 为什么②③要给替代路径而不只写禁止：`test/escape-fallback.test.js` 的 `new Function` 求值、`test/inline-handler-escape.test.js` 的源码静态断言
+> 为什么②③要给替代路径而不只写禁止：旧层 test/escape-fallback.test.js 的 `new Function` 求值、test/inline-handler-escape.test.js 的源码静态断言（两者均随旧渲染层删除）
 > 都是这条红线的产物。只写「禁止 import」，结果是工程师绕过门禁去装 `jsdom`——那会把「零测试依赖」这个资产换掉。
 
 ---
@@ -351,7 +351,7 @@ grep -nE '^(EXIT=|# (tests|pass|fail|cancelled|skipped)|not ok |npm error)' "$LO
 | 判据被上游代码改变时**应红** | 红了 → 红得对，按新判据更新期望值，属正常维护 |
 | 上游已换成另一种实现，守卫仍绿 | 守卫**已失效**（锚的是旧形状）→ 必须重写，不能删 |
 | 本地把被测源码/判据**临时改回错的样子**（不提交）跑一次 | 必须红；**不红 = 失效** |
-| 静态断言类守卫（`test/encoding-guard.test.js`、`test/inline-handler-escape.test.js`、`test/import-whitelist.test.js`）在源码重构后正则失配 | 容易「静默通过」→ 这类守卫必须同时断言**匹配次数 > 0**，否则等同失效 |
+| 静态断言类守卫（`test/encoding-guard.test.js`、`test/import-whitelist.test.js`）在源码重构后正则失配 | 容易「静默通过」→ 这类守卫必须同时断言**匹配次数 > 0**，否则等同失效 |
 
 > 为什么「永不红的守卫」比没有守卫更危险：它给的是「这里有人看着」的错觉。2026-09 那次「一个用例在 Windows 上必然失败」
 > 的收尾动作是补 `test/encoding-guard.test.js`——若它后来因 `.gitattributes` 改名而永远匹配不到文件，它会一直绿着，CRLF 会悄悄回来。

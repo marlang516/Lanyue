@@ -3,7 +3,7 @@ import { onMounted } from 'vue';
 import {
   settings, TABS, loadSettings, setTab,
   chooseTheme, chooseLanguage, chooseQuality, changeVolume, changeRate,
-  changeCrossfade, changeHandoff, changeCoverParticles, changeSpectrumAtmosphere, changeLyricOffset, chooseSaveDir,
+  changeCrossfade, changeHandoff, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
   toggleCookieEditor, saveCookie, verifyCookie, clearCookie, openLogin,
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, importData, checkUpdate, downloadUpdate, restartInstall,
@@ -14,8 +14,10 @@ import { player } from '../stores/player';
 import { lyrics } from '../stores/lyrics';
 import { qualityLabel } from '../core/format';
 import { promptDialog } from '../core/dialog';
+import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
-import { CROSSFADE_STEPS, crossfadeStepLabel } from '../../js/playback/crossfade.js';
+import McpPanel from '../components/settings/McpPanel.vue';
+import { CROSSFADE_STEPS, crossfadeStepLabel } from '../core/crossfade';
 
 onMounted(loadSettings);
 
@@ -40,6 +42,13 @@ function cookieState(p: PlatformInfo) {
 /** 音量滑杆：取值按 HTMLInputElement 收窄 */
 function onVolumeInput(e: Event) {
   if (e.target instanceof HTMLInputElement) changeVolume(e.target.value);
+}
+
+/** 心动模式开关。原生 checkbox 的勾选状态就是开关状态 */
+function onHeartbeatToggle(e: Event) {
+  const input = e.target instanceof HTMLInputElement ? e.target : null;
+  if (!input) return;
+  void changeHeartbeat(input.checked);
 }
 </script>
 
@@ -191,6 +200,22 @@ function onVolumeInput(e: Event) {
           </div>
         </div>
 
+        <!--
+          心动模式：队列播完后自动续播相似歌曲。
+          状态用原生 checkbox 表达，不另写「开/关」：语言包里没有这两个词条，
+          写死中文会让英文界面漏中文（文案只许有一个家）。
+        -->
+        <div class="group">
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="settings.heartbeatEnabled"
+              @change="onHeartbeatToggle"
+            />
+            <span>{{ t('settings.general.heartbeat') }}</span>
+          </label>
+        </div>
+
         <div class="group">
           <h4>播放速度</h4>
           <div class="row">
@@ -301,7 +326,16 @@ function onVolumeInput(e: Event) {
             <button class="ly-btn" @click="restartInstall">重启并安装</button>
           </div>
           <p v-if="settings.updateMsg" class="hint">{{ settings.updateMsg }}</p>
+          <!--
+            常驻安全提示。必须常驻而不是只在更新失败时弹：用户判断
+            「这个安装包能不能放心装」的时刻，早于任何一次更新失败。
+            项目已决定不采购代码签名证书，所以这不是「暂时没有」而是长期状态。
+          -->
+          <p class="hint">{{ t('settings.about.updateSecurityHint') }}</p>
         </div>
+
+        <!-- AI Agent 接入（MCP）：旧层整层删除后，这块面板由新层承接 -->
+        <McpPanel />
 
         <div class="group">
           <h4>安全说明</h4>

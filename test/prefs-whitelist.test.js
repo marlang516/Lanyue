@@ -32,6 +32,18 @@ function walkRendererSources(dir, out = []) {
   return out;
 }
 
+/**
+ * 旧设置页的 GENERAL_PREFS 登记表（键经 cfg.key 传入，扫不出调用点，单独并进来）。
+ * 旧渲染层整层删除后，这张登记表已不存在（新设置页在 src/renderer/app/，
+ * 走 stores/settings.ts 的字面量 getPref/setPref，已被上面的扫描覆盖）。
+ * 登记表若将来回来，这段会自动把它并进来，所以这里只做「有就并、没有就跳过」。
+ */
+function addGeneralPrefsKeys(keys) {
+  const block = readSettingsView().match(/const GENERAL_PREFS = \{[\s\S]*?\n\};/);
+  if (!block) return;
+  for (const m of block[0].matchAll(/key:\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+}
+
 /** 渲染层实际会读写 prefs 的键：字面量访问 + 设置页 GENERAL_PREFS 登记表。 */
 function rendererAccessedPrefKeys() {
   const keys = new Set();
@@ -43,9 +55,7 @@ function rendererAccessedPrefKeys() {
     for (const m of src.matchAll(/\bsetPref\(\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
     for (const m of src.matchAll(/\bgetPref\(\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
   }
-  const block = readSettingsView().match(/const GENERAL_PREFS = \{[\s\S]*?\n\};/);
-  assert.ok(block, '未找到设置页 GENERAL_PREFS 登记表（改名或挪走时请同步本测试）');
-  for (const m of block[0].matchAll(/key:\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+  addGeneralPrefsKeys(keys);
   return keys;
 }
 
@@ -56,12 +66,17 @@ test('渲染层读写的每个 pref 键都在 set-pref 白名单里（否则读�
   assert.deepEqual(missing, [], '这些键未进 prefs 白名单: ' + missing.join(', '));
 });
 
-test('7f134d4 补录的 9 个键已在白名单（曾经静默被拒的设置项）', () => {
-  for (const k of [
-    'fadeInMs', 'fadeOutMs', 'perSourceConcurrency', 'maxAttempts',
-    'autoLyric', 'autoCover', 'dismissedSongs', 'lyricsVisible', 'lyricOverrides',
-  ]) {
+test('曾经静默被拒的设置键都已落地（随旧层删掉的除外）', () => {
+  // 7f134d4 当年补录的 9 枚键里，有 7 枚（淡入淡出、自动歌词/封面、
+  // 「不感兴趣」清单、歌词显隐与逐曲偏移）只属于旧渲染层，随旧层删除而消失；
+  // 另两枚由主进程读，继续留在写侧白名单里。
+  for (const k of ['perSourceConcurrency', 'maxAttempts']) {
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 未进 ALLOWED_PREF_KEYS`);
+  }
+  // 旧层专属的 7 枚必须已经摘净：留着就是「写得进去、读不出来」的假开关
+  for (const k of ['fadeInMs', 'fadeOutMs', 'autoLyric', 'autoCover',
+    'dismissedSongs', 'lyricsVisible', 'lyricOverrides']) {
+    assert.ok(!ALLOWED_PREF_KEYS.has(k), `${k} 随旧层删净后不该还在白名单里`);
   }
 });
 
@@ -98,9 +113,7 @@ function rendererReadPrefKeys() {
       if (v) keys.add(v);
     }
   }
-  const block = readSettingsView().match(/const GENERAL_PREFS = \{[\s\S]*?\n\};/);
-  assert.ok(block, '未找到设置页 GENERAL_PREFS 登记表（改名或挪走时请同步本测试）');
-  for (const m of block[0].matchAll(/key:\s*'([A-Za-z0-9_]+)'/g)) keys.add(m[1]);
+  addGeneralPrefsKeys(keys);
   return keys;
 }
 

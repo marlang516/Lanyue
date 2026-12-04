@@ -43,7 +43,7 @@
 
 - [ ] **构建**：`npm run build` 成功，无构建警告导致的产物缺失。
 - [ ] **打包**：`npm run package` 成功（`electron-builder --win --x64`）。
-- [ ] **产物自检**：安装包体积符合预算（≤ 120MB）；`resources/app.asar` **必须包含回退产物 `dist/renderer-legacy/**`**，且**不得缺失新层 `dist/renderer/**`**（双轨并行策略见 [`ADR-0001`](./adr/0001-production-upgrade.md)；旧层为回退必备，不得以「冗余」为由剔除）。
+- [ ] **产物自检**：安装包体积符合预算（≤ 120MB）；`resources/app.asar` **必须包含 `dist/renderer/**`**（主窗口唯一入口）。旧渲染层已整层删除，不再有回退产物 `dist/renderer-legacy/**` —— 见到它说明产物是旧包。
 - [ ] **asar 冒烟**：`npm run smoke:asar` 通过。
 - [ ] **真机裸跑**：双击安装包安装后**裸跑一次**（不加任何命令行旗标），完成「启动 → 搜索 → 播放 → 下载 → 曲库 → 设置」核心链路。
 - [ ] **升级路径验证**：从上一版安装包覆盖升级到本版本成功，用户数据（历史、歌单、设置）无损。

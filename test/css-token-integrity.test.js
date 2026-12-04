@@ -37,22 +37,34 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const RENDERER = path.join(ROOT, 'src/renderer');
 
+/**
+ * 扫描面 = 新渲染层（app/）+ 两个独立窗口页。
+ *
+ * 旧渲染层（src/renderer/js + src/renderer/styles + src/renderer/index.html）
+ * 已整层删除，扫描面跟着搬家：
+ *   · 样式：app/styles/*.css（新层令牌与基础样式）
+ *   · 独立窗口页的样式令牌：windows/styles/base.css（迷你播放器 / 桌面歌词，
+ *     它们不在 Vite 入口内，自己 link 一份 base.css）
+ *   · 独立窗口页的 HTML：mini-player.html / desktop-lyric.html
+ *   · 代码：app/**（内联样式与模板串同样会引用令牌）
+ */
 function collectFiles() {
   const out = [];
-  const styles = path.join(RENDERER, 'styles');
+  const styles = path.join(RENDERER, 'app', 'styles');
   for (const n of fs.readdirSync(styles)) {
     if (n.endsWith('.css')) out.push(path.join(styles, n));
   }
-  for (const n of ['index.html', 'mini-player.html', 'desktop-lyric.html']) {
+  out.push(path.join(RENDERER, 'windows', 'styles', 'base.css'));
+  for (const n of ['mini-player.html', 'desktop-lyric.html']) {
     out.push(path.join(RENDERER, n));
   }
   (function walk(d) {
     for (const n of fs.readdirSync(d)) {
       const p = path.join(d, n);
       if (fs.statSync(p).isDirectory()) walk(p);
-      else if (n.endsWith('.js')) out.push(p);
+      else if (/\.(js|ts|vue)$/.test(n)) out.push(p);
     }
-  })(path.join(RENDERER, 'js'));
+  })(path.join(RENDERER, 'app'));
   return out;
 }
 
@@ -82,7 +94,7 @@ function scan() {
 const { defs, refs } = scan();
 
 test('扫描本身要有效：扫到的文件数与令牌数都有下限（门禁不能空转）', () => {
-  assert.ok(collectFiles().length >= 100, '扫描面太小，多半是目录路径变了');
+  assert.ok(collectFiles().length >= 40, '扫描面太小，多半是目录路径变了');
   assert.ok(defs.size >= 60, `只扫到 ${defs.size} 个令牌定义，正则可能失效了`);
   // 这几个令牌必须既被定义又被引用，否则说明扫描规则漏了一半
   for (const must of ['--accent-ui', '--elev-1', '--stroke-1', '--fg-1']) {
@@ -111,7 +123,9 @@ const CORE_THEME_TOKENS = [
 ];
 
 function themeBlocks() {
-  const src = read(path.join(RENDERER, 'styles/base.css'));
+  // 主题块（旧层 base.css 的 6 块：:root + 5 套 data-theme）随独立窗口页
+  // 一起搬到了 windows/styles/base.css —— 主窗口的新层另有一套令牌表。
+  const src = read(path.join(RENDERER, 'windows/styles/base.css'));
   const blocks = [];
   const re = /(^|\n)\s*(:root|\[data-theme="[a-z]+"\])\s*\{([\s\S]*?)\n\s*\}/g;
   let m;
@@ -151,8 +165,14 @@ test('解析要有效：拿到默认 + 5 套主题（共 6 块）', () => {
  * gap 的 1px/2px 放行：那是"紧密排列"语义（history-list、均衡器滑块），
  * 拉到 4px 会把列表撑高、可能让均衡器溢出 —— 刻度表达不了"紧密"。
  */
+// 令牌定义文件（app/styles/tokens.css）与基础样式（base.css）不参与「写死 px / 写死色值」这两条：
+// 令牌文件按定义就该写字面值（它就是字面值的家），基础样式是全局重置。
+// 已知边界（未纳入本门禁）：新层的组件样式写在 .vue 的 <style scoped> 里，
+// 那里的写死圆角/间距是一笔独立的欠账，等新层自己收口时再把扫描面扩过去。
 const SIZE_FILES = collectFiles().filter(
-  (f) => f.endsWith('.css') && !f.endsWith(path.join('styles', 'base.css')),
+  (f) => f.endsWith('.css')
+    && !f.endsWith(path.join('styles', 'base.css'))
+    && !f.endsWith(path.join('styles', 'tokens.css')),
 );
 
 function hardcodedSize(prop, allowed = new Set()) {
@@ -243,7 +263,8 @@ test('样式表里的色值一律走令牌（写死 ⇒ 换主题时那一块不
  *     .local-row / .queue-item）已带 hover
  *   · 裸 button —— 实际由 .btn 等修饰类接管
  */
-const FEEDBACK_EXEMPT = /slider|range|volume|checkbox|input|thumb/i;
+//   · select 下拉 —— 原生控件自带展开态与焦点反馈（同 button 的理由）
+const FEEDBACK_EXEMPT = /slider|range|volume|checkbox|input|thumb|select/i;
 
 function clickableWithoutFeedback() {
   const clickable = new Map();

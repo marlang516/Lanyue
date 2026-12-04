@@ -3,11 +3,12 @@
  */
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
-import { call, callSafe } from '../core/bridge';
-import { getPref, setPref } from '../core/prefs';
+import { call, callSafe, invoke } from '../core/bridge';
+import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { rememberPlatformNames } from '../core/format';
 import { toast, errText } from '../core/toast';
 import { confirmDialog } from '../core/dialog';
+import { t } from '../core/i18n';
 import { ui, applyTheme, setLanguage as setUiLanguage } from './ui';
 import {
   setCoverParticles, setCrossfadeMs, setQuality, setSingleSourceHandoff, setSpectrumAtmosphere, setVolume,
@@ -23,6 +24,69 @@ import type {
   VerifyCookieResult,
 } from './types';
 
+/**
+ * MCP 服务状态。
+ *
+ * 注意这里**没有** token 字段：主进程回的令牌是明文，界面只显示「有没有」。
+ */
+export interface McpStatus {
+  /** 偏好里是否打开了「启用服务」 */
+  enabled: boolean;
+  /** 服务当前是否真的在监听 */
+  running: boolean;
+  /** 被限流次数 */
+  rateLimited: number;
+  /** 当前生效的端口 */
+  port: number;
+  /** 本地服务地址 */
+  url: string;
+}
+
+/** 主进程 mcp-status 的原始回包 */
+interface McpStatusRaw {
+  enabled?: unknown;
+  running?: unknown;
+  rateLimited?: unknown;
+  port?: unknown;
+  url?: unknown;
+  /** 明文令牌：读完立刻丢弃，不进状态、不上界面 */
+  token?: unknown;
+}
+
+/** 一条调用审计（内容由外部 Agent 决定，只当纯文本渲染） */
+export interface McpAuditItem {
+  ts: number;
+  tool: string;
+  ok: boolean;
+  summary?: string;
+  err?: string;
+}
+
+/** mcp-set-config / mcp-audit-clear 的回包 */
+interface McpMutation {
+  success?: unknown;
+  error?: unknown;
+}
+
+/** MCP 面板状态 */
+interface McpState {
+  /** 服务状态；还没读到时为 null */
+  status: McpStatus | null;
+  /** 端口输入框草稿：改了不点「应用」就还没生效 */
+  portDraft: string;
+  /** 访问令牌是否已配置。只存这个布尔值，明文永远不进状态 */
+  tokenConfigured: boolean;
+  /** 一键接入片段（含令牌，用户主动复制） */
+  snippet: string;
+  /** 片段取不到时的原因 */
+  snippetError: string;
+  /** 最近 20 条调用审计 */
+  audit: McpAuditItem[];
+  auditCount: number;
+  auditMax: number;
+  auditRateLimited: number;
+}
+
 /** 设置页状态 */
 interface SettingsState {
   tab: string;
@@ -37,9 +101,13 @@ interface SettingsState {
   defaultDir: string;
   saveDir: string;
   playQuality: string;
+  /** 心动模式：队列播完后自动续播相似歌曲。默认关 */
+  heartbeatEnabled: boolean;
   checking: boolean;
   updateMsg: string;
   busy: string;
+  /** MCP 本地服务（AI Agent 接入） */
+  mcp: McpState;
   /** 仅在 chooseTheme 后写入（旧层无初始键，保持可选） */
   theme?: string;
 }
@@ -57,9 +125,21 @@ export const settings = reactive<SettingsState>({
   defaultDir: '',
   saveDir: '',
   playQuality: 'standard',
+  heartbeatEnabled: false,
   checking: false,
   updateMsg: '',
   busy: '',
+  mcp: {
+    status: null,
+    portDraft: '',
+    tokenConfigured: false,
+    snippet: '',
+    snippetError: '',
+    audit: [],
+    auditCount: 0,
+    auditMax: 0,
+    auditRateLimited: 0,
+  },
 });
 
 export const TABS: readonly { id: string; label: string; icon: string }[] = Object.freeze([
@@ -76,7 +156,7 @@ export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => setti
 export async function loadSettings(): Promise<void> {
   settings.loading = true;
   try {
-    const [version, platforms, cookies, tpl, defDir, quality, saveDir, off] = await Promise.all([
+    const [version, platforms, cookies, tpl, defDir, quality, saveDir, off, heartbeat] = await Promise.all([
       callSafe<string, string>('getVersion', [], ''),
       callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []),
       callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {}),
@@ -85,6 +165,7 @@ export async function loadSettings(): Promise<void> {
       getPref('quality', 'standard'),
       getPref('saveDir', ''),
       getPref('lyricOffset', 0),
+      getPrefBool('heartbeatEnabled', false),
     ]);
     settings.version = version || '';
     settings.platforms = Array.isArray(platforms) ? platforms : [];
@@ -95,6 +176,7 @@ export async function loadSettings(): Promise<void> {
     settings.defaultDir = defDir || '';
     settings.saveDir = saveDir || '';
     settings.playQuality = quality || 'standard';
+    settings.heartbeatEnabled = heartbeat === true;
     setQuality(settings.playQuality, false);
     lyrics.offsetMs = Number(off) || 0;
   } catch (_e) { /* 各字段独立兜底 */ } finally {
@@ -153,6 +235,15 @@ export function changeCoverParticles(on: boolean): void {
 /** 舞台频谱。默认关，只在正在出声时叠在现有舞台上。 */
 export function changeSpectrumAtmosphere(on: boolean): void {
   setSpectrumAtmosphere(on);
+}
+
+/**
+ * 心动模式开关。写的是同一个偏好键 `heartbeatEnabled`，
+ * 播放链路（stores/player.ts）在队列走空时读它决定要不要续播。
+ */
+export async function changeHeartbeat(on: boolean): Promise<void> {
+  settings.heartbeatEnabled = on === true;
+  await setPref('heartbeatEnabled', settings.heartbeatEnabled);
 }
 
 export async function changeLyricOffset(ms: number): Promise<void> {
@@ -330,4 +421,168 @@ export async function restartInstall(): Promise<void> {
   const ok = await confirmDialog({ title: '重启并安装', body: '应用将立即退出并安装更新。', okText: '重启安装' });
   if (!ok) return;
   await callSafe('restartAndInstall', [], null);
+}
+/* ── MCP 本地服务（AI Agent 接入） ─────────────────────────── */
+
+/**
+ * MCP 的通道不在 preload 的 METHODS 契约里（mcp-* 是直连通道），
+ * 所以只能走 core/bridge.ts 的 invoke —— 那里有注释说明这件事。
+ */
+
+/**
+ * 读 MCP 服务状态。
+ *
+ * 安全口径：主进程回的 token 是明文，这里**只取「有没有」这一位**，
+ * 明文不进 store、不上界面。旧层把明文塞进只读输入框的做法不再沿用。
+ */
+export async function loadMcp(): Promise<void> {
+  let raw: McpStatusRaw;
+  try {
+    raw = await invoke<McpStatusRaw>('mcp-status');
+  } catch (e) {
+    toast.error(t('toast.mcpFailed', { msg: errText(e) }));
+    return;
+  }
+  if (!raw || typeof raw !== 'object') return;
+
+  const port = Number(raw.port) || 0;
+  const prevPort = settings.mcp.status ? settings.mcp.status.port : 0;
+  settings.mcp.status = {
+    enabled: raw.enabled === true,
+    running: raw.running === true,
+    rateLimited: Number(raw.rateLimited) || 0,
+    port,
+    url: String(raw.url || ''),
+  };
+  settings.mcp.tokenConfigured = !!(raw.token && String(raw.token).trim());
+
+  // 用户改过端口就保留草稿：别在别的操作刷新状态时把输入框抹回旧值
+  const draft = Number(settings.mcp.portDraft);
+  const draftEdited = settings.mcp.portDraft !== '' && draft !== prevPort;
+  if (!draftEdited) settings.mcp.portDraft = port ? String(port) : '';
+
+  await Promise.all([loadMcpSnippet(), loadMcpAudit()]);
+}
+
+/** 一键接入片段：主进程把令牌拼进片段，用户主动复制 */
+export async function loadMcpSnippet(): Promise<void> {
+  try {
+    const r = await invoke<{ text?: unknown; error?: unknown }>('mcp-connect-snippet');
+    settings.mcp.snippet = String((r && r.text) || '');
+    settings.mcp.snippetError = String((r && r.error) || '');
+  } catch (e) {
+    settings.mcp.snippet = '';
+    settings.mcp.snippetError = errText(e);
+  }
+}
+
+/** 最近 20 条调用审计。条目内容由外部 Agent 决定，只当纯文本渲染。 */
+export async function loadMcpAudit(): Promise<void> {
+  try {
+    const r = await invoke<{
+      items?: unknown; count?: unknown; maxEntries?: unknown; rateLimited?: unknown;
+    }>('mcp-audit', { limit: 20 });
+    const items = r && Array.isArray(r.items) ? r.items : [];
+    settings.mcp.audit = items as McpAuditItem[];
+    settings.mcp.auditCount = Number(r && r.count) || 0;
+    settings.mcp.auditMax = Number(r && r.maxEntries) || 0;
+    settings.mcp.auditRateLimited = Number(r && r.rateLimited) || 0;
+  } catch (e) {
+    // 审计读不到就当没有记录，不在这里弹提示（每次刷新都会读一次）
+    settings.mcp.audit = [];
+    settings.mcp.auditCount = 0;
+    settings.mcp.auditMax = 0;
+    settings.mcp.auditRateLimited = 0;
+    console.warn('[mcp] 读取调用审计失败:', e);
+  }
+}
+
+/**
+ * 改 MCP 配置：端口 / 启停 / 重置令牌都走这一个通道。
+ *
+ * 端口与令牌要等服务重启才生效 —— 主进程在服务运行时改这两样会自己
+ * 先停后起，界面上的提示与这个行为对齐。
+ */
+async function applyMcpConfig(patch: {
+  port?: number;
+  enabled?: boolean;
+  rotateToken?: boolean;
+}): Promise<boolean> {
+  try {
+    const r = await invoke<McpMutation>('mcp-set-config', patch);
+    if (!r || r.success !== true) {
+      toast.error(t('toast.mcpFailed', { msg: String((r && r.error) || '') }));
+      await loadMcp();
+      return false;
+    }
+    await loadMcp();
+    return true;
+  } catch (e) {
+    toast.error(t('toast.mcpFailed', { msg: errText(e) }));
+    return false;
+  }
+}
+
+/** 应用端口 */
+export async function applyMcpPort(): Promise<void> {
+  const port = Number(settings.mcp.portDraft);
+  if (!Number.isFinite(port) || port < 1 || port > 65535) {
+    toast.error(t('settings.general.mcpPortInvalid'));
+    return;
+  }
+  if (await applyMcpConfig({ port })) {
+    toast.success(t('toast.mcpPortApplied'));
+  }
+}
+
+/** 启动 / 停止本地服务 */
+export async function toggleMcpService(): Promise<void> {
+  const running = !!(settings.mcp.status && settings.mcp.status.running);
+  await applyMcpConfig({ enabled: !running });
+}
+
+/** 重置访问令牌：旧令牌立即失效 */
+export async function rotateMcpToken(): Promise<void> {
+  if (await applyMcpConfig({ rotateToken: true })) {
+    toast.warn(t('toast.mcpTokenRotated'), 5000);
+  }
+}
+
+/** 复制接入片段（片段含令牌，复制后提醒别外发） */
+export async function copyMcpSnippet(): Promise<void> {
+  const text = settings.mcp.snippet;
+  if (!text) {
+    toast.error(t('toast.mcpFailed', {
+      msg: settings.mcp.snippetError || t('settings.general.mcpStatusOff'),
+    }));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.warn(t('toast.mcpSnippetCopied'), 5000);
+  } catch (e) {
+    toast.error(t('toast.mcpSnippetFailed', { msg: errText(e) }));
+  }
+}
+
+/** 清空调用审计 */
+export async function clearMcpAudit(): Promise<void> {
+  const ok = await confirmDialog({
+    title: t('settings.general.mcpAuditClear'),
+    body: t('settings.general.mcpAuditClearConfirm'),
+    danger: true,
+    okText: t('settings.general.mcpAuditClear'),
+  });
+  if (!ok) return;
+  try {
+    const r = await invoke<McpMutation>('mcp-audit-clear');
+    if (r && r.success === true) {
+      toast.success(t('toast.mcpAuditCleared'));
+      await loadMcpAudit();
+    } else {
+      toast.error(t('toast.mcpFailed', { msg: String((r && r.error) || '') }));
+    }
+  } catch (e) {
+    toast.error(t('toast.mcpFailed', { msg: errText(e) }));
+  }
 }

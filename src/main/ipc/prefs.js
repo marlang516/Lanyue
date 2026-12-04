@@ -17,79 +17,46 @@ const approvedDirs = require('../approvedDirs');
 const { DIR_PREF_KEYS } = approvedDirs;
 
 // H9: Whitelist of allowed preference keys to prevent arbitrary key injection
-// 键全集 = 主进程 prefs.get() 读取的键 ∪ 渲染层 getPref/setPref 使用的键（见 src/renderer/js/）
+// 键全集 = 主进程 prefs.get() 读取的键 ∪ 渲染层 getPref/setPref 使用的键
 // 白名单只登记「有消费方、且有写入口」的键：挂了名字却没代码读的键，
 // set-pref 照样回 true，等于对调用方承诺"设置已保存"而这件事永远不会发生；被代码
 // 读着却进不了白名单的键，则是谁都改不动的死旋钮。两个方向由
 // test/prefs-key-reconciliation.test.js 双向对账，新键与它的消费方/控件必须同一次落地。
+//
+// 2026-12（旧渲染层 src/renderer/js 整层删除后）：旧层专属的 18 枚键随旧层一起删净 ——
+// 自动下载歌词/封面、淡入淡出、歌词字号与逐曲偏移、播放进度记忆与迁移标记、
+// 发现页布局、「不感兴趣」清单、定时下载、新手引导、播放统计、队列完成后的动作、
+// 首次下载庆祝标记、会话快照、分平台音质覆盖表。它们在全仓（除本文件的声明本身）
+// 已无任何消费方：留着只是「写得进去、读不出来」的假开关，set-pref 对它们回 true
+// 仍然是在对调用方承诺一件永远不会发生的事。这里同步从两张表里摘除，
+// 老备份里残留的这些键也不再被导入流程装回 prefs.json。
 const ALLOWED_PREF_KEYS = new Set([
-  // 目录 / 通用
-  'saveDir', 'localDirPath', 'theme', 'language',
-  'quality', 'concurrency', 'speedLimit', 'notifications',
-  // 发现页布局（2026-10-24）：a 内容优先 / b 双栏驾驶舱 / c 音乐门户，
-  // 设置页写、boot-restore 与 views/settings/general.js 的 applyDiscoverLayout 读
-  'discoverLayout',
-  // 首次下载庆祝只弹一次的标记（firstDownloadCelebration.js 写，
-  // 键名经常量 WELCOME_PREF_KEY 传入——prefs-whitelist 守卫的字面量扫描
-  // 看不见这类动态键，2026-10-24 由运行时拒绝日志抓到后补登记）
-  'firstDownloadCelebrated',
-  // 命名模板（统一键名：下载页与设置页共用 namingTemplate）
-  'namingTemplate',
-  // 分平台音质覆盖表：平台 id → standard/hq/lossless，未列出的平台沿用 quality
-  'qualityBySource',
-  // 3-C quality policy rules: ordered [{id, enabled, params}]; downloadQueue reads it
-  // before taking a stream; settings page writes it.
-  'qualityPolicyRules',
-  // 换源排除平台清单（设置页写，主进程 resolveTrackService 每次解析时读）
-  'fallbackDisabledPlatforms',
-  // 自动换源总开关（S1 改版：默认开，设置页可关；fallbackPolicy 每次解析时懒读）
-  'crossSourceAutoFallback',
-  // 播放会话快照（007 判据② 崩溃/重启恢复）：player.js 写（换歌/暂停/beforeunload，
-  // 队列与条目都瘦身过——本地歌的 coverBase64 不入 prefs），boot-restore 读回
-  // 队列+当前曲为暂停态；秒级进度不存这里，恢复播放时走 progressStore
-  'lastSession',
-  // 单平台并发上限 / 单曲失败尝试次数（设置页 GENERAL_PREFS 写，主进程 downloadQueue 读）
-  'perSourceConcurrency', 'maxAttempts',
-  // 下载完成钩子开关（autoLyric/autoCoverOnDone.js 读，设置页写）
-  'autoLyric', 'autoCover',
-  // 播放行为
-  'lyricFontSize', 'lyricOffset', 'playProgressMemory', 'playerVolume',
-  // 心动模式开关（设置→播放写，heartbeat.js 在队尾续播前读；默认关）
+  // ── 渲染层读写的键（新层 src/renderer/app）────────────────
+  'saveDir', 'localDirPath', 'theme', 'language', 'quality',
+  'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
+  // 无缝交叉时长（ms，关/500/1000/2000；0 为硬切）与单源交接开关（不改动重叠档位）
+  'crossfadeMs', 'singleSourceHandoff',
+  // 封面微尘 / 舞台频谱氛围（默认关）
+  'coverParticles', 'spectrumAtmosphere',
+  // 心动模式开关（设置→播放写，播放队列播完后续播前读；默认关）
   'heartbeatEnabled',
-  // 迁移标记：记忆播放进度默认改为关闭的一次性迁移标记（渲染层 app.js 读写，
-  // 不在白名单的话 set-pref 会拒写，导致迁移每次启动都空跑一次）
-  'playProgressMemoryMigrated',
-  'playbackRate', 'globalShortcuts',
-  // 四枚全局动作各自的 accelerator（主进程 registerGlobalShortcuts 读；
-  // 候选白名单与默认值的家在 src/shared/accelerators.js）
-  'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
-  // 播放淡入/淡出档位（ms，player/fade.js 读写）
-  'fadeInMs', 'fadeOutMs',
-  // 无缝交叉时长（ms，关/500/1000/2000；Vue 播放器读写，0 为硬切）
-  'crossfadeMs',
-  // 单源交接（与 crossfadeMs 并列，不改写重叠档位；打开后预热仍静音，交接只留一路出声）
-  'singleSourceHandoff',
-  // 封面微尘（播放设置写，舞台 / 全屏歌词 / 舞台投桌面读；默认关）
-  'coverParticles',
-  // 舞台频谱氛围（播放设置写，舞台 / 全屏歌词 / 舞台投桌面读；默认关）
-  'spectrumAtmosphere',
-  // 歌词区显隐与逐曲偏移覆盖（player/lyrics.js 读写）
-  'lyricsVisible', 'lyricOverrides',
-  // 搜索页「不感兴趣」屏蔽清单（views/dismissed.js 读写）
-  'dismissedSongs',
-  // 剪贴板链接识别开关（主进程 clipboardWatch 每 tick 读取）
+  // ── 主进程自己维护的键（设置页或导入流程写，主进程读）────────
+  'concurrency', 'perSourceConcurrency', 'maxAttempts', 'speedLimit',
+  'namingTemplate', 'notifications',
+  // 3-C 音质策略规则：有序 [{id, enabled, params}]；downloadQueue 取流前读
+  'qualityPolicyRules',
+  // 换源总开关与被排除的平台清单（fallbackPolicy / resolveTrackService 读）
+  'crossSourceAutoFallback', 'fallbackDisabledPlatforms',
+  // 剪贴板链接识别开关（主进程 clipboardWatch 每 tick 读）
   'clipboardWatch',
-  // 下载队列全部完成后的动作（none/quit/sleep/shutdown，渲染层 afterQueueDone.js 读写）
-  'afterQueueDone',
-  // 定时下载任务列表（渲染层 scheduledDownload.js 读写：[{id, at, lines}]）
-  'scheduledDownloads',
-  // 新手引导已看过标记（渲染层 welcome.js 读写）
-  'welcomeSeen',
-  // 播放状态持久化
-  'recentlyPlayed', 'playStats', 'playProgressMap',
-  // EQ
+  // 四枚全局动作各自的开关键与 accelerator（主进程 registerGlobalShortcuts 读；
+  // 候选白名单与默认值的家在 src/shared/accelerators.js）
+  'globalShortcuts', 'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
+  // EQ 预设 / 增益 / 旁路（cloudSync 导入与 utils/dataMigration 读写）
   'eqPreset', 'eqGains', 'eqBypass',
-  // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set）
+  // 播放进度映射（utils/fileRelink.js 重连本地文件时读）
+  'playProgressMap',
+  // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set 写）
   'downloadTemplates', 'searchHistory',
 ]);
 
@@ -97,44 +64,27 @@ const ALLOWED_PREF_KEYS = new Set([
 // 写侧有白名单、读侧没有，等于「写不进来的键照样读得走」：被 XSS 的渲染层能读走
 // 本机 prefs.json 里的任何一项（凭证键更会被解回明文）。
 // 键的来源 = 渲染层真实的读取调用点（grep 核过一遍）：
-//   · src/renderer/js 下的老层：api.getPref('…')、getPref('…')
-//   · src/renderer/app 下的 Vue 层：core/prefs.ts 的 getPref / getPrefBool
-//   · 设置页 GENERAL_PREFS 登记表（views/settings/general.js，键经 cfg.key 传入）
-//   · 跨文件的键常量（WELCOME_PREF_KEY / OUTPUT_DIR_PREF / LOUDNORM_PREF /
-//     CROSSFADE_PREF_KEY / HANDOFF_PREF_KEY / COVER_PARTICLES_PREF_KEY /
-//     SPECTRUM_ATMOSPHERE_PREF_KEY / PREF_KEY / ppmKey / ppmMigratedKey）
+//   · src/renderer/app/core/prefs.ts 的 getPref / getPrefBool
+//   · src/renderer/app/core/i18n.ts 的 callSafe('getPref', ['language'])
+//   · 跨文件的键常量（CROSSFADE_PREF_KEY / HANDOFF_PREF_KEY /
+//     COVER_PARTICLES_PREF_KEY / SPECTRUM_ATMOSPHERE_PREF_KEY /
+//     HEARTBEAT_PREF_KEY / PREF_KEY）
 // 双向对账在 test/prefs-whitelist.test.js：渲染层读了却没登记 ⇒ 读不到（红）；
 // 登记了却没人读 ⇒ 幽灵键（红）。两边任何一侧漂移都当场变红。
 // 凭证键（若将来新增）必须显式登记在册，且读到的只是「配过没有」的布尔，不是值。
+// 主进程内部维护的键（searchHistory / downloadTemplates）各有专用 IPC 通道，
+// 不在通用读通道上开口子。
 const READABLE_PREF_KEYS = new Set([
   // 目录 / 通用
-  'saveDir', 'localDirPath', 'theme', 'language',
-  'quality', 'concurrency', 'speedLimit', 'notifications',
-  'perSourceConcurrency', 'maxAttempts',
-  'clipboardWatch',
-  // 发现页布局（boot-restore + 设置页回填）
-  'discoverLayout',
-  // 命名模板（boot-restore + 设置页回填）
-  'namingTemplate',
-  // 首次下载庆祝标记（firstDownloadCelebration.js 的 WELCOME_PREF_KEY）
-  'firstDownloadCelebrated',
-  // 音质与换源策略
-  'qualityBySource', 'qualityPolicyRules',
-  'crossSourceAutoFallback', 'fallbackDisabledPlatforms',
-  // 下载完成钩子 / 队列收尾 / 定时下载
-  'autoLyric', 'autoCover', 'afterQueueDone', 'scheduledDownloads',
+  'saveDir', 'localDirPath', 'theme', 'language', 'quality',
   // 播放行为与记忆
-  'playerVolume', 'playbackRate',
-  'playProgressMemory', 'playProgressMemoryMigrated', 'playProgressMap',
-  'recentlyPlayed', 'playStats', 'lastSession',
-  'lyricFontSize', 'lyricOffset', 'lyricsVisible', 'lyricOverrides',
-  'heartbeatEnabled', 'globalShortcuts',
-  'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
-  'fadeInMs', 'fadeOutMs', 'crossfadeMs', 'singleSourceHandoff',
+  'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
+  // 无缝交叉 / 单源交接
+  'crossfadeMs', 'singleSourceHandoff',
+  // 舞台氛围
   'coverParticles', 'spectrumAtmosphere',
-  'eqPreset', 'eqGains', 'eqBypass',
-  // 页面状态
-  'dismissedSongs', 'welcomeSeen',
+  // 心动模式
+  'heartbeatEnabled',
 ]);
 
 function register() {

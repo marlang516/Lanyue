@@ -123,24 +123,6 @@ test('pickDeadEntries：只挑判死且认得出身份的行，按 source:id 去
   }
 });
 
-test('清理文案：说清只删记录不动文件，没清掉时不许报成功', async () => {
-  const { deadSummary, deadConfirmText } = await import('../src/renderer/js/historyFilters.js');
-  assert.match(deadSummary(3, 12), /3/);
-  assert.match(deadSummary(3, 12), /12/);
-  assert.ok(!/已清理/.test(deadSummary(0, 12)), '一条都没清掉，就不能说"已清理"');
-  assert.match(deadSummary(0, 12), /没有/);
-
-  const dead = [];
-  for (let i = 0; i < 7; i++) dead.push({ id: String(i), source: 'netease', title: `歌${i}`, artist: '歌手' });
-  const text = deadConfirmText(dead, 40);
-  assert.ok(text.includes('7 条'), '先报数再问，用户才知道自己在确认什么');
-  assert.match(text, /只删记录/);
-  assert.match(text, /不会.*改动|未做.*改动|不碰/);
-  assert.match(text, /取消/, '整库挪盘时全是"失效"，必须给出一条反悔的路');
-  assert.ok(text.includes('歌0') && text.includes('歌手'), '点名前几条，一眼看出是不是自己挪走的');
-  assert.ok(!text.includes('歌6'), '超过 5 条只列前 5 条，弹层不许变成长名单');
-  assert.equal(deadConfirmText([], 0).includes('0 条'), true, '空列表也要能正常出文案（调用方会先拦住）');
-});
 
 test('真 sqlite 端到端：判活 → 挑死账 → remove → 徽标数据源同步变干净', async () => {
   const history = require('../src/utils/history');
@@ -191,31 +173,6 @@ test('接线：query-history 按 opts.markMissing 判活并把待删清单算好
   assert.match(contract, /'query-history':\s*\{ invoke: MAIN, args: \[\['opts', t\.shape\(\{ fields: \{[^}]*\}, required: \[\] \}\)\]\] \}/, 'opts 是 shape 自由对象，判活开关不必改契约形状');
 });
 
-test('接线：历史页把判活带进查询、行上如实说，并给出清理入口', () => {
-  const local = read('src/renderer/js/views/history.js');
-  assert.ok(/markMissing:\s*true/.test(local), '历史页查询没要求判活');
-  assert.ok(local.includes('missing'), '渲染层得用上主进程如实上报的判活结果');
-  assert.match(local, /async function cleanDeadHistory/, '没有清理入口');
-  const clean = local.slice(local.indexOf('async function cleanDeadHistory'));
-  assert.ok(clean.includes('removeHistory('), '清理走既有 remove-history，不开新通道');
-  assert.ok(clean.includes('deadEntries'), '待删清单用主进程算好的那份，规则不许在渲染层再抄一遍');
-  assert.ok(!/\.missing === true/.test(clean), '清理逻辑不得自己判死（那是主进程那一处规则）');
-  assert.ok(clean.indexOf('confirm(') < clean.indexOf('removeHistory('), '删用户记录前必须先问一声');
-  assert.ok(clean.includes('dlForgetKeys'), '记录删了还得把骗人的「✔ 已下载」徽标一起摘掉');
-  // 导出 m3u 不该再把死路径写进播放列表
-  const m3u = local.slice(local.indexOf('async function exportHistoryM3u'), local.indexOf('async function retryFromHistory'));
-  assert.ok(/missing/.test(m3u), '导出 m3u 仍在写已失效的文件路径');
-
-  const dl = read('src/renderer/js/dlStatus.js');
-  assert.ok(/export function dlForgetKeys/.test(dl), 'dlStatus 没有摘徽标的出口');
-  assert.ok(dl.includes('window.dlForgetKeys'), '按本项目约定桥到 window 供 HTML/其他视图调用');
-
-  const html = read('src/renderer/index.html');
-  assert.match(html, /onclick="cleanDeadHistory\(\)"/, '工具栏缺按钮');
-
-  const palette = read('src/renderer/js/commandPalette.js');
-  assert.ok(palette.includes('cleanDeadHistory'), '命令面板也该能到（与其他历史动作同构）');
-});
 
 test('接线：判活规则收成一处，别处不得再抄一份 path 判等', () => {
   const src = read('src/utils/deadRefs.js');

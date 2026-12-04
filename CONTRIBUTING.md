@@ -26,7 +26,7 @@
 |---|---|
 | 路径是否在允许目录内 | `src/main/approvedDirs.js`（`isApprovedDir`，双闸：词法 + realpath） |
 | 真实路径复核 | 同上 `isInsideReal` / `isInsideRealAny`（fail-closed） |
-| HTML/JS 转义 | `src/renderer/js/utils.js`（`esc` / `escQ` / `escAttr`）；拿不到全局版时用 `escapeFallback.js` |
+| HTML/JS 转义 | 旧层 src/renderer/js/utils.js（`esc` / `escQ` / `escAttr`）已随旧渲染层整层删除；新层是 Vue 组件，模板插值默认转义，不要手拼 HTML 字符串 |
 | 原子写 JSON | `src/utils/atomicFile.js` |
 | 日志 | `src/utils/logger.js`（分级 + 缓冲 + 轮转，**不要**直接 `console.log` 业务信息） |
 | 默认下载目录 | `src/shared/downloadDefaults.js`（目录名字面量只允许出现在这里） |
@@ -92,20 +92,20 @@ npm run verify       # 全链路闸门（七项串联，唯一权威）：
 - **不触网**：单测必须可离线跑。需要网络的逻辑靠依赖注入（`deps` 对象）替换
 - 渲染层模块**不在单测里 import**（依赖 `window`/`document` 会炸链），改用：
   ① 纯函数抽到独立模块再测；② 静态断言源码文本；③ 把源码读出来 `new Function` 求值
-  （见 `test/escape-fallback.test.js`）
+  （旧层示范见 test/escape-fallback.test.js，已随旧渲染层删除）
 - Electron 主进程模块（顶层 `require('electron')`）同样无法 require，用静态守卫 + 注入
 - 新增/修改行为 → 必须有用例。新增「不得再犯」的坑 → 加**守卫测试**并写清它在防什么
 
 仓库里有一批守卫测试是这个思路的产物，值得先读一遍再动手：
-`test/inline-handler-escape.test.js`、`test/encoding-guard.test.js`、`test/toast-i18n.test.js`、
+`test/encoding-guard.test.js`、`test/toast-i18n.test.js`、
 `test/import-whitelist.test.js`、`test/update-signature-guard.test.js`。
 
 ---
 
 ## 四、改名与国际化
 
-- 中文文案优先收编进 `src/renderer/js/lang/zh.json` + `en.json`（键同名）
-- 暂时来不及收编的，`test/toast-i18n.test.js` 的「欠账台账」要求你把数字改对 ——
+- 中文文案优先收编进 `src/renderer/app/core/lang/zh.json` + `en.json`（键同名）
+- `test/toast-i18n.test.js` 的中英对称检查（键集合 / 占位符 / 译文）要求你把新词条一次写齐 ——
   这个测试的用意正是让「随手加中文」必须留痕（变多=欠账，变少=要去钉小）
 
 ---

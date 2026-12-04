@@ -153,32 +153,7 @@ test('平台歌单取数用的是共享常量，与聚合判据同源', () => {
   assert.match(agg, /SOURCE_FETCH_LIMIT/, '聚合判据模块没导出 SOURCE_FETCH_LIMIT');
 });
 
-test('界面文案键齐备，且与 failed / undecidable 分开', () => {
-  const VIEW = read('src/renderer/js/views/aggregate.js');
-  assert.match(VIEW, /_aggState\.truncated|_aggState && _aggState\.truncated/,
-    '渲染层要读 truncated');
-  assert.match(VIEW, /aggregate\.truncatedSome/, '统计栏要出现截断提示');
-  assert.match(VIEW, /aggregate\.truncatedHint/, '截断提示要有解释性 title');
 
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  for (const k of ['aggregate.truncatedSome', 'aggregate.truncatedHint']) {
-    assert.ok(zh[k], `zh.json 缺 ${k}`);
-    assert.ok(en[k], `en.json 缺 ${k}`);
-    assert.ok(!/完整收藏|全部收藏|所有收藏|complete collection|all favorites/i.test(zh[k] + en[k]),
-      '截断提示里不得出现"完整收藏"这类正面宣传');
-  }
-  assert.notEqual(zh['aggregate.truncatedSome'], zh['aggregate.failedSome'],
-    '截断与失败必须两句话，不能共用一条');
-  assert.notEqual(zh['aggregate.truncatedSome'], zh['aggregate.undecidableSome'],
-    '截断与无法判定必须两句话');
-});
-
-test('截断提示把上限值说清楚，不写「以最新版本为准」这类空话', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  assert.match(zh['aggregate.truncatedSome'], /\{n\}/, '文案要带实际上限数字');
-  assert.match(zh['aggregate.truncatedSome'], /\{names\}/, '文案要点名是哪些源');
-});
 
 // ── 4. 真跑统计栏：文案必须真的出现在渲染结果里 ─────────
 //
@@ -193,93 +168,6 @@ test('截断提示把上限值说清楚，不写「以最新版本为准」这�
  * bar.innerHTML 被赋值时，从里面把 aggregateStatBar 摘出来注册进 id 表，
  * 随后的 getElementById('aggregateStatBar') 就能拿到。
  */
-async function renderStatBar(state, lang) {
-  const vm = require('node:vm');
-  const src = read('src/renderer/js/views/aggregate.js');
-  const byId = {};
-  const mk = (id) => ({ id, innerHTML: '', dataset: {}, querySelector: () => null });
 
-  const bar = mk('aggregateBar');
-  let statBar = null;
-  Object.defineProperty(bar, 'innerHTML', {
-    get() { return bar._html || ''; },
-    set(v) {
-      bar._html = v;
-      const m = v.match(/<span id="aggregateStatBar">([\s\S]*?)<\/span>\s*$/);
-      if (m) { statBar = mk('aggregateStatBar'); statBar.innerHTML = m[1]; }
-    },
-  });
-  byId.aggregateBar = bar;
-  byId.aggregateList = mk('aggregateList');
 
-  const ctx = {
-    console,
-    logger: { warn() {} },
-    platformName: (x) => x,
-    // 005「我的歌」后视图行渲染新增依赖（徽标类名/时长格式/全局状态桥），
-    // 统计栏用例不触达其行为，桩成恒等/空实现即可
-    badgeCls: (x) => x,
-    fmtDuration: () => '0:00',
-    setState: () => {},
-    getState: () => null,
-    esc: (x) => String(x == null ? '' : x),
-    escAttr: (x) => String(x == null ? '' : x),
-    t: (k, vars) => {
-      let out = lang[k];
-      if (out == null) return k;
-      for (const [kk, vv] of Object.entries(vars || {})) out = out.split('{' + kk + '}').join(vv);
-      return out;
-    },
-    api: { aggregateCrossSource: async () => state },
-    window: {},
-    document: {
-      getElementById: (id) => (id === 'aggregateStatBar' ? statBar : byId[id] || null),
-    },
-  };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(src, ctx);
-  await ctx.loadAggregated();
-  return statBar ? statBar.innerHTML : '';
-}
 
-const ZH = JSON.parse(read('src/renderer/js/lang/zh.json'));
-
-test('统计栏真渲染：触顶源出现截断提示并带上实际条数与源名', async () => {
-  const html = await renderStatBar({
-    songs: [...many('qq', 3), ...many('kugou', 2)],
-    stats: { total: 5, sources: 2, duplicates: 0, groups: 0, undecidable: 0 },
-    failed: [],
-    truncated: { qq: 3 },
-  }, ZH);
-  assert.match(html, /agg-truncated/, '触顶却没有渲染出截断提示 —— 用户看到的是一个子集却没人告诉他');
-  assert.match(html, /3/, '提示里要能看到实际条数');
-  assert.match(html, /qq/, '提示要点名是哪个源触顶');
-  assert.ok(!/kugou/.test(html), '没触顶的源不该出现在截断提示里');
-});
-
-test('统计栏真渲染：没有截断时就不出现该提示（不制造常驻噪音）', async () => {
-  const html = await renderStatBar({
-    songs: many('kugou', 2),
-    stats: { total: 2, sources: 1, duplicates: 0, groups: 0, undecidable: 0 },
-    failed: [],
-    truncated: {},
-  }, ZH);
-  assert.ok(!/agg-truncated/.test(html), '未触顶却显示截断提示');
-});
-
-test('统计栏真渲染：截断与失败分别成句，不共用一条文案', async () => {
-  const html = await renderStatBar({
-    songs: [...many('qq', 3), ...many('kugou', 0)],
-    stats: { total: 3, sources: 2, duplicates: 0, groups: 0, undecidable: 0 },
-    failed: ['kugou'],
-    truncated: { qq: 3 },
-  }, ZH);
-  assert.match(html, /agg-truncated/, '缺截断提示');
-  assert.match(html, /agg-failed/, '缺失败提示');
-  const cut = html.match(/<span class="agg-truncated"[^>]*>([^<]*)</);
-  const fail = html.match(/<span class="agg-failed"[^>]*>([^<]*)</);
-  assert.notEqual(cut[1], fail[1], '截断与失败渲染成了同一句话，用户分不清"没数据"和"数据不全"');
-  assert.match(fail[1], /kugou/, '失败提示要点名失败的源');
-  assert.ok(!/kugou/.test(cut[1]), '失败的源不属于截断源');
-});

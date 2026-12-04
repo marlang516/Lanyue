@@ -144,17 +144,6 @@ test('守卫钉：淘汰必须看 lastUsed 而不是登记顺序', () => {
 
 // ── 2. 首播顺序（渲染层）───────────────────────────────────
 
-test('守卫钉：audio.play() 必须在 restorePlayProgress 的 await 之前发起', () => {
-  const src = read('src/renderer/js/player.js');
-  const bad = /const\s+savedTime\w*\s*=\s*await\s+restorePlayProgress\(song\);[\s\S]{0,400}?audio\.play\(\)/;
-  assert.ok(!bad.test(src),
-    'play() 又被放回 await restorePlayProgress 之后了 —— 那是两个串行 getPref 的首播延迟');
-  // 两处播放入口都要改到（在线播放 + 预取命中）
-  const playCount = (src.match(/audio\.play\(\)\.catch/g) || []).length;
-  assert.ok(playCount >= 2, `两个播放入口都应先 play 后并行恢复进度（实际 ${playCount} 处）`);
-  const parallel = (src.match(/restorePlayProgress\(song\)\.then\(/g) || []).length;
-  assert.ok(parallel >= 2, `进度恢复应改为并行（实际 ${parallel} 处）`);
-});
 
 // ── 端到端：起真实服务验证 Range 透传行为 ────────────────────
 

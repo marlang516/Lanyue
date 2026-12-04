@@ -8,7 +8,7 @@
  *   3. crashReporter 只做本地转储（uploadToServer:false + 空 submitURL）
  *   4. 启动耗时日志 [perf] app-ready / [perf] window-ready 仍在
  *   5. session-created 给登录窗口的独立 partition 会话装同一护栏
- *   6. LY_RENDERER_DIR 只允许 dist 内入口，非法值回退默认且告警
+ *   6. 渲染层入口是编译期常量（旧层删除后没有第二个候选），但仍做 realpath 越界校验
  *
  * 写法沿用 navigation-guard / open-folder-sandbox 的惯例：源码静态断言负责
  * 「结构在」；permissions.js 与 crash.js 的「行为对」用假 session / 假 electron
@@ -56,14 +56,15 @@ function resolveRendererEntryBody(src) {
 
 /**
  * 抽取 createWindow.js 的入口解析实现，在 vm 沙箱里真跑（fs 打桩）。
- * 用于证明「白名单之外即使存在 index.html 也回退」，而不是只看源码字符串。
+ * 用于证明「包内 symlink 把入口拐出 dist 时会被拒绝」，而不是只看源码字符串。
  * （M2-T5：入口解析已迁至 createWindow.js）
  */
 function loadRendererResolver() {
   const src = stripComments(read('src/main/createWindow.js'));
   const declarations = [
     [/const DIST_ROOT = [^\n]*\n/, 'DIST_ROOT'],
-    [/const RENDERER_DIR_WHITELIST = Object\.freeze\(\[[\s\S]*?\]\);\n/, 'RENDERER_DIR_WHITELIST'],
+    [/const RENDERER_DIR = [^\n]*\n/, 'RENDERER_DIR'],
+    [/const RENDERER_ENTRY = [^\n]*\n/, 'RENDERER_ENTRY'],
     [/function isStrictlyInside\([\s\S]*?\{[\s\S]*?\n\}/, 'isStrictlyInside'],
     [/function resolveRendererEntry\([\s\S]*?\{[\s\S]*?\n\}/, 'resolveRendererEntry'],
   ].map(([re, label]) => {
@@ -76,21 +77,21 @@ function loadRendererResolver() {
   return {
     defaultEntry: path.join(ROOT, 'dist', 'renderer', 'index.html'),
     /**
-     * @param {string|undefined} dir 模拟 LY_RENDERER_DIR
-     * @param {{realpath?: Record<string, string>}} [opts] realpath 重映射（造 symlink 逃逸）
-     * @returns {{entry: string, warnings: string[]}}
+     * @param {{exists?: boolean, isFile?: boolean,
+     *          realpath?: Record<string, string>, env?: Record<string, string>}} [opts]
+     * @returns {{entry: string|null, warnings: string[]}}
      */
-    resolveWith(dir, opts = {}) {
+    resolveWith(opts = {}) {
       const warnings = [];
       const sandbox = {
         path,
-        // statSync 一律宣称 index.html 存在：能拦住 dist/other 的只可能是白名单判定
         fs: {
+          existsSync: () => opts.exists !== false,
           realpathSync: (p) => (opts.realpath && opts.realpath[p]) || p,
-          statSync: () => ({ isFile: () => true }),
+          statSync: () => ({ isFile: () => opts.isFile !== false }),
         },
         logger: { warn: (...args) => warnings.push(args.map(String).join(' ')) },
-        process: { env: dir === undefined ? {} : { LY_RENDERER_DIR: dir } },
+        process: { env: opts.env || {} },
         __dirname: distMain,
       };
       const resolver = vm.runInNewContext(`${declarations}\nresolveRendererEntry`, sandbox);
@@ -160,61 +161,65 @@ test('启动耗时日志：bootT0 / app-ready / window-ready', () => {
   );
 });
 
-test('LY_RENDERER_DIR 入口必须校验，非法值回退默认', () => {
+test('渲染层入口是编译期常量，且仍做 realpath 越界校验', () => {
   const body = resolveRendererEntryBody(CREATE);
-  assert.match(body, /process\.env\.LY_RENDERER_DIR/, '必须读取环境变量');
-  assert.match(body, /path\.resolve\(requested\)/, '必须先 path.resolve 再判定，不能直接用原始字符串');
-  assert.match(body, /RENDERER_DIR_WHITELIST\.includes\(dir\)/, '只认白名单目录（resolved 路径相等）');
-  assert.match(body, /isStrictlyInside\(DIST_ROOT, dir\)/, '仍要限定在 dist 根之下（纵深防御）');
-  assert.doesNotMatch(body, /isStrictlyInside\(DIST_ROOT, dir\)\s*\|\|/,
-    '不得保留「dist 内任意子目录」的放行分支');
-  assert.match(body, /isStrictlyInside\(fs\.realpathSync\(DIST_ROOT\), fs\.realpathSync\(dir\)\)/,
-    'realpath 判定必须仍以 dist 根为边界（防 symlink 逃逸）');
-  assert.match(CREATE, /path\.join\(DIST_ROOT, 'renderer-legacy'\)/,
-    '白名单必须含 dist/renderer-legacy（旧层显式回退）');
-  assert.match(body, /return defaultEntry/, '非法值必须回退默认入口，不得阻断启动');
-  assert.match(body, /logger\.warn\(/, '回退必须告警');
+  assert.match(CREATE, /const RENDERER_DIR = path\.join\(DIST_ROOT, 'renderer'\)/,
+    '渲染层目录必须是 dist/renderer（唯一入口）');
+  assert.match(CREATE, /const RENDERER_ENTRY = path\.join\(RENDERER_DIR, 'index\.html'\)/,
+    '入口必须是 dist/renderer/index.html');
 
-  // 裸拼接 / 未校验路径直送 loadFile 都是这次评审的原始缺陷，必须钉死
-  assert.doesNotMatch(CREATE, /path\.join\(\s*process\.env\.LY_RENDERER_DIR/,
-    '不得把 LY_RENDERER_DIR 直接 path.join 拼接');
-  assert.doesNotMatch(CREATE, /loadFile\(\s*process\.env\.LY_RENDERER_DIR/,
+  // 旧层删除后没有第二个候选，也就没有可配置面：那个能把入口指到任意本机目录的
+  // 环境变量开关连同白名单一起消失 —— 主窗口挂着全量特权 IPC，它是攻击面。
+  assert.doesNotMatch(CREATE, /LY_RENDERER_DIR/, '入口不得再受环境变量控制');
+  assert.doesNotMatch(CREATE, /RENDERER_DIR_WHITELIST/, '白名单随第二个候选一起消失');
+  assert.doesNotMatch(CREATE, /renderer-legacy/, '旧层产物目录不得再出现在主进程里');
+  assert.doesNotMatch(CREATE, /path\.join\(\s*process\.env\./,
+    '不得把未校验的环境变量直接 path.join 拼接');
+  assert.doesNotMatch(CREATE, /loadFile\(\s*process\.env\./,
     '不得把未校验的环境变量路径直接交给 loadFile');
+
+  // 入口收敛 ≠ 可以放弃校验：包内若被塞进指向包外的符号链接，固定路径照样会被拐走
+  assert.match(body, /isStrictlyInside\(realRoot, realEntry\)/,
+    'realpath 后仍要限定在 dist 根之下（防 symlink 逃逸）');
+  assert.match(body, /fs\.statSync\(realEntry\)\.isFile\(\)/, '入口必须是普通文件');
+  assert.match(body, /return null/, '校验不过必须拒绝加载，不得回退到任何别的入口');
+  assert.match(body, /logger\.warn\(/, '拒绝必须告警');
   assert.match(CREATE, /const rendererEntry = resolveRendererEntry\(/,
     'createWindow 必须经 resolveRendererEntry 取入口');
 });
 
-test('LY_RENDERER_DIR 只认两个白名单目录：dist/other 有 index.html 也回退', () => {
+test('入口校验：包内 symlink 逃逸必须被拒绝，且没有任何环境变量能改入口', () => {
   const { resolveWith, defaultEntry } = loadRendererResolver();
 
-  // 白名单目录仍可用（新层 + 旧层显式回退）
-  for (const name of ['renderer', 'renderer-legacy']) {
-    const dir = path.join(ROOT, 'dist', name);
-    const r = resolveWith(dir);
-    assert.strictEqual(r.entry, path.join(dir, 'index.html'), `${name} 必须在白名单内且可用`);
-    assert.deepStrictEqual(r.warnings, [], `${name} 是合法入口，不应告警`);
-  }
+  // 正常情形：入口存在且 realpath 仍在 dist 内 → 照常加载
+  const ok = resolveWith();
+  assert.strictEqual(ok.entry, defaultEntry, '入口存在且在 dist 内时照常加载');
+  assert.deepStrictEqual(ok.warnings, [], '正常情形不应告警');
 
-  // dist/other：fs 打桩宣称 index.html 存在；能拦住它的只剩白名单判定
-  const other = path.join(ROOT, 'dist', 'other');
-  const rejected = resolveWith(other);
-  assert.strictEqual(rejected.entry, defaultEntry,
-    'dist/other 即使存在 index.html 也必须回退默认入口（穷举白名单）');
-  assert.strictEqual(rejected.warnings.length, 1, '拒绝必须 logger.warn 一次');
-  assert.match(rejected.warnings[0], /回退默认入口/);
+  // 开发态：dist 还没构建，入口不存在 → 不算非法，交给 dev server 回退
+  const dev = resolveWith({ exists: false });
+  assert.strictEqual(dev.entry, defaultEntry, '开发态入口不存在时不得判非法');
+  assert.deepStrictEqual(dev.warnings, [], '开发态不应告警');
 
-  // dist 根自身也不是白名单项（白名单是它的两个子目录）
-  assert.strictEqual(resolveWith(path.join(ROOT, 'dist')).entry, defaultEntry,
-    'dist 根自身不得被当成渲染层目录');
-
-  // symlink 逃逸：白名单目录的 realpath 若落到 dist 之外，必须回退
-  const renderer = path.join(ROOT, 'dist', 'renderer');
-  const escaped = resolveWith(renderer, {
-    realpath: { [renderer]: path.join(ROOT, 'src', 'renderer') },
+  // symlink 逃逸：入口 realpath 落到 dist 之外 → 拒绝加载
+  const escaped = resolveWith({
+    realpath: { [defaultEntry]: path.join(ROOT, 'src', 'renderer') },
   });
-  assert.strictEqual(escaped.entry, defaultEntry,
-    '白名单目录若是指向 dist 外的 symlink，必须回退');
-  assert.strictEqual(escaped.warnings.length, 1, 'symlink 逃逸同样要告警');
+  assert.strictEqual(escaped.entry, null,
+    '入口若是指向 dist 外的 symlink，必须拒绝加载');
+  assert.strictEqual(escaped.warnings.length, 1, 'symlink 逃逸必须告警一次');
+  assert.match(escaped.warnings[0], /不在 dist 内/);
+
+  // 入口不是普通文件 → 拒绝加载
+  const notFile = resolveWith({ isFile: false });
+  assert.strictEqual(notFile.entry, null, '入口不是普通文件时必须拒绝加载');
+  assert.strictEqual(notFile.warnings.length, 1, '拒绝必须告警一次');
+
+  // 没有第二个候选：环境变量一律无效，哪怕它指向一个看起来很合理的目录
+  const viaEnv = resolveWith({
+    env: { LY_RENDERER_DIR: path.join(ROOT, 'dist', 'other') },
+  });
+  assert.strictEqual(viaEnv.entry, defaultEntry, '环境变量不得改变入口');
 });
 
 // ─── 2. permissions.js 行为 ─────────────────────────────────────────

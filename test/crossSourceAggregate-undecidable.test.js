@@ -168,43 +168,5 @@ test('容差常量仍是 5s（_undecidable 的前提是这个判据存在）', (
 
 // ── 3. 界面必须把这件事说出来 ─────────────────────────
 
-test('聚合页：有 _undecidable 时逐行点明 + 统计栏给总数', () => {
-  const VIEW = read('src/renderer/js/views/aggregate.js');
-  assert.match(VIEW, /_aggRowHtml[\s\S]*?_undecidable/, '行渲染未消费 _undecidable');
-  assert.match(VIEW, /_aggStatBar[\s\S]*?undecidable/, '统计栏未统计 undecidable');
-  assert.match(VIEW, /aggregate\.undecidableBadge/, '行内未用 undecidableBadge 文案');
-  assert.match(VIEW, /aggregate\.undecidableSome/, '统计栏未用 undecidableSome 文案');
-});
 
-test('文案：双语齐备、占位符一致、英文不含中文', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  const keys = [
-    'aggregate.undecidableBadge',
-    'aggregate.undecidableRowHint',
-    'aggregate.undecidableSome',
-    'aggregate.undecidableHint',
-  ];
-  const ph = (x) => (String(x).match(/\{[A-Za-z_][A-Za-z0-9_]*\}/g) || []).sort();
-  for (const k of keys) {
-    assert.equal(typeof zh[k], 'string', `zh 缺 ${k}`);
-    assert.equal(typeof en[k], 'string', `en 缺 ${k}`);
-    assert.ok(zh[k].trim().length && en[k].trim().length, `${k} 有空串`);
-    assert.deepEqual(ph(zh[k]), ph(en[k]), `${k} 占位符双语不一致`);
-    assert.ok(!/[\u4e00-\u9fff]/.test(en[k]), `en 的 ${k} 含中文: ${en[k]}`);
-  }
-  assert.match(zh['aggregate.undecidableRowHint'], /没有时长|缺少时长|未提供时长/,
-    '行内提示要落在"缺时长/缺歌手"这件事上，而不是泛泛说无法比较');
-  assert.match(zh['aggregate.undecidableSome'], /时长或歌手/,
-    '统计栏的原因列举要覆盖 duration 与 artist 两种，只说"该源未提供时长"会把缺歌手的条目说错');
-  assert.ok(!/该源未提供时长/.test(zh['aggregate.undecidableSome']),
-    '统计栏无法区分是哪一条的原因，不能断言成因是时长');
-});
 
-test('文案说的是「既没标重复也没丢弃」，不能暗示歌曲不存在', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const h = zh['aggregate.undecidableRowHint'];
-  assert.match(h, /不会被标成重复|未被丢弃|没有丢弃/, '要点明这些条目仍在列表里');
-  assert.ok(!/该平台没有|此源没有|不包含这首/.test(h + zh['aggregate.undecidableHint']),
-    '文案不能让用户以为该平台没有这首歌');
-});

@@ -49,7 +49,7 @@
 | 路径沙箱 | 双闸：词法快筛 + `realpath` 复核；无法验证时 **fail-closed**（判否而非放行）；junction 经 `readlinkSync` 逐段解析 | `src/main/approvedDirs.js` |
 | 凭据存储 | 三态模型：可用则 DPAPI（Windows `safeStorage`）加密；**系统加密不可用时拒绝写入**，绝不静默明文落盘 | `src/utils/secretStore.js` |
 | AI 调用面（外部 Agent） | MCP 仅监听 `127.0.0.1`，Bearer 令牌 `timingSafeEqual` 比较，Origin 白名单只放行回环，请求体 1 MiB 上限，令牌桶限流（429 + `Retry-After`），工具白名单排除凭据/文件写入/设置/更新安装与破坏性动作，调用留审计，MCP 服务默认关闭 | `src/main/mcp/`、`src/main/ipc/mcp.js` |
-| XSS | 8 类远端数据逐条转义后入 DOM；内联事件处理器必须用 `escQ`（有全仓守卫 + 别名绕过检测） | `src/renderer/js/utils.js`、`test/inline-handler-escape.test.js` |
+| XSS | 渲染层改为 Vue 3 后，远端数据只经组件绑定进 DOM，模板插值与属性绑定默认转义；全仓无 `v-html` / `innerHTML` 手拼 HTML | `src/renderer/app/`（Vue 模板默认转义） |
 | 日志脱敏 | 落盘前统一过一遍：URL 敏感查询参数、Cookie/Authorization/token 形态 | `src/utils/redact.js`、`src/utils/logger.js` |
 | 供应链 | `npm audit --omit=dev --audit-level=high` 进 CI；`overrides` 锁上游脆弱子依赖；打包时剔除已验证的死依赖链 | `.github/workflows/ci.yml`、`package.json`、`build/config.cjs` |
 
@@ -65,8 +65,9 @@
   因此 `verifyUpdateCodeSignature` 这个开关不产生实际约束。
 - 缓解：第三方镜像兜底已做成 **fail-closed** —— 检测到无 `publisherName` 就直接拒绝切换
   feed 并向用户说明原因，宁可更新失败也不静默安装来路不明的安装包。
-- 关闭条件：配置代码签名证书（`win.certificateFile` / `certificateSubjectName`），
-  `publisherName` 出现后闸门自动放行。
+- 状态（2026-12-04 决策）：**本项目不采购代码签名证书**。证书审批周期长、
+  成本与收益不匹配，故不作为待办。⇒ `publisherName` 不会出现，
+  上面那个开关将长期不产生实际约束 —— 这是**已知且已接受**的状态，不是待修缺陷。
 - 设置页常驻提示「当前更新包未启用安装包签名校验，请仅从官方渠道获取」。
 
 ### 2. 本地 API 依赖上游第三方 SDK

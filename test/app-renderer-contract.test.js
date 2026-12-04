@@ -88,18 +88,25 @@ test('新渲染层：主视图文件齐全', () => {
   }
 });
 
-test('主进程默认入口指向新渲染层（LY_RENDERER_DIR 白名单回退，越界回退默认）', () => {
+test('主进程默认入口指向新渲染层（唯一入口，旧层删除后不再有回退分支）', () => {
   const main = read(path.join(ROOT, 'src', 'main', 'createWindow.js'));
 
   // M2-T5：入口解析已迁至 createWindow.js。结构断言（行为实测在 main-hardening.test.js 的沙箱用例里）。
   assert.match(main, /const DIST_ROOT =/, 'createWindow.js 必须有 DIST_ROOT（打包后 __dirname 上一级）');
-  assert.match(main, /RENDERER_DIR_WHITELIST/, 'createWindow.js 必须有穷举白名单（dist/renderer + dist/renderer-legacy）');
-  assert.match(main, /renderer-legacy/, '白名单必须含 dist/renderer-legacy（旧层显式回退）');
+  assert.match(main, /const RENDERER_DIR = path\.join\(DIST_ROOT, 'renderer'\)/,
+    '渲染层目录必须是 dist/renderer');
+  assert.match(main, /const RENDERER_ENTRY = path\.join\(RENDERER_DIR, 'index\.html'\)/,
+    '入口必须是 dist/renderer/index.html');
+  // 旧层删除后没有第二个候选，也就没有可配置面：那个能把入口指到任意本机目录
+  // 的环境变量开关必须连同白名单一起消失（它是主窗口特权攻击面）。
+  assert.doesNotMatch(main, /LY_RENDERER_DIR/, '入口不得再受环境变量控制');
+  assert.doesNotMatch(main, /RENDERER_DIR_WHITELIST/, '白名单随第二个候选一起消失');
+  assert.doesNotMatch(main, /renderer-legacy/, '旧层产物目录不得再出现在主进程里');
+  // 入口收敛 ≠ 放弃校验：包内若被塞进指向包外的符号链接，固定路径照样会被拐走
   assert.match(main, /function isStrictlyInside/, 'createWindow.js 必须有 isStrictlyInside 包含性判定');
   assert.match(main, /function resolveRendererEntry/, 'createWindow.js 必须有 resolveRendererEntry 入口解析函数');
   assert.match(main, /realpathSync/, 'resolveRendererEntry 必须做 realpath 防 symlink 逃逸');
   assert.match(main, /const rendererEntry = resolveRendererEntry\(/, 'createWindow 必须经 resolveRendererEntry 取入口');
-  assert.doesNotMatch(main, /loadFile\(\s*process\.env\.LY_RENDERER_DIR/, '不得把未校验的环境变量直接交给 loadFile');
 });
 
 test('新渲染层：播放引擎只允许 stores/player.ts 持有 audio', () => {
