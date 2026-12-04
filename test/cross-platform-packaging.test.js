@@ -161,7 +161,7 @@ test('开发期 Python 脚本（codemod 与旧转码兜底）不得进安装包'
   assert.deepStrictEqual(leaked, [],
     `开发期脚本进了安装包：${leaked.join(', ')}（实际分发清单：${shipped.join(', ')}）\n`
     + 'add-try-catch.py 是给 JS 源码加 try/catch 的 codemod；'
-    + 'convert_audio.py 是旧转码兜底，转码链路早已直接走 ffmpeg（src/utils/audioConvert.js）');
+    + 'convert_audio.py 是旧转码兜底，转码链路早已直接走 ffmpeg（转码功能已整体删除）');
 });
 
 test('scripts/ 下未被点名的 .py 必须都是开发期脚本（防漏掉运行期依赖）', () => {

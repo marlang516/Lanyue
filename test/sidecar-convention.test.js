@@ -7,6 +7,7 @@
  *     'D:/v1.2/music/无扩展名曲' 被当成"扩展名 = .2/music/无扩展名曲"，
  *     整段替换成 'D:/v1.lrc' —— 歌词写到曲库外的另一个目录去了。
  *   ai-music.js       /\.mp3$/i     —— 只对 mp3 成立，换格式即静默失配（写成原路径=覆盖音频）。
+ *     （该文件随 AI 音乐功能整体删除，这里留作这条约定的由来记录。）
  *   onlineLrc.js      ext 三元       —— 行为对，是第 4 份拷贝。
  * 收成 relinkRefs.sidecarPathFor 一处：字符类排除 \\ / ，无扩展名则追加。
  */
@@ -51,12 +52,12 @@ test('全库只剩一处 .lrc 拼法（内联正则一律清零）', () => {
   assert.deepEqual(offenders, [], '这些文件还在自己拼 .lrc 路径，改用 sidecarPathFor');
 });
 
-test('三处消费方真的接上了（不是只删了旧写法）', () => {
+test('两处消费方真的接上了（不是只删了旧写法）', () => {
+  // 原来有三处，第三处是 src/main/ipc/ai-music.js —— AI 音乐功能整体删除后该文件不复存在。
   for (const [file, needCall] of [
     // ADR 0003 §5 步骤 6：歌词 sidecar 的写入点在 downloadQueue/songTask.js（P9）。
     ['src/main/downloadQueue/songTask.js', true],
     ['src/utils/onlineLrc.js', true],
-    ['src/main/ipc/ai-music.js', true],
   ]) {
     const src = read(file);
     assert.match(src, /require\([^)]*relinkRefs'\)/, `${file} 没引 sidecarPathFor`);

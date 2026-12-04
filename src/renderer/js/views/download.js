@@ -307,7 +307,6 @@ function _queueRowHtml(s) {
       ${(!_dlSelectionMode && s.status === 'downloading') ? `<button class="queue-cancel" onclick="event.stopPropagation();api.cancelDownload('${escQ(s.taskId)}')" title="取消下载（中断传输并清理临时文件）">${svgIcon('close')}</button>` : ''}
       ${(!_dlSelectionMode && s.status === 'done' && s.savePath) ? `<button class="queue-cancel" style="color:var(--neon-cyan)" title="本地播放（下载完直接听）" onclick="event.stopPropagation();playQueueItem('${escQ(s.taskId)}')">${svgIcon('play')}</button>` : ''}
       ${(!_dlSelectionMode && s.status === 'done' && s.savePath) ? `<button class="queue-cancel" style="color:var(--neon-green)" title="打开文件夹" onclick="event.stopPropagation();openFolderSafe('${escQ(s.savePath)}')">${svgIcon('folder')}</button>` : ''}
-      ${(!_dlSelectionMode && s.status === 'done' && !skip.skipped) ? `<button class="queue-cancel" style="color:var(--neon-cyan)" title="转换格式" onclick="event.stopPropagation();showConvertModal('${escQ(s.savePath || '')}', '${escQ(s.title || '')}')">${svgIcon('refresh')}</button>` : ''}
       ${(!_dlSelectionMode && s.status === 'error') ? `
         <button class="queue-cancel" style="color:var(--neon-yellow)" title="诊断失败原因" onclick="event.stopPropagation();window.diagnoseFailure('${escQ(s.taskId)}')">${svgIcon('sos')}</button>
         <button class="queue-cancel" style="color:var(--neon-orange)" title="重试下载" onclick="event.stopPropagation();retryQueueItem('${escQ(s.taskId)}')">${svgIcon('refresh')}</button>
@@ -418,9 +417,6 @@ function queueRowContext(e) {
   } else if (s.status === 'done') {
     if (s.savePath) items.push({ iconHtml: menuIcon('play'), label: '本地播放', onClick: () => playQueueItem(taskId) });
     if (s.savePath) items.push({ iconHtml: menuIcon('folder'), label: '打开文件夹', onClick: () => openFolderSafe(s.savePath) });
-    if (s.savePath && typeof window.showConvertModal === 'function') {
-      items.push({ iconHtml: menuIcon('refresh'), label: '转换格式', onClick: () => window.showConvertModal(s.savePath, s.title || '') });
-    }
   } else if (s.status === 'error') {
     items.push(
       { iconHtml: menuIcon('sos'), label: '诊断失败原因', onClick: () => window.diagnoseFailure(taskId) },
@@ -715,9 +711,6 @@ window.toggleDlGroupMode = toggleDlGroupMode;
 window.toggleDlGroupCollapsed = toggleDlGroupCollapsed;
 window.setDlPlatformFilter = setDlPlatformFilter;
 window.clearDlPlatformFilter = clearDlPlatformFilter;
-// 音频格式转换入口已收敛到 ../converter-core.js
-// （showConvertModal / closeConvertModal / doConvertAudio 由该模块挂到 window）
-
 
 window.batchRetryDl = batchRetryDl;
 window.batchRemoveDl = batchRemoveDl;

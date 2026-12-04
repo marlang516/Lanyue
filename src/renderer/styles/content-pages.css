@@ -118,49 +118,6 @@
 .quality-map-row--fixed .quality-map-name { opacity: .6; }
 .quality-map-select { min-width: 0; max-width: 122px; flex: 0 1 auto; }
 
-/* ── 订阅更新 ───────────────────────────────────────────── */
-.sub-card {
-  background: var(--bg-card); border: 1px solid var(--neon-blue-dim);
-  border-radius: var(--r-md); padding: 12px 14px; margin-bottom: 12px;
-}
-.sub-card-unread { border-color: var(--neon-cyan); }
-.sub-card-head { display: flex; align-items: center; gap: var(--sp-2); }
-.sub-card-title { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.sub-kind {
-  font-size: 10px; padding: 1px 7px; border-radius: var(--r-md); flex-shrink: 0;
-  background: var(--bg-hover); color: var(--neon-dim);
-}
-.sub-name { font-size: 13.5px; color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sub-card-actions { display: flex; gap: var(--sp-1); flex-shrink: 0; }
-.sub-card-meta {
-  display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-top: 6px;
-  font-size: 11px; color: var(--text-muted);
-}
-.sub-error { color: var(--red, #ff5370); }
-.sub-seeded { color: var(--neon-dim); }
-.sub-auto {
-  display: inline-flex; align-items: center; gap: var(--sp-1); margin-top: 8px;
-  font-size: 11.5px; color: var(--neon-dim); cursor: pointer;
-  transition: color var(--dur-2) var(--ease);
-}
-.sub-auto:hover { color: var(--accent-ui); }
-.sub-new { margin-top: 10px; border-top: 1px dashed var(--neon-blue-dim); padding-top: 8px; }
-.sub-new-head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
-  font-size: 12px; color: var(--neon-cyan);
-}
-.sub-new-actions { display: flex; gap: var(--sp-1); }
-.sub-new-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
-.sub-new-row {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
-  font-size: 11.5px; color: var(--text); overflow: hidden;
-}
-.sub-new-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sub-new-dl { flex-shrink: 0; padding: 1px 8px; }
-.sub-new-artist { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
-.sub-new-more { font-size: 11px; color: var(--text-muted); }
-.pl-toolbar-actions .sub-on { color: var(--neon-cyan); border-color: var(--neon-cyan); }
-
 /* ── 剪贴板识别通知条（clipboardWatch → clipboard-link 事件）────── */
 .clip-banner {
   position: fixed; top: 64px; left: 50%; transform: translateX(-50%);

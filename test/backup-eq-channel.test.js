@@ -53,10 +53,10 @@ test('往返真跑：eqBypass:true 从导出手活到 import 手（纯函数级�
     eqPreset: 'rock',
     eqGains: [3, 0, -3, 0, 2],
     eqBypass: true,
-    aiMusicApiKey: 'enc:v1:bogus', // 顺带证明剔除与 EQ 互不误伤
+    mcpToken: 'enc:v1:bogus', // 顺带证明剔除与 EQ 互不误伤（AI 计费 key 随 AI 音乐删除后已不存在，改用仍活着的 MCP 令牌）
   };
   const { kept } = cloudSync.pickExportablePrefs(raw);
-  assert.ok(!('aiMusicApiKey' in kept), '凭证照旧剔除');
+  assert.ok(!('mcpToken' in kept), '凭证照旧剔除');
   const back = cloudSync.pickImportablePrefs(kept);
   assert.equal(back.kept.eqBypass, true, 'EQ 开关态必须跨机存活');
   assert.equal(back.kept.eqPreset, 'rock');

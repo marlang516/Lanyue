@@ -109,7 +109,6 @@ const CHANNELS = {
   'get-platforms':  { invoke: MAIN },
   'get-source-health': { invoke: MAIN },
   'probe-sources':  { invoke: MAIN },
-  'nl-search-music': { invoke: MAIN, args: [['phrase', t.str(200)]] },
 
   // ── 下载（invoke） ────────────────────────────────
   // id/source 的最终合法性判定仍留在 handler（safeId/safeToken，错误文案是产品约定）
@@ -148,15 +147,6 @@ const CHANNELS = {
   'set-active-template':    { invoke: MAIN, args: [['templateId', t.str(64)]] },
   'preview-naming-template':{ invoke: MAIN, args: [['template', t.any()]] },
 
-  // ── 订阅更新（invoke） ──────────────────────────────
-  // key 格式为 `${type}:${platform}:${targetId}`，合法性由主进程引擎判定
-  'subscribe-list':      { invoke: MAIN },
-  'subscribe-add':       { invoke: MAIN, args: [['type', t.str(16)], ['platform', t.str(32)], ['targetId', t.str(128)], ['name', t.str(200)]] },
-  'subscribe-remove':    { invoke: MAIN, args: [['key', t.str(200)]] },
-  'subscribe-update':    { invoke: MAIN, args: [['key', t.str(200)], ['patch', t.shape({ fields: {}, required: [] })]] },
-  'subscribe-check':     { invoke: MAIN },
-  'subscribe-mark-seen': { invoke: MAIN, args: [['key', t.str(200)]] },
-
   // ── Cookie / 登录（invoke） ───────────────────────
   'get-cookies':        { invoke: MAIN },
   'save-cookie':        { invoke: MAIN, args: [['platform', t.str(32)], ['cookie', t.str(65536)]] },
@@ -176,8 +166,6 @@ const CHANNELS = {
   'fetch-online-cover':   { invoke: MAIN, args: [['title', t.str(200)], ['artist', t.str(200)]] },
   'batch-fetch-lyrics':   { invoke: MAIN, args: [['songs', t.arr(5000)]] },
   'check-local-exists':   { invoke: MAIN, args: [['payload', t.shape({ fields: { saveDir: t.str(1024), items: t.arr(10000) }, required: [] })]] },
-  'convert-audio':        { invoke: MAIN, args: [['params', t.shape({ fields: {}, required: [] })]] },
-  'cancel-convert-audio': { invoke: MAIN },
   'delete-file':          { invoke: MAIN, args: [['filePath', t.str(1024)]] },
   'rename-file':          { invoke: MAIN, args: [['oldPath', t.str(1024)], ['newPath', t.str(1024)]] },
   'find-content-duplicates': { invoke: MAIN, args: [['dirPath', t.str(1024)]] },
@@ -207,18 +195,6 @@ const CHANNELS = {
   'clear-history': { invoke: MAIN },
   'remove-history': { invoke: MAIN, args: [['entries', t.arr(1000)]] },
 
-  // ── AI（invoke） ──────────────────────────────────
-  'ai-generate-music':   { invoke: MAIN, args: [['params', t.shape({ fields: {}, required: [] })]] },
-  'ai-cancel-generation': { invoke: MAIN, args: [['requestId', t.str(64)]] },
-  'ai-generate-lyrics':  { invoke: MAIN, args: [['params', t.shape({ fields: {}, required: [] })]] },
-  'ai-translate-lyrics': { invoke: MAIN, args: [['params', t.shape({ fields: {}, required: [] })]] },
-  'ai-history':          { invoke: MAIN },
-  'ai-add-history':      { invoke: MAIN, args: [['item', t.shape({ fields: {}, required: [] })]] },
-  'ai-clear-history':    { invoke: MAIN },
-  // 大模型厂商配置：名单与判据的家在 src/api/aiProviders.js，界面经这两条通道取，不在渲染层镜像
-  'ai-provider-config':  { invoke: MAIN },
-  'ai-provider-save':    { invoke: MAIN, args: [['patch', t.shape({ fields: {}, required: [] })]] },
-
   // ── 用户歌单（invoke） ────────────────────────────
   'get-user-playlists':        { invoke: MAIN },
   'save-user-playlist':        { invoke: MAIN, args: [['playlist', t.obj()]] },
@@ -246,37 +222,6 @@ const CHANNELS = {
   'mcp-audit-clear': { invoke: MAIN },
   'mcp-connect-snippet': { invoke: MAIN },
 
-  // ── 应用内 AI 助手（invoke）───────────────────────
-  // 助手与外部 Agent 共用工具表白名单（src/main/mcp/tools.js），差别只在：
-  // 写操作必须由渲染层拿到用户确认后把 confirmed 传成 true，否则主进程直接拒。
-  // messages 的 24 是**防巨型数组的上限**，不是裁剪策略：arr 从尾部截（留前 24 条），
-  // 真正的「只保留最近若干条」长在渲染层与 trimHistory（上限 20，永远小于 24，
-  // 所以生产路径碰不到这根栅栏；碰到时说明有人绕过渲染层直接拼 invoke）。
-  'ai-assistant-tools': { invoke: MAIN },
-  'ai-assistant-plan': { invoke: MAIN, args: [['messages', t.arr(24)], ['context', t.str(1600)]] },
-  'ai-assistant-tool-call': { invoke: MAIN, args: [['name', t.str(64)], ['args', t.shape({ fields: {}, required: [] })], ['confirmed', t.bool()], ['scope', t.enum(['single', 'batch'], 'single')], ['runId', t.str(32)]] },
-
-  // ── 歌曲讲解（invoke，候选方向 1：背景卡片）────────
-  // 只读 + 缓存：同一首歌第二次点不再出网（计费调用不因重复点击重复扣费）。
-  // 出网走与 AI 助手同一条 assistantChat → urlGuard；凭据取当前厂商那根 Key。
-  'get-song-story': { invoke: MAIN, args: [['title', t.str(200)], ['artist', t.str(200)], ['lang', t.str(8)]] },
-
-  // ── 品味解读（invoke，候选方向 2：口味画像）────────
-  // 只读 + 缓存：同一份统计摘要第二次点不再出网。
-  // 出网文本在服务层收口 —— 只含歌手聚合与聚合数字，不含具体歌名/曲库明细。
-  'get-taste-profile': { invoke: MAIN, args: [['lang', t.str(8)]] },
-
-  // ── AI 智能歌单（invoke）──────────────────────────
-  // 只读通道：取候选 → 一次出网 → 回真歌曲对象。写不写库由界面那一下
-  // 「存为歌单」经既有的 save-user-playlist 决定，所以这条通道不进 MCP 工具表白名单
-  // （外部 Agent 要同样的效果，用 get_user_playlists 自己挑，无需 LLM 代劳）。
-  'smart-playlist-generate': { invoke: MAIN, args: [['prompt', t.str(200)], ['scope', t.str(64)]] },
-
-  // ── 歌单语义运维（invoke，候选方向 3）────────────────
-  // 只读通道：给**一个已经存在**的歌单做体检——AI 逐首给契合度与建议动作。
-  // 不写库：改名/删歌/挪歌全部走既有的 save-user-playlist / remove-from-user-playlist
-  // 由界面里那几下按钮决定（与智能歌单同一取舍，也不进 MCP 工具表白名单）。
-  'playlist-audit': { invoke: MAIN, args: [['playlistId', t.str(64)], ['prompt', t.str(200)]] },
   'check-for-update':   { invoke: MAIN },
   'download-update':    { invoke: MAIN },
   'restart-and-install':{ invoke: MAIN },
@@ -305,14 +250,12 @@ const CHANNELS = {
   // ── 主进程 → 渲染层（receive 事件） ───────────────
   'queue-updated':         { receive: MAIN },
   'queue-paused-changed':  { receive: MAIN },
-  'subscriptions-updated': { receive: MAIN },
   'clipboard-link':        { receive: MAIN },
   'download-progress':     { receive: MAIN },
   'download-error':        { receive: MAIN },
   'play-queue-restored':   { receive: MAIN },
   'local-lrc-fetched':     { receive: MAIN },
   'local-library-changed': { receive: MAIN },
-  'convert-audio-progress':{ receive: MAIN },
   'sync-mini-player':      { receive: MAIN },
   'sync-desktop-lyric':    { receive: MAIN },
   'desktop-lyric-data':    { receive: ['secondary'] },
@@ -338,7 +281,6 @@ const METHODS = {
   systemPower: 'system-power',
   // 搜索
   searchMusic: 'search-music',
-  nlSearchMusic: 'nl-search-music',
   searchAlbum: 'search-album',
   searchSinger: 'search-singer',
   getSingerSongs: 'get-singer-songs',
@@ -369,13 +311,6 @@ const METHODS = {
   deleteDownloadTemplate: 'delete-download-template',
   setActiveDownloadTemplate: 'set-active-template',
   previewNamingTemplate: 'preview-naming-template',
-  // 订阅更新
-  subscribeList: 'subscribe-list',
-  subscribeAdd: 'subscribe-add',
-  subscribeRemove: 'subscribe-remove',
-  subscribeUpdate: 'subscribe-update',
-  subscribeCheck: 'subscribe-check',
-  subscribeMarkSeen: 'subscribe-mark-seen',
   // 歌词
   getLyrics: 'get-lyrics',
   // Cookie
@@ -395,8 +330,6 @@ const METHODS = {
   updateId3Cover: 'update-id3-cover',
   fetchOnlineCover: 'fetch-online-cover',
   batchFetchLyrics: 'batch-fetch-lyrics',
-  convertAudio: 'convert-audio',
-  cancelConvertAudio: 'cancel-convert-audio',
   probeAudio: 'probe-audio',
   deleteFile: 'delete-file',
   renameFile: 'rename-file',
@@ -424,22 +357,6 @@ const METHODS = {
   clearPlayCache: 'clear-play-cache',
   // 播放
   getVersion: 'get-version',
-  // AI
-  aiGenerateMusic: 'ai-generate-music',
-  aiCancelGeneration: 'ai-cancel-generation',
-  aiGenerateLyrics: 'ai-generate-lyrics',
-  aiTranslateLyrics: 'ai-translate-lyrics',
-  aiGetHistory: 'ai-history',
-  aiAddHistory: 'ai-add-history',
-  aiClearHistory: 'ai-clear-history',
-  aiProviderConfig: 'ai-provider-config',
-  aiProviderSave: 'ai-provider-save',
-  // 歌曲讲解（候选方向 1：背景卡片）
-  getSongStory: 'get-song-story',
-  // 品味解读（候选方向 2：口味画像）
-  getTasteProfile: 'get-taste-profile',
-  // 歌单语义运维（候选方向 3）
-  playlistAudit: 'playlist-audit',
   // 用户歌单
   getUserPlaylists: 'get-user-playlists',
   saveUserPlaylist: 'save-user-playlist',
@@ -472,14 +389,12 @@ const METHODS = {
 const EVENTS = {
   onQueueUpdated: 'queue-updated',
   onQueuePausedChanged: 'queue-paused-changed',
-  onSubscriptionsUpdated: 'subscriptions-updated',
   onClipboardLink: 'clipboard-link',
   onDownloadProgress: 'download-progress',
   onDownloadError: 'download-error',
   onPlayQueueRestored: 'play-queue-restored',
   onLocalLrcFetched: 'local-lrc-fetched',
   onLocalLibraryChanged: 'local-library-changed',
-  onConvertAudioProgress: 'convert-audio-progress',
   onSyncMiniPlayer: 'sync-mini-player',
   onSyncDesktopLyric: 'sync-desktop-lyric',
   onMiniNext: 'mini-next',
@@ -527,7 +442,7 @@ function coerceShape(spec, v) {
   if (typeof v !== 'object' || Array.isArray(v)) return { __err: '应为对象' };
   const fields = spec.fields || {};
   // 空 fields 表示「开放对象」：等价于 t.obj()，只判「是不是对象」，不拒绝未知字段。
-  // 用于 ai-assistant-tool-call.args / subscribe-update.patch 等自由形状参数。
+  // 用于「对象整体落库/合并」的写通道参数（如 mcp-set-config 的 cfg 那种自由形状）。
   const open = Object.keys(fields).length === 0;
   for (const key of Object.keys(v)) {
     if (!open && !Object.prototype.hasOwnProperty.call(fields, key)) {

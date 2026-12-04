@@ -40,7 +40,7 @@
 const { isInside, isInsideReal, isInsideRealAny, realpathDeep, normalize } = require('../utils/realpathContain');
 
 /** 目录型偏好键：值必须通过 isApprovedDir 校验后才允许写入 */
-const DIR_PREF_KEYS = new Set(['saveDir', 'localDirPath', 'aiMusicSaveDir', 'convertOutputDir']);
+const DIR_PREF_KEYS = new Set(['saveDir', 'localDirPath']);
 
 const _approved = new Set();
 

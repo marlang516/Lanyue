@@ -7,17 +7,7 @@ export interface BridgeMethods {
   "addToQueue": (song?: { "id"?: unknown; "source"?: string; "title"?: string; "artist"?: string; "album"?: string; "cover"?: string; "duration"?: number; "quality"?: string; "saveDir"?: string; "forceRedownload"?: boolean; "numId"?: unknown; "albumMid"?: string; "filePath"?: string; "url"?: string }) => Promise<unknown>;
   "addToUserPlaylist": (playlistId?: string, song?: unknown) => Promise<unknown>;
   "aggregateCrossSource": (opts?: Record<string, unknown>) => Promise<unknown>;
-  "aiAddHistory": (item?: Record<string, unknown>) => Promise<unknown>;
-  "aiCancelGeneration": (requestId?: string) => Promise<unknown>;
-  "aiClearHistory": () => Promise<unknown>;
-  "aiGenerateLyrics": (params?: Record<string, unknown>) => Promise<unknown>;
-  "aiGenerateMusic": (params?: Record<string, unknown>) => Promise<unknown>;
-  "aiGetHistory": () => Promise<unknown>;
-  "aiProviderConfig": () => Promise<unknown>;
-  "aiProviderSave": (patch?: Record<string, unknown>) => Promise<unknown>;
-  "aiTranslateLyrics": (params?: Record<string, unknown>) => Promise<unknown>;
   "batchFetchLyrics": (songs?: unknown[]) => Promise<unknown>;
-  "cancelConvertAudio": () => Promise<unknown>;
   "cancelDownload": (taskId?: unknown) => Promise<unknown>;
   "checkForUpdate": () => Promise<unknown>;
   "checkLocalExists": (payload?: { "saveDir"?: string; "items"?: unknown[] }) => Promise<unknown>;
@@ -26,7 +16,6 @@ export interface BridgeMethods {
   "clearFinishedQueue": () => Promise<unknown>;
   "clearHistory": () => Promise<unknown>;
   "clearPlayCache": () => Promise<unknown>;
-  "convertAudio": (params?: Record<string, unknown>) => Promise<unknown>;
   "deleteDownloadTemplate": (templateId?: string) => Promise<unknown>;
   "deleteFile": (filePath?: string) => Promise<unknown>;
   "deleteUserPlaylist": (playlistId?: string) => Promise<unknown>;
@@ -54,21 +43,17 @@ export interface BridgeMethods {
   "getSingerAlbums": (singerMid?: string, source?: string, pageNo?: number, pageSize?: number) => Promise<unknown>;
   "getSingerSongs": (singerMid?: string, limit?: number) => Promise<unknown>;
   "getSongByLink": (text?: string) => Promise<unknown>;
-  "getSongStory": (title?: string, artist?: string, lang?: string) => Promise<unknown>;
   "getSourceHealth": () => Promise<unknown>;
-  "getTasteProfile": (lang?: string) => Promise<unknown>;
   "getUserPlaylists": () => Promise<unknown>;
   "getVersion": () => Promise<unknown>;
   "importAllData": () => Promise<unknown>;
   "loadLibraryIndex": () => Promise<unknown>;
   "loadPlayQueue": () => Promise<unknown>;
-  "nlSearchMusic": (phrase?: string) => Promise<unknown>;
   "openDesktopLyric": (mode?: "lyric" | "stage" | "off") => Promise<unknown>;
   "openExternal": (url?: string) => Promise<unknown>;
   "openFolder": (folder?: string) => Promise<unknown>;
   "openLoginWindow": (platform?: string) => Promise<unknown>;
   "openMiniPlayer": () => Promise<unknown>;
-  "playlistAudit": (playlistId?: string, prompt?: string) => Promise<unknown>;
   "previewNamingTemplate": (template?: unknown) => Promise<unknown>;
   "probeAudio": (filePath?: string) => Promise<unknown>;
   "probeSources": () => Promise<unknown>;
@@ -97,12 +82,6 @@ export interface BridgeMethods {
   "setPref": (key?: string, value?: unknown) => Promise<unknown>;
   "setQueuePaused": (paused?: boolean) => Promise<unknown>;
   "setSearchHistory": (history?: unknown[]) => Promise<unknown>;
-  "subscribeAdd": (type?: string, platform?: string, targetId?: string, name?: string) => Promise<unknown>;
-  "subscribeCheck": () => Promise<unknown>;
-  "subscribeList": () => Promise<unknown>;
-  "subscribeMarkSeen": (key?: string) => Promise<unknown>;
-  "subscribeRemove": (key?: string) => Promise<unknown>;
-  "subscribeUpdate": (key?: string, patch?: Record<string, unknown>) => Promise<unknown>;
   "syncDesktopLyric": (data?: unknown) => Promise<unknown>;
   "syncMiniPlayer": (data?: unknown) => Promise<unknown>;
   "systemPower": (action?: "shutdown" | "sleep" | "quit") => Promise<unknown>;
@@ -119,7 +98,6 @@ export interface BridgeMethods {
 
 export interface BridgeEvents {
   "onClipboardLink": (cb: (...args: unknown[]) => void) => (() => void) | void;
-  "onConvertAudioProgress": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadError": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadProgress": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onLocalLibraryChanged": (cb: (...args: unknown[]) => void) => (() => void) | void;
@@ -130,7 +108,6 @@ export interface BridgeEvents {
   "onPlayQueueRestored": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onQueuePausedChanged": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onQueueUpdated": (cb: (...args: unknown[]) => void) => (() => void) | void;
-  "onSubscriptionsUpdated": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onSyncDesktopLyric": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onSyncMiniPlayer": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onTrayNext": (cb: (...args: unknown[]) => void) => (() => void) | void;

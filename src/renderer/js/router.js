@@ -38,12 +38,6 @@ function onTabActivated(tabName) {
       }
       break;
     }
-    case 'ai-music': {
-      if (typeof initAiMusic === 'function') {
-        initAiMusic();
-      }
-      break;
-    }
     case 'history': {
       if (typeof loadHistory === 'function') {
         loadHistory();

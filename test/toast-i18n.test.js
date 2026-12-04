@@ -371,13 +371,15 @@ const CONQUERED = [
   // 按 LEDGER 收编的第二个视图文件（30 处 → 0）：一次还完整文件，不留半截
   'src/renderer/js/views/download.js',
   // 按 LEDGER 收编的第三个视图文件（38 处 → 0）
-  'src/renderer/js/views/ai-music.js',
+  // 'src/renderer/js/views/ai-music.js',
   // 按 LEDGER 收编的第四个视图文件（22 处 → 0）
-  'src/renderer/js/views/subscriptions.js',
+  // 'src/renderer/js/views/subscriptions.js',
   // 轨道二出生即零欠账：助手页从第一版起文案全走词典
-  'src/renderer/js/views/ai-assistant.js',
+  // 'src/renderer/js/views/ai-assistant.js',
   // 轨道三同上：智能歌单面板也是出生即全走词典
-  'src/renderer/js/views/smart-playlist.js',
+  // 'src/renderer/js/views/smart-playlist.js',
+  // ↑ 上面这四个文件随 AI 音乐 / 订阅 / 应用内助手 / 智能歌单四个功能整体删除而消失，
+  //   名字留在表里等于点名一个不存在的文件（连表里的收编记录一起撤下）。
 ];
 
 test('已收编文件的用户反馈文案零硬编码（本轮兑现的那一面）', () => {
@@ -439,12 +441,8 @@ const T_SHADOW_PATTERNS = [
 const CONQUERED_VIEWS = [
   'src/renderer/js/views/settings.js',
   'src/renderer/js/views/download.js',
-  'src/renderer/js/views/ai-music.js',
-  'src/renderer/js/views/subscriptions.js',
-  // 轨道二出生即零欠账，无须「先攒中文再收编」这一轮
-  'src/renderer/js/views/ai-assistant.js',
-  // 轨道三同上
-  'src/renderer/js/views/smart-playlist.js',
+  // 原来还有 ai-music.js / subscriptions.js / ai-assistant.js / smart-playlist.js ——
+  // 这四个视图随对应功能整体删除而消失，表里点名它们只会读到 ENOENT。
 ];
 
 test('已收编视图文件的取词走 i18n.js 的 t，且文件内没有名为 t 的局部遮蔽', () => {
@@ -560,59 +558,11 @@ const WIRING_203 = {
 };
 
 /**
- * （subscriptions.js 收编）的接线对账，家法同 WIRING_194 / 203。
- *
- * 复用一栏这次格外长（7 条），因为订阅页的"入队结果"本来就是全应用同一件事：
- * 「已加入 N 首 + 跳过段」的家在 app.js（批量入队出口），逐首入队的家在
- * toast.queueAdded / queueDup / addFailed。订阅页原本是各写一份中文的第三个消费方，
- * 收编后它改成读那三家 —— 于是句子形状向多数对齐（见下面三条注），而不是再立同义键。
+ * （订阅页收编）的接线对账表 WIRING_217 随订阅功能整体删除而撤下：
+ * 订阅页这个消费方不复存在，那 22 条 toast.sub* / toast.enqueue* 词条也跟着
+ * 从 zh/en 语言包里删掉了（两边各减 202 条），这张表留着就成了一张
+ * 「对着不存在的词条与不存在的文件」的空对账 —— 对账表必须与现状同步删项。
  */
-const WIRING_217 = {
-  'toast.subAlready': '已订阅过了',
-  'toast.subDone': '已订阅: {name}',
-  'toast.subFailed': '订阅失败',
-  'toast.subFailedDetail': '订阅失败: {msg}',
-  'toast.unsubscribed': '已退订',
-  'toast.unsubscribeFailed': '退订失败',
-  'toast.autoDownloadOn': '已开启自动下载：新歌将直接排入下载队列',
-  'toast.subCheckFound': '检查完成，发现 {count} 首新歌',
-  'toast.subCheckNone': '检查完成，暂无新歌',
-  'toast.subCheckFailed': '检查失败: {msg}',
-  'toast.subSongGone': '该歌曲已不在新歌列表，请刷新后重试',
-  'toast.enqueueFailed': '加入下载队列失败',
-  'toast.enqueueFailedDetail': '加入下载队列失败: {msg}',
-  'toast.playlistMissing': '歌单信息缺失',
-  'toast.subPlaylistAlready': '已订阅该歌单',
-  'toast.singerMissing': '歌手信息缺失',
-  'toast.subSingerAlready': '已订阅该歌手',
-  // 复用：入队结果那三家（app.js 早已按键读，订阅页是第二个/第三个消费方）
-  'toast.batchQueued': '已加入 {count} 首{extra}',
-  'toast.skippedDownloaded': '跳过 {count} 首已下载过',
-  'toast.batchAddFailed': '批量加入失败: {msg}',
-  'toast.queueAdded': '「{title}」已加入下载队列',
-  'toast.queueDup': '「{title}」已在下载队列中',
-  'toast.addFailed': '加入失败: {msg}',
-};
-
-/**
- * 句子形状向多数对齐的那三条，逐条留字（改了用户看得见的标点/字，必须在钉上说话）：
- *   ① 跳过段原先是「，跳过 N 首已下载」，词典里那句是「跳过 {count} 首已下载过」，
- *      间隔号「 · 」是 app.js:1056 起全应用汇总串的既有分隔约定（语言中立，全角逗号不是）；
- *   ② 逐首入队的本地预检原先是「已在队列中」，服务端回执那句是「已在下载队列中」——
- *      同一件事的两句近义，收成一家；
- *   ③ 批量加入失败那句与 toast.batchAddFailed 逐字相等，本来就该按键读。
- */
-test(' 订阅页不再自造入队结果的第二套说法', () => {
-  const code = stripComments(read('src/renderer/js/views/subscriptions.js'));
-  const gone = [
-    ['已在队列中', '逐首入队预检应读 toast.queueDup（②）'],
-    ['，跳过 ', '跳过段应读 toast.skippedDownloaded（①）'],
-    ['批量加入失败: ', '批量失败应读 toast.batchAddFailed（③）'],
-  ];
-  const bad = gone.filter(([s]) => code.includes(s)).map(([, why]) => why);
-  assert.deepStrictEqual(bad, [], '订阅页里还留着自造的句子：\n  ' + bad.join('\n  '));
-});
-
 /**
  * 对账表自身的完整性：表必须**恰好**覆盖订阅页读到的那些键。
  *
@@ -621,12 +571,6 @@ test(' 订阅页不再自造入队结果的第二套说法', () => {
  * 接错线照样一路绿灯（实测：把 'toast.enqueueFailed' 从表里删掉，前面所有钉都还绿）。
  * 反向也钉：表里留着文件已经不读的键，说明表和代码脱钩了。
  */
-test('88d387e 的对账表与订阅页读到的键恰好一一对应（漏钉＝那条句子没锚，多钉＝表已脱钩）', () => {
-  const used = keysUsedIn('src/renderer/js/views/subscriptions.js').sort();
-  assert.deepStrictEqual(used, Object.keys(WIRING_217).sort(),
-    '订阅页按键读的句子与 WIRING_217 不等。实读=' + JSON.stringify(used));
-});
-
 /**
  * （批量加歌汇总三段）的接线对账，家法同 WIRING_194 / 203 / 217：值抄在这里当锚。
  *
@@ -648,7 +592,8 @@ const WIRING_220 = {
   'toast.listSeparator': '，',
 };
 
-for (const [table, name] of [[WIRING_194, '194'], [WIRING_203, '203'], [WIRING_217, '217'], [WIRING_220, '220']]) {
+// 217（订阅页收编）那一组随订阅功能整体删除而撤下 —— 见上方 WIRING_217 处的说明。
+for (const [table, name] of [[WIRING_194, '194'], [WIRING_203, '203'], [WIRING_220, '220']]) {
   test(`增量${name} 接线的词条值逐字对账（键与值的配对不许只靠写代码那一次的手感）`, () => {
     const bad = [];
     for (const k of Object.keys(table)) {
@@ -707,19 +652,18 @@ test('toast.* 词条不许是半句话（值不得以冒号收尾 —— 拼接�
  *
  * 落地本轮时的规模（43 个文件 / 494 处，本轮前的 app.js 一个文件就占 55 处）：
  * 大头在 views/playlist.js(98)、local.js(48)、search.js(40)、settings.js(43)、
- * ai-music.js(38)、download.js(30) —— 按"一个文件一次收编"的节奏还，
+ * download.js(30) —— 按"一个文件一次收编"的节奏还，
+ * （ai-music.js 那 38 处随 AI 音乐功能整体删除一并消失，故不再列在这里。）
  * 每次收编顺带把该文件的词条接上（ORPHANS 同步变小）。
  */
 const LEDGER = {
 
-  'src/renderer/js/abClip.js': 4,
   'src/renderer/js/abLoop.js': 2,
   'src/renderer/js/afterQueueDone.js': 3,
   'src/renderer/js/artistGroups.js': 6,
   'src/renderer/js/autoCoverOnDone.js': 1,
   'src/renderer/js/autoLyricOnDone.js': 1,
   'src/renderer/js/commandPalette.js': 2,
-  'src/renderer/js/converter-core.js': 8,
   'src/renderer/js/diagnose.js': 4,
   'src/renderer/js/dismissed.js': 3,
   'src/renderer/js/favorites.js': 2,
@@ -739,7 +683,6 @@ const LEDGER = {
   'src/renderer/js/songMenu.js': 3,
   'src/renderer/js/views/batchImport.js': 6,
   'src/renderer/js/views/clipboard.js': 1,
-  'src/renderer/js/views/converter.js': 10,
   'src/renderer/js/views/dragdrop.js': 10,
   'src/renderer/js/views/history.js': 24,
   // 15 → 13（2026-10-13）：播放流程的正常态 toast（「正在准备音源」「正在播放」）
@@ -759,7 +702,10 @@ const LEDGER = {
   // 32 → 29（2026-10-17）：歌手/专辑渲染与详情自 search.js 提出（views/search/albumSinger.js），
   // search.js 少 3 处硬编码（「未找到相关歌手/专辑」「专辑共 N 首」等 15 条文案随块迁走，
   // 大多与既有词条同形；albumSinger.js 新记 3 条见下）。
-  'src/renderer/js/views/search.js': 29,
+  // 29 → 24（功能删除）：AI 自然语言找歌（doNaturalSearch）整体删除后，
+  // 它那一带的 5 处硬编码中文（含 2026-10-13 复审 P2-13 记过的那条「部分关键词失败」提示）
+  // 一起消失 —— 按台账家法「变少是进步，把数字钉小」。
+  'src/renderer/js/views/search.js': 24,
   // 1：建议/历史域拆分时的存量欠账（原 search.js 的台账随块迁走，按台账家法新文件新记）
   'src/renderer/js/views/search/suggest.js': 1,
   // 3：歌手/专辑域拆分时的存量欠账（原 search.js 的台账随块迁走）

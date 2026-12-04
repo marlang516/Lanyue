@@ -15,13 +15,12 @@
 │     ├─ registerAllIpcHandlers()   ← 契约声明的全部通道在这里注册          │
 │     │    ├─ ipc/search        搜索 / 歌词 / 首页 / 源可用性探针           │
 │     │    ├─ ipc/download      入队 / 取消 / 重试 / 批量 / 取流代理        │
-│     │    ├─ ipc/library       本地曲库扫描 / 标签 / 歌词 / 转码 / 删除    │
+│     │    ├─ ipc/library       本地曲库扫描 / 标签 / 歌词 / 删除           │
 │     │    ├─ ipc/playlist      用户歌单 / 红心                             │
 │     │    ├─ ipc/cookie        平台 Cookie（登录 / 校验 / 清除）           │
-│     │    ├─ ipc/ai-music      AI 生成（音乐 / 歌词 / 翻译）                │
 │     │    ├─ ipc/cloudSync     WebDAV 快照同步 / 导入导出                   │
 │     │    ├─ ipc/mcp           本地 MCP 服务的启停与令牌                    │
-│     │    └─ …（共 15 个模块，见 src/main/ipc/）                          │
+│     │    └─ …（见 src/main/ipc/）                                        │
 │                                                                          │
 │  downloadQueue.js   下载引擎：状态机 + 并发钳制 + 续传 + 终态落盘         │
 │  streamProtocol.js   自定义 stream:// 协议：跨域音频代理给 <audio> 播放     │
@@ -29,7 +28,7 @@
 │  rejectionGuard.js  全局未捕获拒绝归口（按栈帧分流，避免误伤业务日志）      │
 │                                                                          │
 │  ── utils/（纯 Node，可单测）───────────────────────────────────────────  │
-│  downloader / audioConvert / history(SQLite) / webdav / syncMerge          │
+│  downloader / ffmpegLocator / history(SQLite) / webdav / syncMerge        │
 │  urlGuard(SSRF) / approvedDirs(沙箱) / secretStore / logger / atomicFile  │
 └──────────────────────────────────────────────────────────────────────────┘
               │ IPC（契约派生白名单）              │ stream://
@@ -129,7 +128,7 @@ src/api/request.js            统一 HTTP 层：逐跳重定向 guard、退避�
 | `history.db` | 下载/播放历史（SQLite，含去重索引 `assets`） | `node:sqlite` 即时提交，退出前 WAL checkpoint |
 | `library-index.json` | 本地曲库索引（每首歌一条） | 增量扫描后整表原子写 |
 | `logs/main.log` | 运行日志（已脱敏） | 内存缓冲 500ms 批量 append，8MB 轮转一代 |
-| `cookies.json` / `ai` 相关 | 平台 Cookie / AI 配置 | 敏感值经 `secretStore` 加密 |
+| `cookies.json` | 平台 Cookie | 敏感值经 `secretStore` 加密 |
 
 删除语义注意：删历史**不动** `assets` 去重索引（徽标语义是「文件还在」），
 由 `findDownloaded*` 在文件确实消失时自愈回收。

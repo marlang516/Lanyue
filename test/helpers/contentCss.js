@@ -17,7 +17,6 @@ const CONTENT_CSS_FILES = [
   'content-songlist.css',
   'content-tools.css',
   'content-widgets.css',
-  'content-ai.css',
   'content-pages.css',
   'content-assistant.css',
 ];

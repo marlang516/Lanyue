@@ -179,7 +179,7 @@ test('⑥ index.html 全量对账：浮层要么授关闭契约、要么在 DEBT
     // event.target===this && closeXxx()），Esc 只是既有可供性的键盘同义。
     // pri 按层叠定：editor/select 会从 detail 之上打开（92/93 > 88），
     // dlTemplateEditor 在设置页内打开（75 > settingsOverlay 70，否则 Esc 先关宿主、子层悬空）。
-    convertModal: ['closeConvertModal'],
+    // （原来这里还有 convertModal —— 转码功能整体删除后那个浮层已从 index.html 移除。）
     dlTemplateEditorModal: ['closeDlTemplateEditor', '75'],
     playlistDetailModal: ['closePlaylistDetail', '88'],
     playlistEditorModal: ['closePlaylistEditor', '92'],
@@ -213,7 +213,7 @@ test('⑥ index.html 全量对账：浮层要么授关闭契约、要么在 DEBT
   // 契约函数必须真挂在 window 上：注册表按 window[name] 找函数，
   // 挂空 = 每次 Esc 白吃不放行（closeActiveModal 对缺席函数仍返回 true 的 legacy 语义）
   const srcs = ['js/app.js', 'js/views/local.js', 'js/views/settings.js',
-    'js/views/playlist.js', 'js/converter-core.js', 'js/commandPalette.js', 'js/shortcuts.js',
+    'js/views/playlist.js', 'js/commandPalette.js', 'js/shortcuts.js',
     'js/immersive.js']
     .map((f) => readFile(f)).join('\n');
   for (const [fn] of Object.values(CLOSABLE)) {
@@ -465,9 +465,9 @@ test('⑬ 动态层 Esc 契约全量对账：28 枚自报点逐枚授契约或�
     'shortcuts.js': ['-:pri=100'],
     'sleepTimer.js': ['-'],
     'songGroups.js': ['fn:closeSongGroupsModal'],
-    'playlistAudit.js': ['fn:closePlAudit'],
-    'tasteProfile.js': ['-'],
-    'views/ai-music.js': ['-', '-'],
+    // （原来还有 playlistAudit.js / tasteProfile.js / views/ai-music.js 三行 ——
+    //  歌单语义运维、品味画像与 AI 音乐三个功能整体删除后，这些文件不复存在，
+    //  台账里留着就是「立了一条不存在的账」。）
     'views/batchImport.js': ['fn:closeBatchImport'],
     'views/home.js': [null],
     'views/local-stats.js': ['-', '-'],

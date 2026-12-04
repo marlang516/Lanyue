@@ -5,7 +5,8 @@
  * 都不可信，唯一可信的是容器里实际音频流。ffprobe 路径从已定位的
  * ffmpeg 同目录推导（ffmpeg 在 PATH 时假设 ffprobe 也在）。
  * analyzeProbe 为纯函数（feed ffprobe JSON → 判定），node 可直接单测；
- * spawn 部分保持与 audioConvert 相同的超时杀进程口径。
+ * spawn 部分保持与 ffmpegLocator 相同的超时杀进程口径：超时即 kill 子进程，
+ * 不让调用方挂在上面。
  */
 
 const { spawn } = require('child_process');
@@ -61,7 +62,7 @@ async function probeAudioFile(filePath, deps = {}) {
   let ffprobe = deps.ffprobePath;
   if (!ffprobe) {
     const resolve = deps.resolveFfprobe || (async () => {
-      const { findFfmpeg } = require('./audioConvert');
+      const { findFfmpeg } = require('./ffmpegLocator');
       const ff = await findFfmpeg();
       return ff ? ffprobePathFrom(ff) || 'ffprobe' : null;
     });

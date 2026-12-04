@@ -91,26 +91,6 @@ test('D 组：handler 侧对抛出的失败仍是降级而非整体失败', () =
 // 调用方不止聚合一处。逐个确认它们本来就有处理抛错的能力，
 // 否则这一改会把失败从"看起来正常"变成"崩在别处"。
 
-test('D 组：订阅同步侧本来就把抛错当瞬时故障处理', () => {
-  const SUBS = read('src/main/subscriptions.js');
-  const i = SUBS.indexOf('await _fetchSongs(entry)');
-  assert.ok(i > -1, '未找到 _fetchSongs 调用点');
-  // 注释也剥掉：判别"空 vs 抛错"两态的说明写在 catch 前的注释里，
-  // 不剥会把注释里的字当成代码匹配。
-  const raw = SUBS.slice(Math.max(0, i - 700), i + 1200);
-  const ctx = raw
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + ' '.repeat(m.length - p1.length));
-
-  assert.match(ctx, /catch\s*\(/, '订阅检查必须捕获单次拉取失败');
-  assert.match(ctx, /lastCheckError/, '失败应记入 lastCheckError 供界面展示');
-  // 抛错与"空清单"要分开处理：空是稳定状态，抛错是可重试的瞬时故障
-  assert.match(ctx, /lastCheckedAt/, '抛错时不得推进 lastCheckedAt，否则瞬时故障会被当成已检查过');
-  // 该语义写在 catch 前的注释里，剥注释后就查不到了 ——
-  // 所以这里直接核 raw（未剥离），确保"空 vs 抛错"的区分说明还在。
-  assert.match(raw, /空清单/, '应有"空清单 vs 抛错"两态的区分说明（当前写在注释里）');
-});
-
 test('D 组：渲染层歌单视图捕获拉取失败并给可读提示', () => {
   const APP = read('src/renderer/js/app.js');
   const i = APP.indexOf('await api.getPlaylistSongs(platform, id, 200)');

@@ -18,8 +18,8 @@
  *   - db 文件损坏/打不开：备份 .bak 重建，绝不拖死主进程。
  *
  * ⚠️ 行为契约：公开 API 与旧版逐字一致（init/add/query/stats/flush/clear/
- *   destroy/importEntries/findDownloaded/MAX_ENTRIES），六个消费方
- *   （downloadQueue、ipc/{download,history,cloudSync}、subscriptions、main）零改动。
+ *   destroy/importEntries/findDownloaded/MAX_ENTRIES），五个消费方
+ *   （downloadQueue、ipc/{download,history,cloudSync}、main）零改动。
  */
 
 const fs = require('fs');

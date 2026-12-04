@@ -2,11 +2,11 @@
  * 下载队列数组的唯一所有者（模块）（ADR 0003 §5 步骤 3）。
  *
  * 为什么必须单独立一个模块：
- *   `engine.getQueue()` 返回的是**活数组引用** —— `src/main/index.js:447` 直接把它
- *   赋给模块级 `downloadQueue`，`src/main/subscriptions.js:211` 与
- *   `src/main/ipc/download/queue.js` 的多个 handler 也直接 push/splice 同一个数组。
+ *   `engine.getQueue()` 返回的是**活数组引用** —— `src/main/index.js` 直接把它
+ *   赋给模块级 `downloadQueue`，`src/main/ipc/download/queue.js` 的多个 handler
+ *   也直接 push/splice 同一个数组。
  *   如果数组仍散落在引擎闭包里，任何一次「顺手重建数组」（`[...rows]`、`rows = list`）
- *   都会让外部持有的引用变成孤儿：界面不动、订阅往旧数组里塞任务，且**不报错**。
+ *   都会让外部持有的引用变成孤儿：界面不动、调用方往旧数组里塞任务，且**不报错**。
  *
  * 所有权规则（硬约束，见 ADR 0003 §6.1）：
  *   1. `rows` 在 `createStore()` 内用 `const` 声明，**永不重新赋值**；

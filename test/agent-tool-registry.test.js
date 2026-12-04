@@ -27,20 +27,25 @@ test('工具名唯一、通道也唯一（两条工具指向同一通道就是�
   assert.strictEqual(new Set(chans).size, chans.length, '两条工具指向同一通道');
 });
 
-test('改造不许悄悄改面：今天恰 21 条、其中 3 条非只读（P1 基线，P2 落地后由 39 条那枚接管）', () => {
+test('改造不许悄悄改面：今天恰 39 条（P3 落地后的 44 减去随功能移除的 5 条）', () => {
   const defs = toolsFromContract();
-  // P2 落地后 38、P3 加 6 条 app 工具后 44：这里钉的是「扩面只准发生在那两次」
-  assert.ok([21, 38, 44].includes(defs.length), `工具面数量飘了：${defs.length}`);
+  // P1 基线 21 → P2 38 → P3 44（再加 6 条 app 工具）。
+  // AI 自然语言找歌（ai_search_music）与订阅（list_subscriptions / subscribe_add /
+  // subscribe_mark_seen / unsubscribe）这 5 条工具随功能一起从代码层删除 ⇒ 44 - 5 = 39。
+  // 这条钉的意义是「扩面/缩面都必须有人过目」：所以钉死当前值 39，
+  // 再增删一条工具都必须显式改这一行（不许用「至少 N 条」把它放宽）。
+  assert.strictEqual(defs.length, 39, `工具面数量飘了：${defs.length}`);
 });
 
-test('P2 面：destructive 恰 7 条，且都进不了外部 Agent 的面', () => {
+test('destructive 恰 6 条，且都进不了外部 Agent 的面（订阅的 unsubscribe 随功能移除）', () => {
   const defs = toolsFromContract();
-  // P3 加 6 条 app 工具后总数 44（38 + 6 app）；destructive 仍是 7 条
-  assert.strictEqual(defs.length, 44);
+  // 总数 39（见上一枚）；destructive 从 7 条降到 6 条 —— 少的那条是订阅的 unsubscribe，
+  // 它随订阅功能一起删除，不是风险分层改了。
+  assert.strictEqual(defs.length, 39);
   const destructive = defs.filter((d) => d.risk === 'destructive').map((d) => d.name).sort();
   assert.deepStrictEqual(destructive, [
     'clear_all_downloads', 'clear_finished_downloads', 'clear_history', 'delete_download_template',
-    'delete_user_playlist', 'remove_history', 'unsubscribe',
+    'delete_user_playlist', 'remove_history',
   ]);
   const agentView = toolsForSource('agent');
   for (const n of destructive) {
@@ -64,8 +69,9 @@ test('app 工具的参数规格也走契约那套原语（同一份词汇，不�
   const vol = toolsFromContract().find((d) => d.name === 'set_play_volume');
   assert.strictEqual(vol.inputSchema.properties.value.maximum, 100);
   const page = toolsFromContract().find((d) => d.name === 'open_app_page');
+  // 订阅页与应用内助手两个 tab 随对应功能一起删除，剩下的就是这六个。
   assert.deepStrictEqual(page.inputSchema.properties.tab.enum,
-    ['home', 'search', 'download', 'local', 'aggregate', 'playlist', 'subscription', 'assistant']);
+    ['home', 'search', 'download', 'local', 'aggregate', 'playlist']);
 });
 
 test('没有通道的条目不许被拿去查 CHANNELS（否则派生会抛「不是 main invoke」）', () => {
@@ -76,17 +82,20 @@ test('没有通道的条目不许被拿去查 CHANNELS（否则派生会抛「�
 
 test('P2 的写面点名（少了哪条、多了哪条都算红）', () => {
   const writes = toolsFromContract().filter((d) => d.risk === 'write').map((d) => d.name).sort();
+  // 订阅的两条写工具（subscribe_add / subscribe_mark_seen）随订阅功能删除，
+  // 所以这条点名清单比 P2 落地时少两条 —— 少的就是被删功能，没有别的变动。
   assert.deepStrictEqual(writes, [
     'add_playlist_to_downloads', 'add_to_playlist', 'add_to_queue', 'cancel_download', 'open_app_page',
     'play_next', 'play_prev', 'play_search_result', 'play_toggle', 'remove_from_playlist',
     'remove_queue_item', 'reorder_queue_item', 'retry_download', 'save_download_template',
-    'set_download_queue_paused', 'set_play_volume', 'subscribe_add', 'subscribe_mark_seen', 'toggle_favorite',
+    'set_download_queue_paused', 'set_play_volume', 'toggle_favorite',
   ]);
 });
 
-test('P1 新增的只读面：订阅、模板、播放队列、聚合曲库', () => {
+test('P1 新增的只读面：模板、播放队列、聚合曲库', () => {
   const defs = toolsFromContract();
-  for (const n of ['list_subscriptions', 'list_download_templates', 'get_play_queue', 'aggregate_library']) {
+  // 原来还有一条 list_subscriptions（订阅只读面），订阅功能删除后它一并没了。
+  for (const n of ['list_download_templates', 'get_play_queue', 'aggregate_library']) {
     const d = defs.find((x) => x.name === n);
     assert.ok(d, `少了 ${n}`);
     assert.strictEqual(d.risk, 'read', `${n} 必须是只读`);
@@ -96,9 +105,10 @@ test('P1 新增的只读面：订阅、模板、播放队列、聚合曲库', ()
 
 // 参数面由契约派生，不是这里能凭空多写的：三条无参通道不该长出键来，
 // aggregate_library 只许收契约认识的 opts。收错键＝绕过 normalizeArgs 的那道钳制。
-test('P1 新增四条的 inputSchema 逐一对上契约参数', () => {
+test('P1 新增三条的 inputSchema 逐一对上契约参数', () => {
   const byName = Object.fromEntries(toolsFromContract().map((d) => [d.name, d]));
-  const NO_ARG = ['list_subscriptions', 'list_download_templates', 'get_play_queue'];
+  // 四条变三条：list_subscriptions 随订阅功能删除。
+  const NO_ARG = ['list_download_templates', 'get_play_queue'];
   for (const n of [...NO_ARG, 'aggregate_library']) {
     assert.ok(byName[n], `少了 ${n}`);
   }
@@ -130,21 +140,19 @@ test('外部 Agent 的面 = 主进程可执行且不是 destructive（「查询 
   assert.deepStrictEqual(toolsForSource('agent', SYNTH, CH).map((t) => t.name), ['r', 'w']);
 });
 
-test('应用内助手看得见全部（含 destructive 与 app-only），确认形态才轮得到界面去决定', () => {
-  assert.deepStrictEqual(toolsForSource('assistant', SYNTH, CH).map((t) => t.name), ['r', 'w', 'd', 'a']);
-});
-
-test('source 是白名单：未知或缺失一律抛，不静默当助手把全量面交出去', () => {
+test('source 是白名单：未知或缺失一律抛，不静默把全量面交出去', () => {
   // 协议层 createMcpHandler 的 source 默认补 'agent'，过滤层若也兜底，
-  // 漏传身份的第三个 caller（CLI、调试端点）会拿到含 destructive / app-only 的全量面。
+  // 漏传身份的第二个 caller（CLI、调试端点）会拿到含 destructive / app-only 的全量面。
   assert.throws(() => toolsForSource(), /source 非法/);
   assert.throws(() => toolsForSource(undefined), /source 非法: undefined/);
   assert.throws(() => toolsForSource(null), /source 非法: null/);
   assert.throws(() => toolsForSource('cli'), /source 非法: cli/);
   assert.throws(() => toolsForSource('AGENT'), /source 非法: AGENT/); // 大小写也算未知
+  // 'assistant'（应用内助手）随助手功能一起删除后不再是合法来源：
+  // 它今天必须被当作未知来源抛掉，而不是回落到含 destructive/app-only 的全量面。
+  assert.throws(() => toolsForSource('assistant'), /source 非法: assistant/);
   assert.throws(() => toolsForSource('agent', [{ name: 'x', channel: 'nope' }], CH), /risk/);
-  // 两个白名单值本身照走装载期三重校验，不被新抛闸短路
-  assert.ok(Array.isArray(toolsForSource('assistant')));
+  // 白名单值本身照走装载期三重校验，不被新抛闸短路
   assert.ok(Array.isArray(toolsForSource('agent')));
 });
 
@@ -166,10 +174,4 @@ test('真表上两处仍同一个答案（有人另攒一份条件、不再调 v
   const byPredicate = toolsFromContract().filter(visibleToAgent).map((t) => t.name).sort();
   const bySource = toolsForSource('agent').map((t) => t.name).sort();
   assert.deepStrictEqual(bySource, byPredicate);
-});
-
-test('助手面与真表全量逐字段一致（深相等，不是条数相等）', () => {
-  assert.deepStrictEqual(toolsForSource('assistant'), toolsFromContract());
-  // 合成表也一致 —— 真表今天还没有 destructive/app 条目，只有 SYNTH 能证明「全量」不是句空话
-  assert.deepStrictEqual(toolsForSource('assistant', SYNTH, CH), toolsFromContract(SYNTH, CH));
 });

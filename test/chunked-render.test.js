@@ -1,10 +1,10 @@
 /**
- * 分片渲染 × 定位正在播放 × 拖拽落点：三个视图统一的行为测试
+ * 分片渲染 × 定位正在播放 × 拖拽落点：两个视图统一的行为测试
  *
  * ── 缺陷来龙去脉（实测，不是推测）────────────────────────────────
  *
- * 三个视图都用同一套"首屏同步出 100 行、其余按 rAF 追加 + token 防竞态"的写法
- * （PL_RENDER_CHUNK / LOCAL_GRID_CHUNK / CONV_RENDER_CHUNK 都是 100）。分片本身是对的，
+ * 这两个视图都用同一套"首屏同步出 100 行、其余按 rAF 追加 + token 防竞态"的写法
+ * （PL_RENDER_CHUNK / LOCAL_GRID_CHUNK 都是 100）。分片本身是对的，
  * 但有两条路径**要求"全部行已在 DOM"**：
  *
  *   ① playlist.js 的 locatePlayingInDetail()：data-pidx 落在第 150 行的歌，
@@ -35,7 +35,6 @@ const { loadView } = require('./helpers/view-module');
 
 const PL = 'src/renderer/js/views/playlist.js';
 const LOCAL = 'src/renderer/js/views/local.js';
-const CONV = 'src/renderer/js/views/converter.js';
 
 const song = (i) => ({
   id: i, source: 'net', title: `T${i}`, artist: `A${i}`, album: `Al${i}`,
@@ -327,52 +326,4 @@ test('网格：等待期间又来一次渲染，localGridRenderIdle resolve 时�
   assert.strictEqual(rowsAtResolve, 250,
     'resolve 那一刻网格里有几格：循环版等第二轮画完 ⇒ 250；'
     + '只等一次的写法在第二轮才画了首片时就返回 ⇒ 100');
-});
-
-test('转换器：等待期间又来一次渲染，converterRenderIdle resolve 时列表已是全量', async () => {
-  const songs = many(230);
-  const dom = installBrowserGlobals({
-    raf: 'manual',
-    ids: ['converterSongList', 'converterInfo', 'converterSearch', 'converterSelectAll',
-      'converterBatchFormat', 'converterBatchBitrate', 'converterOutputDir',
-      'converterStartBtn', 'converterCancelBtn'],
-    extraGlobals: { getState: (k) => (k === 'localSongs' ? songs : k === 'localDirPath' ? '' : null) },
-  });
-  const mod = await loadView(CONV, dom);
-  globalThis.initConverter();                          // 第一轮：首片同步 + 2 帧（230/100）
-  const list = dom.element('converterSongList');
-  let rowsAtResolve = -1;
-  const idle = globalThis.converterRenderIdle().then(() => {
-    rowsAtResolve = countRows(list, /class="converter-song-item /g);
-  });
-  globalThis._converterSearch();                       // 重渲染：结算上一轮、登记新一轮
-  assert.strictEqual(countRows(list, /class="converter-song-item /g), 100, '前置：新一轮此刻只画了首片');
-  await tick();
-  drainFrames(dom);
-  assert.strictEqual(await withTimeout(idle, 'conv'), 'ok');
-  assert.strictEqual(rowsAtResolve, 230,
-    'resolve 那一刻列表里有几行：循环版等第二轮画完 ⇒ 230；只等一次 ⇒ 100');
-  assert.ok(mod.OUTPUT_DIR_PREF !== undefined, '顺带确认导出面没被本次改动削掉');
-});
-
-// ── 三、converter 列表：分片 + 空态不覆盖 ────────────────────────
-
-test('转换器列表：分片跑完后全部行出现，计数与列表一致', async () => {
-  const songs = many(230);
-  const dom = installBrowserGlobals({
-    raf: 'auto',
-    ids: ['converterSongList', 'converterInfo', 'converterSearch', 'converterSelectAll',
-      'converterBatchFormat', 'converterBatchBitrate', 'converterOutputDir',
-      'converterStartBtn', 'converterCancelBtn'],
-    extraGlobals: { getState: (k) => (k === 'localSongs' ? songs : k === 'localDirPath' ? '' : null) },
-  });
-  const mod = await loadView(CONV, dom);
-  globalThis.initConverter();
-  assert.strictEqual(countRows(dom.element('converterSongList'), /class="converter-song-item /g), 100,
-    '首屏同步一片（100 行）');
-  const r = await withTimeout(globalThis.converterRenderIdle(), 'conv');
-  assert.strictEqual(r, 'ok', 'converterRenderIdle() 必须能 resolve');
-  assert.strictEqual(countRows(dom.element('converterSongList'), /class="converter-song-item /g), 230,
-    '230 行必须全部落地');
-  assert.strictEqual(mod.OUTPUT_DIR_PREF !== undefined, true, '顺带确认导出面没被本次改动削掉');
 });

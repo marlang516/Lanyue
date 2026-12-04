@@ -23,7 +23,7 @@
      3 表面单源：所有面由 --bg-card 与 --text 混色派生（--surface-*），
        禁止再写死 #hex。写死会在切 light 主题时露馅。
 
-   引入顺序：必须排在 converter.css 之后（同特异度后者胜），
+   引入顺序：必须排在各 content-*.css 之后（同特异度后者胜），
    已写在 index.html 的最后一个 <link>。
    ══════════════════════════════════════════════════════════════════ */
 
@@ -427,7 +427,7 @@
 
    本节的统一原则（整份重设计的核心）：
      1. **去边框化**：原设计把 `--neon-blue-dim` 当万能边框色，导致页面上
-        每个方块都围一圈蓝边（队列项、网格卡、订阅卡、AI 卡、歌曲行…）。
+        每个方块都围一圈蓝边（队列项、网格卡、歌曲行…）。
         密集的彩色细框是「廉价感」最大的单一来源。改为：默认几乎无边框，
         靠背景明度差分层，只在 hover/active 时提亮边界。
      2. **悬停只换底色**，不换边框色、不加内发光。三重反馈叠在一起
@@ -797,10 +797,8 @@
    ══════════════════════════════════════════════════════════════════ */
 
 /* ── 3b-1 卡片家族统一 ─────────────────────────────────────────────
-   涉及 5 个视图的 6 种卡片。原来它们各不相同：
+   涉及 3 个视图的 3 种卡片。原来它们各不相同：
      .plat-block   elev-1 + stroke-1 + r-lg
-     .ai-card      elev-2 + accent-soft（12% 主色边框）+ r-lg
-     .sub-card     bg-card + neon-blue-dim（蓝边）+ r-md
      .grid-cell    bg-deep + neon-blue-dim（蓝边）+ r-md
      .queue-item   bg-deep + neon-blue-dim（蓝边）+ r-md
    蓝边/彩边密度是「页面花」的根因。
@@ -809,8 +807,6 @@
    rim 是玻璃拟态的关键——没有它，深色卡片只是一块稍亮的矩形；
    有它，卡片才有「一片玻璃浮在背景上」的厚度感。 */
 .plat-block,
-.ai-card,
-.sub-card,
 .grid-cell {
   background: var(--surface-1);
   border: 1px solid var(--stroke-1);
@@ -823,7 +819,6 @@
 
 /* 悬停：边框提一档 + 阴影浮起。不再换边框颜色（那会引入第二个色相）。 */
 .plat-block:hover,
-.sub-card:hover,
 .grid-cell:hover {
   border-color: var(--stroke-2);
   box-shadow: var(--rim), var(--shadow-md);
@@ -832,20 +827,6 @@
   transform: translateY(-1px);
   box-shadow: var(--rim), var(--shadow-md);
 }
-.ai-card:hover { border-color: var(--stroke-2); }
-
-/* AI 卡内所有卡片自带 12% 主色边框，一屏里 4 张卡就是 4 圈青边。
-   只保留「主卡」的强调：AI 创作页最外层那张，其余退为常规卡片。 */
-.ai-card .ai-card {
-  background: var(--surface-2);
-  border-color: var(--stroke-1);
-  border-radius: var(--r-md);
-  box-shadow: none;
-}
-
-.sub-card { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); }
-.sub-card-unread { border-color: var(--accent-line); }
-.sub-name { font-size: var(--fs-sm); color: var(--fg-1); letter-spacing: var(--track-cjk); }
 
 .grid-cell { overflow: hidden; border-radius: var(--r-md); }
 .grid-cover { border-radius: 0; background: var(--surface-0); }
@@ -928,20 +909,13 @@
 .queue-dl-meta { font-size: var(--fs-xs); color: var(--fg-3); }
 
 /* 进度条：2px 细线比 6px 圆条更「精密」，也更不占视觉重量。 */
-.progress-bar-wrap,
-.conv-progress {
+.progress-bar-wrap{
   height: 3px;
   border-radius: var(--r-full);
   background: var(--stroke-1);
   overflow: hidden;
 }
 .progress-bar {
-  border-radius: var(--r-full);
-  background: var(--accent-ui);
-  transition: width var(--dur-3) var(--ease-out);
-}
-.conv-progress-bar {
-  height: 100%;
   border-radius: var(--r-full);
   background: var(--accent-ui);
   transition: width var(--dur-3) var(--ease-out);
@@ -959,14 +933,11 @@
 
 /* 队列空态：原来是 icon + text + hint + actions 四段平铺，
    这里让它跟全站空态长一致。 */
-.queue-empty-icon,
-.conv-queue-empty-icon { color: var(--fg-3); opacity: .55; }
-.queue-empty-text,
-.conv-queue-empty-hint { color: var(--fg-2); font-size: var(--fs-body); }
-.queue-empty-hint,
-.conv-queue-empty-hint { color: var(--fg-3); font-size: var(--fs-sm); }
+.queue-empty-icon{ color: var(--fg-3); opacity: .55; }
+.queue-empty-text{ color: var(--fg-2); font-size: var(--fs-body); }
+.queue-empty-hint{ color: var(--fg-3); font-size: var(--fs-sm); }
 
-/* ── 3b-3 空态（local / search / converter / index 共用）────────────
+/* ── 3b-3 空态（local / search / index 共用）────────────
    .empty-icon 原来是 52px —— 那是给 emoji 定的尺寸（emoji 自带字形留白，
    52px 的 emoji 视觉上只有 34px 左右）。阶段 2 把图标换成 mask 之后，
    52px 就是实打实的 52px 线性图标，比标题大 4 倍。
@@ -1014,14 +985,6 @@
   border-width: 1px;
   border-style: solid;
 }
-.sub-kind {
-  font-size: var(--fs-2xs);
-  padding: 1px 7px;
-  border-radius: var(--r-full);
-  background: var(--surface-3);
-  color: var(--fg-2);
-  letter-spacing: var(--track-cjk);
-}
 .fail-tag,
 .source-hint {
   border-radius: var(--r-full);
@@ -1035,46 +998,8 @@
 }
 .album-link:hover { color: var(--accent-ui); border-bottom-color: var(--accent-line); }
 
-/* ── 3b-5 AI 助手气泡 ──────────────────────────────────────────
-   头像原来是 135° 青蓝渐变：在全站唯一使用渐变圆的地方，且渐变方向与
-   其他所有元素无关，纯粹是装饰。改为主色淡底 + 主色描边，简洁且
-   与「AI 入口右上角 4px 紫点」形成同一套语言。 */
-.asst-avatar {
-  width: 26px; height: 26px;
-  border-radius: var(--r-full);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: var(--accent-ui);
-  font-size: var(--fs-xs);
-}
-.asst-avatar-user {
-  background: var(--surface-3);
-  border-color: var(--stroke-2);
-  color: var(--fg-2);
-}
-.asst-quick-chip {
-  border-radius: var(--r-full);
-  border: 1px solid var(--stroke-1);
-  background: transparent;
-  color: var(--fg-2);
-  font-size: var(--fs-sm);
-  transition: background-color var(--dur-2) var(--ease),
-              border-color var(--dur-2) var(--ease),
-              color var(--dur-2) var(--ease);
-}
-.asst-quick-chip:hover {
-  background: var(--surface-2);
-  border-color: var(--accent-line);
-  color: var(--fg-1);
-}
-.asst-quick-chip:active { transform: scale(.97); }
-.asst-quick-chip:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-.asst-bubble-meta,
-.asst-bubble-time,
-.asst-copy { font-size: var(--fs-2xs); color: var(--fg-3); }
-
 /* ══════════════════════════════════════════════════════════════════
-   阶段 3 · 视图皮肤层（3c：首页 hero、平台切换、AI 创作页）
+   阶段 3 · 视图皮肤层（3c：首页 hero、平台切换）
    ══════════════════════════════════════════════════════════════════ */
 
 /* ── 3c-1 首页 hero ─────────────────────────────────────────────
@@ -1214,151 +1139,6 @@
 .grid-info { gap: 0; }
 .grid-artist { font-size: var(--fs-2xs); color: var(--fg-3); }
 
-/* ── 3c-5 AI 创作页 ────────────────────────────────────────────
-   这页 82 个类名、5 个面板，是噪音最集中的地方：每个面板 12% 主色边框、
-   每个字段一行 label、主按钮 6 个都是实心主色。
-   皮肤的处置原则：卡片统一（见 3b），主按钮全页只留「生成」一个，
-   其余降为描边或纯文字。 */
-.ai-card {
-  padding: var(--sp-4);
-}
-.ai-card-header { margin-bottom: var(--sp-3); gap: var(--sp-2); }
-.ai-card-icon { color: var(--accent-ui); opacity: .8; }
-.ai-card-title {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semi);
-  color: var(--fg-1);
-  letter-spacing: var(--track-cjk);
-}
-
-/* 输入类：与全站输入框同规格（surface-0 底 + stroke-1 边）。 */
-.ai-input,
-.ai-textarea-lg,
-.ai-select {
-  background: var(--surface-0);
-  border: 1px solid var(--stroke-1);
-  border-radius: var(--r-sm);
-  color: var(--fg-1);
-  font-size: var(--fs-sm);
-  transition: border-color var(--dur-2) var(--ease),
-              box-shadow var(--dur-2) var(--ease);
-}
-.ai-input:hover,
-.ai-textarea-lg:hover,
-.ai-select:hover { border-color: var(--stroke-2); }
-.ai-input:focus,
-.ai-textarea-lg:focus,
-.ai-select:focus {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.ai-field-row { gap: var(--sp-2); }
-
-/* 动作按钮：全页 8 个 ai-btn-action 原都带主色底的弱化版。
-   降为「描边按钮」——它们是并列选项，不是主行动。 */
-.ai-btn-action {
-  background: transparent;
-  border: 1px solid var(--stroke-1);
-  border-radius: var(--r-sm);
-  color: var(--fg-2);
-  font-size: var(--fs-sm);
-  transition: background-color var(--dur-2) var(--ease),
-              border-color var(--dur-2) var(--ease),
-              color var(--dur-2) var(--ease);
-}
-.ai-btn-action:hover {
-  background: var(--surface-2);
-  border-color: var(--stroke-2);
-  color: var(--fg-1);
-}
-.ai-btn-action:active { transform: scale(.98); }
-.ai-btn-action:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-.ai-btn-action.is-active,
-.ai-btn-action.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ui);
-}
-
-/* 主按钮：全页唯一的主色实心元素。 */
-.ai-btn-primary {
-  background: var(--accent-ui);
-  border: 1px solid var(--accent-ui);
-  border-radius: var(--r-sm);
-  color: var(--on-accent);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semi);
-  box-shadow: none;
-  transition: filter var(--dur-2) var(--ease), transform var(--dur-0) var(--ease);
-}
-.ai-btn-primary:hover { filter: brightness(1.1); }
-.ai-btn-primary:active { transform: scale(.98); }
-.ai-btn-primary:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-.ai-btn-primary[disabled],
-.ai-btn-primary.is-disabled { opacity: .4; filter: grayscale(.4); cursor: default; }
-
-.ai-btn-text {
-  background: transparent;
-  border: none;
-  color: var(--fg-3);
-  font-size: var(--fs-sm);
-  transition: color var(--dur-2) var(--ease);
-}
-.ai-btn-text:hover { color: var(--accent-ui); }
-.ai-btn-text:active { opacity: .7; }
-.ai-btn-text:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-
-/* AI 页签：与全站段控同一外形。 */
-.ai-tab {
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--fg-2);
-  font-size: var(--fs-sm);
-  transition: background-color var(--dur-2) var(--ease),
-              color var(--dur-2) var(--ease);
-}
-.ai-tab:hover { background: var(--surface-2); color: var(--fg-1); }
-.ai-tab:active { transform: scale(.98); }
-.ai-tab:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-.ai-tab.active,
-.ai-tab.is-active {
-  background: var(--accent-soft);
-  color: var(--accent-ui);
-}
-
-.ai-empty-icon { color: var(--fg-3); opacity: .5; font-size: 32px; }
-.ai-empty-title { font-size: var(--fs-body); color: var(--fg-2); font-weight: var(--fw-med); }
-.ai-prompt-label,
-.ai-preview-label { font-size: var(--fs-2xs); color: var(--fg-3); letter-spacing: var(--track-cjk); }
-.ai-preview-bar {
-  background: var(--surface-2);
-  border: 1px solid var(--stroke-1);
-  border-radius: var(--r-sm);
-}
-
-/* ── 3c-6 订阅页 / 转换页的共用小件 ─────────────────────────────── */
-.sub-card-actions { gap: var(--sp-1); }
-.converter-song-title,
-.conv-queue-name { font-size: var(--fs-sm); color: var(--fg-1); }
-.converter-song-sub,
-.conv-queue-meta { font-size: var(--fs-xs); color: var(--fg-3); }
-.conv-queue-remove,
-.conv-queue-check { color: var(--fg-3); }
-.conv-error { color: var(--c-danger); font-size: var(--fs-xs); }
-.converter-btn-add {
-  border: 1px dashed var(--stroke-2);
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--fg-2);
-  font-size: var(--fs-sm);
-  transition: border-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease);
-}
-.converter-btn-add:hover { border-color: var(--accent-line); color: var(--accent-ui); }
-.converter-btn-add:active { opacity: .8; }
-.converter-btn-add:focus-visible { outline: none; box-shadow: var(--glow-focus); }
-
 /* ── 3c-7 特异性补丁 ────────────────────────────────────────────
    下面这几条不是「设计」，是**必须**：原样式表里存在若干后代选择器，
    特异性 (0,2,0) 高于本文件里的单类覆写 (0,1,0)，会静默压过新皮肤——
@@ -1396,8 +1176,8 @@
 /* ── 3c-9 底栏播放键 ───────────────────────────────────────────
    原样式用 `--accent-grad`（青 #00e5ff → 紫 #7c3aed）。这是全站唯一
    一处跨色相渐变：从冷青滑到紫，中间必然经过一段发灰的过渡带，在深色
-   背景上看起来像「褪色的彩虹」。而且它与「AI 入口用辅色紫点」的语义
-   撞车——紫色在别处代表 AI。
+   背景上看起来像「褪色的彩虹」。而紫色在全站已无固定语义（承载它的
+   AI 相关界面已下线），渐变只会凭空多出一条无意义的灰紫过渡带。
 
    改回纯主色实心：整块颜色只有一种，靠尺寸（72×40 胶囊）+ 位置（正中）
    + 唯一的彩色阴影来表达「这是主操作」。强调来自排他性，不是来自渐变。
@@ -1540,13 +1320,10 @@
 /* ── 3c-12 `.btn-primary`：一个从未被定义过的类 ─────────────────────
    排查歌单页右上角那个「纯白色方块」时发现的：index.html:490 的
    「新建歌单」用的是 class="btn-primary"，而这个类**在全仓 6 个 CSS
-   文件里一条定义都没有**（只有 .batch-btn-primary / .ai-btn-primary /
-   .conv-btn-primary 三个变体）。
+   文件里一条定义都没有**（只有 .batch-btn-primary 等变体）。
 
    后果：按钮拿 UA 默认的灰白底 + 继承来的浅色文字 = 白底白字，
-   文字完全不可见。同一个类还被 AI 助手页的发送按钮使用
-   （content.css:2073 用 `:has()` 给它写禁用态透明度，说明有人以为它
-   是有样式的）。这是原项目就存在的缺陷，与本次改版无关。
+   文字完全不可见。这是原项目就存在的缺陷，与本次改版无关。
 
    补一条主按钮定义，与 .ui-btn--primary 同规格，尺寸对齐工具栏里的 .tab。 */
 .btn-primary {
@@ -1571,10 +1348,9 @@
 .btn-primary.is-disabled { opacity: .45; filter: grayscale(.3); cursor: default; transform: none; }
 
 /* ── 3c-12b `.btn-secondary`：3c-12 的同病兄弟 ───────────────────────
-   2026-10-24 视觉检查（CDP 真机截图）抓到：index.html 三处按钮引用了这
-   个全仓无定义的类 —— AI 助手「清空对话」(:522)、智能歌单面板「收起」(:511)、
-   歌单编辑弹窗「用歌内首曲封面」(:1573)。后果与 .btn-primary 当年一样：
-   渲染成 UA 原生按钮，void 主题下是一块刺眼白底（AI 助手页右上角实测），
+   2026-10-24 视觉检查（CDP 真机截图）抓到：index.html 的「用歌内首曲封面」
+   等按钮引用了这个全仓无定义的类。后果与 .btn-primary 当年一样：
+   渲染成 UA 原生按钮，void 主题下是一块刺眼白底，
    编辑弹窗里还被裁成无字白条。次级按钮 = 描边幽灵样式：透明底 + 边框随
    主题 token，hover 提亮，尺寸对齐 .btn-primary。 */
 .btn-secondary {
@@ -1689,7 +1465,6 @@
 .playlist-modal-overlay,
 .edit-overlay,
 .stats-overlay,
-.ai-overlay,
 .settings-overlay,
 .welcome-overlay,
 .shortcuts-overlay,
@@ -1719,7 +1494,6 @@
 .playlist-modal,
 .edit-panel,
 .stats-panel,
-.ai-modal,
 .settings-panel,
 .welcome-panel,
 .shortcuts-panel,
@@ -1739,7 +1513,6 @@
 .playlist-modal-header,
 .edit-header,
 .stats-header,
-.ai-modal-header,
 .settings-header,
 .shortcuts-header {
   padding: var(--sp-4) var(--sp-5);
@@ -1748,14 +1521,13 @@
   flex-shrink: 0;
 }
 
-/* .stats-header / .ai-modal-header 本身就是「标题容器」（字写在容器上），
-   所以字号规则要落到它们身上；另外 4 个的标题是独立子元素。 */
+/* .stats-header 本身就是「标题容器」（字写在容器上），
+   所以字号规则要落到它身上；另外 4 个的标题是独立子元素。 */
 .playlist-modal-title,
 .edit-title,
 .settings-title,
 .shortcuts-header,
-.stats-header,
-.ai-modal-header {
+.stats-header{
   font-size: var(--fs-md);
   font-weight: var(--fw-semi);
   color: var(--fg-1);
@@ -1772,7 +1544,6 @@
 .playlist-modal-close,
 .edit-close,
 .stats-header button,
-.ai-modal-header button,
 .settings-close,
 .shortcuts-header button {
   width: 28px;
@@ -1795,7 +1566,6 @@
 .playlist-modal-close:hover,
 .edit-close:hover,
 .stats-header button:hover,
-.ai-modal-header button:hover,
 .settings-close:hover,
 .shortcuts-header button:hover {
   background: var(--surface-3);
@@ -1805,7 +1575,6 @@
 .playlist-modal-close:focus-visible,
 .edit-close:focus-visible,
 .stats-header button:focus-visible,
-.ai-modal-header button:focus-visible,
 .settings-close:focus-visible,
 .shortcuts-header button:focus-visible {
   outline: none;
@@ -1818,7 +1587,6 @@
 .playlist-modal-body,
 .edit-body,
 .stats-body,
-.ai-modal-body,
 .shortcuts-body,
 .settings-content {
   overscroll-behavior: contain;
@@ -1828,7 +1596,6 @@
 .playlist-modal-body::-webkit-scrollbar,
 .edit-body::-webkit-scrollbar,
 .stats-body::-webkit-scrollbar,
-.ai-modal-body::-webkit-scrollbar,
 .shortcuts-body::-webkit-scrollbar,
 .settings-content::-webkit-scrollbar {
   width: 6px;
@@ -1837,13 +1604,11 @@
 .playlist-modal-body::-webkit-scrollbar-track,
 .edit-body::-webkit-scrollbar-track,
 .stats-body::-webkit-scrollbar-track,
-.ai-modal-body::-webkit-scrollbar-track,
 .shortcuts-body::-webkit-scrollbar-track,
 .settings-content::-webkit-scrollbar-track { background: transparent; }
 .playlist-modal-body::-webkit-scrollbar-thumb,
 .edit-body::-webkit-scrollbar-thumb,
 .stats-body::-webkit-scrollbar-thumb,
-.ai-modal-body::-webkit-scrollbar-thumb,
 .shortcuts-body::-webkit-scrollbar-thumb,
 .settings-content::-webkit-scrollbar-thumb {
   background: var(--stroke-3);
@@ -1852,7 +1617,6 @@
 .playlist-modal-body::-webkit-scrollbar-thumb:hover,
 .edit-body::-webkit-scrollbar-thumb:hover,
 .stats-body::-webkit-scrollbar-thumb:hover,
-.ai-modal-body::-webkit-scrollbar-thumb:hover,
 .shortcuts-body::-webkit-scrollbar-thumb:hover,
 .settings-content::-webkit-scrollbar-thumb:hover { background: var(--fg-3); }
 
@@ -2106,10 +1870,10 @@
   .ui-skel::after { animation: none; }
   /* 弹层入场位移是前庭敏感用户最难受的一类动效：位移+缩放会在视野里
      制造「整个界面在动」的错觉。压成纯透明度变化。 */
-  .playlist-modal-overlay, .edit-overlay, .stats-overlay, .ai-overlay,
+  .playlist-modal-overlay, .edit-overlay, .stats-overlay,
   .settings-overlay, .welcome-overlay, .shortcuts-overlay,
   .confirm-dialog-overlay { animation-duration: .01ms !important; }
-  .playlist-modal, .edit-panel, .stats-panel, .ai-modal, .settings-panel,
+  .playlist-modal, .edit-panel, .stats-panel, .settings-panel,
   .welcome-panel, .shortcuts-panel, .confirm-dialog, .cmdk-panel {
     animation: ui-overlay-in .01ms !important;
   }

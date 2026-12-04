@@ -172,7 +172,7 @@ function exitSearchBatchMode() {
 /**
  * 页签高亮单源（对应 index.html:188-190 的 data-type）。
  * 传 btn 时以「被点按钮」为准，否则按 _searchType 派生 ——
- * 非点击路径（searchArtistSongs / doNaturalSearch）改完 _searchType 必须调它，
+ * 非点击路径（searchArtistSongs）改完 _searchType 必须调它，
  * 否则列表已是单曲、页签却停在「专辑」，用户会以为结果错了。
  */
 function _syncSearchTypeTabs(btn) {
@@ -425,65 +425,6 @@ async function doSearch(page = 1) {
 // ── AI 自然语言搜索（P0-A）────────────────────────────
 // 输入是口语需求（"适合夜跑的中文摇滚"）时点这个：LLM 改写成 1~3 个
 // 关键词并行聚合搜索，结果合并去重后直接渲染歌曲列表（无分页）。
-async function doNaturalSearch() {
-  const keyword = _dom.searchInput?.value?.trim();
-  if (!keyword) { showToast('请输入搜索需求', 'error'); return; }
-
-  if (!checkAPI()) {
-    clearLoading();
-    showLoadError('音乐API未加载，请刷新重试');
-    showToast('音乐API未加载，请刷新重试', 'error', 3000);
-    return;
-  }
-
-  addSearchHistory(keyword);
-  setState('currentKeyword', keyword);
-  setState('selectedSongs', new Set());
-  if (_searchBatchMode) exitSearchBatchMode();
-  hideSearchHistory();
-
-  if (_dom.songList) {
-    _dom.songList.innerHTML = skeletonHtml('song', SKEL_ROWS, 'AI 理解中，正在聚合搜索...');
-  }
-  if (_dom.batchToolbar) _dom.batchToolbar.style.display = 'none';
-  if (_dom.pagination) _dom.pagination.style.display = 'none';
-
-  // AI 搜索同样是一次单曲搜索：必须占请求序号 + 声明视图类型。
-  // 不占号 → 在途的普通搜索返回时序号仍相等，会把 AI 结果覆盖掉（:489 是同一守卫）；
-  // 不声明 → _hideDownloaded 过滤与「播放全部」的 _searchType === 'song' 判断都不生效。
-  const reqId = ++_typeSearchReqId;
-  _searchType = 'song';
-  _syncSearchTypeTabs();
-  try {
-    const r = await api.nlSearchMusic(keyword);
-    if (reqId !== _typeSearchReqId) return; // 迟到的旧结果直接丢弃，不覆盖更新的视图
-    if (r && r.error) {
-      clearLoading();
-      showLoadError(r.error);
-      showToast('AI 搜索：' + r.error, 'warn', 4000);
-      return;
-    }
-    const songs = (r && r.songs) || [];
-    setState('songs', songs);
-    renderSongList(songs);
-    const qs = (r && r.queries) || [];
-    if (qs.length > 1 || (qs.length === 1 && qs[0] !== keyword)) {
-      showToast('AI 关键词：' + qs.join('、'), 'success', 4000);
-    }
-    // P2-13：并行扇出里有关键词失败/超时要说出来。否则界面只给一份「看起来很完整」
-    // 的结果，用户会把「3 个关键词挂了 2 个」误读成「LLM 就改写出这几首」。
-    // 成功的结果照常展示，这里只补一条可操作的提示（可重试 / 换网络）。
-    const failed = (r && r.failedQueries) || [];
-    if (failed.length) {
-      const names = failed.map(f => f.query).join('、');
-      showToast(`AI 搜索：${failed.length}/${qs.length} 个关键词没搜到结果（${names}），结果可能不全`,
-        'warn', 5000);
-    }
-  } catch (e) {
-    clearLoading();
-    showLoadError(errBrief(e));
-  }
-}
 
 // ── 歌手渲染 / 专辑渲染与详情 → search/albumSinger.js（等价迁移）──
 
@@ -910,7 +851,6 @@ export {
 } from './search/suggest.js';
 window.doSearch = doSearch;
 window.searchArtistSongs = searchArtistSongs;
-window.doNaturalSearch = doNaturalSearch;
 window.handleLinkInput = handleLinkInput;
 window.openAlbumSongsModal = openAlbumSongsModal;
 window.switchSearchType = switchSearchType;

@@ -51,7 +51,6 @@
    并且不能再被当成行内字符影响行高。 */
 .stat-icon[data-ico]::before,
 .empty-icon[data-ico]::before,
-.conv-header-icon[data-ico]::before,
 .edit-cover-preview[data-ico]::before,
 .nav-icon[data-ico]::before {
   display: block;

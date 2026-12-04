@@ -1,7 +1,8 @@
 /**
  * 「哪些工具是写操作」的登记表
  *
- * 助手（轨道二）与外部 Agent（轨道一）共用同一张工具表白名单，但助手多一条规矩：
+ * 应用内助手（轨道二）随助手功能一起删除后只剩外部 Agent（轨道一）一个调用方；
+ * 助手当年那条「写操作必须用户点过确认」的规矩，地基仍是下面这张表的 risk 分层：
  * 写操作必须用户点过确认才放行。这条规矩的地基是登记表的 risk 分层
  * （mutating 由它派生，不再手写），
  * 所以它必须在**工具表**里，而不是在助手里另写一份工具名清单 ——
@@ -14,16 +15,18 @@ const { AGENT_TOOLS, MUTATING_TOOL_NAMES, toolsFromContract } = require('../src/
 const { createMcpHandler } = require('../src/main/mcp/mcpCore');
 
 // 「会让外部世界发生变化」的动作（write + destructive 全点名；P3 起 write 里含 6 条 app-only）
+// 订阅的三条（subscribe_add / subscribe_mark_seen / unsubscribe）随订阅功能一起删除，
+// 所以这份清单从 26 条变成 23 条 —— 少掉的三条是被删功能，没有别的变动。
 const EXPECTED = [
   'add_playlist_to_downloads', 'add_to_playlist', 'add_to_queue', 'cancel_download',
   'clear_all_downloads', 'clear_finished_downloads', 'clear_history', 'delete_download_template',
   'delete_user_playlist', 'open_app_page', 'play_next', 'play_prev', 'play_search_result',
   'play_toggle', 'remove_from_playlist', 'remove_history', 'remove_queue_item',
   'reorder_queue_item', 'retry_download', 'save_download_template', 'set_download_queue_paused',
-  'set_play_volume', 'subscribe_add', 'subscribe_mark_seen', 'toggle_favorite', 'unsubscribe',
+  'set_play_volume', 'toggle_favorite',
 ];
 
-test('非只读恰好 26 条：risk 分层与 MUTATING_TOOL_NAMES 必须是同一份事实', () => {
+test('非只读恰好 23 条：risk 分层与 MUTATING_TOOL_NAMES 必须是同一份事实', () => {
   assert.deepStrictEqual([...MUTATING_TOOL_NAMES].sort(), EXPECTED.slice().sort());
   const flagged = AGENT_TOOLS.filter(t => t.risk !== 'read').map(t => t.name).sort();
   assert.deepStrictEqual(flagged, EXPECTED.slice().sort(), 'risk 与集合必须是同一份事实');
