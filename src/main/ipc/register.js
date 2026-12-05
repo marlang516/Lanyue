@@ -50,6 +50,7 @@ function handle(channel, fn) {
     try {
       return _envelope(await fn(event, ...r.args));
     } catch (e) {
+      logger.error(`[ipc] invoke 通道 handler 失败 (${channel}):`, (e && e.stack) || (e && e.message) || e);
       return { [ENVELOPE_KEY]: 1, ok: false, error: (e && e.message) || String(e) };
     }
   });
