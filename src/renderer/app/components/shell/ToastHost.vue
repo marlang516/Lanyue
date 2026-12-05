@@ -2,6 +2,7 @@
 import { toastState, dismiss } from '../../core/toast';
 import type { ToastType } from '../../core/toast';
 import Icon from '../common/Icon.vue';
+import { t } from '../../core/i18n';
 
 /** 提示档位 → 图标名（未知档位在模板里回退为 info） */
 const ICONS: Readonly<Record<ToastType, string>> = {
@@ -19,7 +20,7 @@ const ICONS: Readonly<Record<ToastType, string>> = {
         >
           <Icon :name="ICONS[it.type] || 'info'" :size="15" class="ic" />
           <span class="msg">{{ it.message }}</span>
-          <button class="x" aria-label="关闭提示" @click="dismiss(it.id)">
+          <button class="x" :aria-label="t('shell.toastClose')" @click="dismiss(it.id)">
             <Icon name="x" :size="12" />
           </button>
         </div>

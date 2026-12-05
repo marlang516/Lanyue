@@ -142,13 +142,25 @@ export const settings = reactive<SettingsState>({
   },
 });
 
-export const TABS: readonly { id: string; label: string; icon: string }[] = Object.freeze([
-  { id: 'appearance', label: '外观', icon: 'palette' },
-  { id: 'playback', label: '播放', icon: 'equalizer' },
-  { id: 'download', label: '下载', icon: 'download' },
-  { id: 'accounts', label: '账号', icon: 'cloud' },
-  { id: 'advanced', label: '高级', icon: 'shield' },
-  { id: 'about', label: '关于', icon: 'info' },
+/** 设置页侧栏标签 */
+export interface SettingsTab {
+  id: string;
+  /**
+   * 标签的**词典键**，不是文案本身。
+   * 模块级常量在加载时只求值一次：把中文写死在这里，语言切到 English
+   * 后侧栏还是中文。渲染时再取词（`t(tab.labelKey)`）才会跟着变。
+   */
+  labelKey: string;
+  icon: string;
+}
+
+export const TABS: readonly SettingsTab[] = Object.freeze([
+  { id: 'appearance', labelKey: 'settings.appearance', icon: 'palette' },
+  { id: 'playback', labelKey: 'settings.playback', icon: 'equalizer' },
+  { id: 'download', labelKey: 'settings.download', icon: 'download' },
+  { id: 'accounts', labelKey: 'settings.accounts', icon: 'cloud' },
+  { id: 'advanced', labelKey: 'settings.advanced', icon: 'shield' },
+  { id: 'about', labelKey: 'settings.about', icon: 'info' },
 ]);
 
 export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => settings.platforms);
@@ -193,12 +205,12 @@ export function setTab(id: string): void {
 export async function chooseTheme(mode: string): Promise<void> {
   applyTheme(mode);
   settings.theme = ui.theme;
-  toast.success(mode === 'dark' ? '已切换到深色' : '已切换到浅色');
+  toast.success(mode === 'dark' ? t('toast.themeDark') : t('toast.themeLight'));
 }
 
 export async function chooseLanguage(code: string): Promise<void> {
   await setUiLanguage(code);
-  toast.success(code === 'en' ? 'Language: English' : '语言：简体中文');
+  toast.success(code === 'en' ? t('toast.languageEn') : t('toast.languageZh'));
 }
 
 /* ── 播放 ─────────────────────────────────────────────────── */
@@ -257,7 +269,7 @@ export async function chooseSaveDir(): Promise<void> {
   if (!dir) return;
   settings.saveDir = dir;
   await setPref('saveDir', dir);
-  toast.success('下载目录已更新');
+  toast.success(t('toast.saveDirUpdated'));
 }
 
 /* ── 账号 ─────────────────────────────────────────────────── */
@@ -268,7 +280,7 @@ export function toggleCookieEditor(platform: string): void {
 
 export async function saveCookie(platform: string): Promise<void> {
   const cookie = String(settings.cookieDraft[platform] || '').trim();
-  if (!cookie) { toast.warn('请先粘贴 Cookie'); return; }
+  if (!cookie) { toast.warn(t('toast.cookiePasteFirst')); return; }
   settings.busy = platform;
   try {
     const r = await call<SaveCookieResult>('saveCookie', platform, cookie);
@@ -276,12 +288,12 @@ export async function saveCookie(platform: string): Promise<void> {
       settings.cookies = await callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {});
       settings.cookieDraft[platform] = '';
       settings.cookieOpen[platform] = false;
-      toast.success(r.verify && r.verify.valid ? '已保存并验证通过' : '已保存');
+      toast.success(r.verify && r.verify.valid ? t('toast.cookieSavedVerified') : t('toast.cookieSavedPlain'));
     } else {
-      toast.error((r && r.error) || '保存失败');
+      toast.error((r && r.error) || t('toast.saveFailed'));
     }
   } catch (e) {
-    toast.error(errText(e, '保存失败'));
+    toast.error(errText(e, t('toast.saveFailed')));
   } finally {
     settings.busy = '';
   }
@@ -289,23 +301,28 @@ export async function saveCookie(platform: string): Promise<void> {
 
 export async function verifyCookie(platform: string): Promise<void> {
   const cookie = String(settings.cookieDraft[platform] || '').trim();
-  if (!cookie) { toast.warn('请先粘贴 Cookie'); return; }
+  if (!cookie) { toast.warn(t('toast.cookiePasteFirst')); return; }
   settings.busy = platform;
   try {
     const r = await callSafe<VerifyCookieResult | null>('verifyCookie', [platform, cookie], null);
-    if (r && r.valid) toast.success('Cookie 有效');
-    else toast.error((r && (r.error || 'Cookie 无效')) || 'Cookie 无效');
+    if (r && r.valid) toast.success(t('toast.cookieValid'));
+    else toast.error((r && (r.error || t('toast.cookieInvalid'))) || t('toast.cookieInvalid'));
   } finally {
     settings.busy = '';
   }
 }
 
 export async function clearCookie(platform: string): Promise<void> {
-  const ok = await confirmDialog({ title: '清除 Cookie', body: '清除后该平台需要重新登录。', danger: true, okText: '清除' });
+  const ok = await confirmDialog({
+    title: t('settings.general.clearCookieTitle'),
+    body: t('settings.general.clearCookieBody'),
+    danger: true,
+    okText: t('settings.accounts.clear'),
+  });
   if (!ok) return;
   await callSafe('clearCookie', [platform], null);
   settings.cookies = await callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {});
-  toast.success('已清除');
+  toast.success(t('toast.cleared'));
 }
 
 export async function openLogin(platform: string): Promise<void> {
@@ -314,11 +331,11 @@ export async function openLogin(platform: string): Promise<void> {
     const r = await callSafe<LoginWindowResult | null>('openLoginWindow', [platform], null);
     if (r && (r.saved || r.success)) {
       settings.cookies = await callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {});
-      toast.success('登录成功，Cookie 已保存');
+      toast.success(t('toast.loginSaved'));
     } else if (r && r.canceled) {
-      toast.info('已取消登录');
+      toast.info(t('toast.loginCanceled'));
     } else {
-      toast.warn((r && r.error) || '未获取到登录态');
+      toast.warn((r && r.error) || t('toast.loginNoState'));
     }
   } finally {
     settings.busy = '';
@@ -331,19 +348,24 @@ export async function saveTemplate({ name, path }: { name: string; path: string 
   const r = await callSafe<MutationResult | null>('saveDownloadTemplate', [{ name, path }], null);
   if (r && r.success) {
     await reloadTemplates();
-    toast.success('模板已保存');
+    toast.success(t('toast.templateSaved'));
   } else {
-    toast.error((r && r.error) || '保存失败');
+    toast.error((r && r.error) || t('toast.saveFailed'));
   }
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
-  const ok = await confirmDialog({ title: '删除模板', body: '确定删除这个命名模板？', danger: true, okText: '删除' });
+  const ok = await confirmDialog({
+    title: t('settings.general.deleteTemplateTitle'),
+    body: t('settings.general.deleteTemplateBody'),
+    danger: true,
+    okText: t('pl.card.delete'),
+  });
   if (!ok) return;
   const r = await callSafe<MutationResult | null>('deleteDownloadTemplate', [id], null);
   if (r && r.success !== false) {
     await reloadTemplates();
-    toast.success('模板已删除');
+    toast.success(t('toast.templateDeleted'));
   }
 }
 
@@ -351,7 +373,7 @@ export async function activateTemplate(id: string): Promise<void> {
   const r = await callSafe<MutationResult | null>('setActiveDownloadTemplate', [id], null);
   if (r && r.success !== false) {
     settings.activeTemplate = id;
-    toast.success('已设为默认模板');
+    toast.success(t('toast.templateSetDefault'));
   }
 }
 
@@ -367,22 +389,29 @@ export async function exportData(): Promise<void> {
   settings.busy = 'export';
   try {
     const r = await callSafe<MutationResult | null>('exportAllData', [], null);
-    if (r && r.success) toast.success(`已导出到：${r.path || '所选位置'}`);
-    else toast.error((r && r.error) || '导出失败');
+    if (r && r.success) {
+      toast.success(t('toast.exportDone', { path: r.path || t('settings.general.exportFallbackLocation') }));
+    } else {
+      toast.error((r && r.error) || t('toast.exportFailedShort'));
+    }
   } finally {
     settings.busy = '';
   }
 }
 
 export async function importData(): Promise<void> {
-  const ok = await confirmDialog({ title: '导入数据', body: '导入会合并现有歌单/历史/偏好，是否继续？', okText: '选择文件并导入' });
+  const ok = await confirmDialog({
+    title: t('settings.advanced.importData'),
+    body: t('settings.general.importDataBody'),
+    okText: t('settings.general.importDataOk'),
+  });
   if (!ok) return;
   settings.busy = 'import';
   try {
     const r = await callSafe<MutationResult | null>('importAllData', [], null);
-    if (r && r.success) { toast.success('导入完成'); await loadSettings(); }
+    if (r && r.success) { toast.success(t('toast.importDone')); await loadSettings(); }
     else if (r && r.canceled) { /* 用户取消 */ }
-    else toast.error((r && r.error) || '导入失败');
+    else toast.error((r && r.error) || t('toast.importFailedShort'));
   } finally {
     settings.busy = '';
   }
@@ -395,10 +424,10 @@ export async function checkUpdate(): Promise<void> {
   try {
     const r = await callSafe<MutationResult | null>('checkForUpdate', [], null);
     if (r && r.success) {
-      settings.updateMsg = '检查完成：有新版本时会提示下载';
-      toast.success('检查完成');
+      settings.updateMsg = t('settings.general.updateCheckDone');
+      toast.success(t('toast.updateCheckDone'));
     } else {
-      settings.updateMsg = (r && r.error) || '检查失败';
+      settings.updateMsg = (r && r.error) || t('settings.general.updateCheckFailed');
       toast.error(settings.updateMsg);
     }
   } finally {
@@ -410,15 +439,19 @@ export async function downloadUpdate(): Promise<void> {
   settings.busy = 'update';
   try {
     const r = await callSafe<MutationResult | null>('downloadUpdate', [], null);
-    if (r && r.success) toast.success('更新已下载，可重启安装');
-    else toast.error((r && r.error) || '下载失败');
+    if (r && r.success) toast.success(t('toast.updateDownloaded'));
+    else toast.error((r && r.error) || t('download.failed'));
   } finally {
     settings.busy = '';
   }
 }
 
 export async function restartInstall(): Promise<void> {
-  const ok = await confirmDialog({ title: '重启并安装', body: '应用将立即退出并安装更新。', okText: '重启安装' });
+  const ok = await confirmDialog({
+    title: t('settings.advanced.restartInstall'),
+    body: t('settings.general.restartInstallBody'),
+    okText: t('settings.general.restartInstallOk'),
+  });
   if (!ok) return;
   await callSafe('restartAndInstall', [], null);
 }

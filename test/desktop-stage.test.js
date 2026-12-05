@@ -322,6 +322,7 @@ test('主窗口舞台和全屏歌词在投射时走便宜档，桌面页仍是�
   assert.match(desk, /body\.stage-wall \.control-bar \{ display: none !important; \}/);
   assert.doesNotMatch(desk, /\.focus\s*\(/);
   assert.doesNotMatch(desk, /setWallpaper|SystemParametersInfo|IDesktopWallpaper/);
-  assert.match(bar, /舞台投桌面/);
+  // 文案已迁到语言包，断言盯键（盯中文字面量会在文案改字时假红）
+  assert.match(bar, /player\.desktopStage/);
   assert.match(bar, /setDesktopStage/);
 });

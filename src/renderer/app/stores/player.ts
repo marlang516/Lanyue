@@ -44,6 +44,7 @@ import { addRecent } from '../core/recent';
 import { pickHeartbeatSongs, slimHeartbeatSong } from '../core/heartbeatPick';
 import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
 import { toast } from '../core/toast';
+import { t } from '../core/translate';
 import { lyrics as lyricsState, loadFor as loadLyricsFor, forDesktop, activeLineIndex } from './lyrics';
 import {
   lyricDisplaySeconds,
@@ -353,7 +354,7 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
   if (keepEl.paused) {
     const pending = keepEl.play();
     if (pending && typeof pending.catch === 'function') {
-      pending.catch((e) => { if (!isBenignPlayError(e)) player.error = '恢复播放失败'; });
+      pending.catch((e) => { if (!isBenignPlayError(e)) player.error = t('player.errorResumeFailed'); });
     }
   }
   player.playing = true;
@@ -469,7 +470,7 @@ function createBoundAudio(): HTMLAudioElement {
     // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
     if (coldSeal && a !== activeEl) return;
     if (a !== activeEl) return;
-    player.error = '播放失败：音源不可达或已过期';
+    player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
     player.playing = false;
   });
   bindMediaHandlers();
@@ -705,7 +706,7 @@ function updateMediaSession(song: Song | null, changed: boolean): void {
   if (changed) {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: song?.title || '未在播放',
+        title: song?.title || t('player.playing'),
         artist: song?.artist || '',
         album: song?.album || '',
         artwork: song?.cover ? [{ src: song.cover }] : [],
@@ -820,8 +821,8 @@ function syncOutputs(force = false): void {
     time: `${fmtClock(player.progress)} / ${fmtClock(player.duration)}`,
   };
   if (changed) {
-    payload.title = song ? song.title : '未在播放';
-    payload.artist = song ? (song.artist || '未知艺术家') : '—';
+    payload.title = song ? song.title : t('player.playing');
+    payload.artist = song ? (song.artist || t('pl.row.unknownArtist')) : '—';
     payload.cover = song?.cover || '';
     payload.quality = player.quality;
   }
@@ -1160,7 +1161,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       } else if (!(switching && activeEl && activeEl.src)) {
         player.playing = false;
       }
-      player.error = errorMessage(e) || (s.filePath ? '本地文件播放失败' : '播放异常');
+      player.error = errorMessage(e) || (s.filePath ? t('player.errorLocalFile') : t('player.errorUnexpected'));
     }
   } finally {
     if (reqId === _reqSeq) coldSeal = false;
@@ -1262,7 +1263,7 @@ async function playPreparedOrCold(
     const quality = player.quality;
     const options = switching ? switchSourceOptions(avoidSource) : null;
     if (switching && !options) {
-      player.error = '没有其他可用音源';
+      player.error = t('player.errorNoOtherSource');
       return false;
     }
     const pending = options
@@ -1275,7 +1276,7 @@ async function playPreparedOrCold(
       : await pending;
     if (reqId !== _reqSeq) return false;
     if (!('fileUrl' in resolved) || !resolved.fileUrl) {
-      player.error = 'error' in resolved && resolved.error ? resolved.error : '无可用音源';
+      player.error = 'error' in resolved && resolved.error ? resolved.error : t('player.errorNoSource');
       return false;
     }
     notePlaySource(s, resolved, !holdCurrent);
@@ -1326,7 +1327,7 @@ export function togglePlay(): void {
     if (player.current) void playSong(player.current);
     return;
   }
-  if (a.paused) a.play().catch((e) => { if (!isBenignPlayError(e)) player.error = '恢复播放失败'; });
+  if (a.paused) a.play().catch((e) => { if (!isBenignPlayError(e)) player.error = t('player.errorResumeFailed'); });
   else a.pause();
 }
 
@@ -1654,7 +1655,7 @@ export function next(auto = false): void {
     activeEl.muted = false;
     applyAudibleVolume(activeEl);
     activeEl.play().catch((e) => {
-      if (!isBenignPlayError(e)) player.error = '播放失败';
+      if (!isBenignPlayError(e)) player.error = t('player.errorPlayFailed');
     });
     return;
   }

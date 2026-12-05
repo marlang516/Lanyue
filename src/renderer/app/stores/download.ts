@@ -8,6 +8,7 @@ import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { call, callSafe, on } from '../core/bridge';
 import { toast, errText } from '../core/toast';
+import { t } from '../core/i18n';
 import type {
   DownloadErrorEvent,
   DownloadHistoryItem,
@@ -102,7 +103,7 @@ export function initDownloads(): void {
     if (!e) return;
     const taskId = e.taskId || e.id;
     const item = downloads.queue.find((q) => q.taskId === taskId);
-    if (item) item.error = e.error || e.message || '下载失败';
+    if (item) item.error = e.error || e.message || t('download.failed');
   });
 }
 
@@ -115,13 +116,13 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 
 export async function cancelDownload(taskId: string): Promise<void> {
   const r = await callSafe<QueueMutationResult | null>('cancelDownload', [taskId], null);
-  if (!r || !r.canceled) toast.warn('取消失败：任务可能已结束');
+  if (!r || !r.canceled) toast.warn(t('toast.cancelFailed'));
 }
 
 export async function retryDownload(taskId: string): Promise<void> {
   const r = await callSafe<QueueMutationResult | null>('retryDownload', [taskId], null);
-  if (r && r.ok) toast.success('已重新排队');
-  else toast.error((r && r.error) || '重试失败');
+  if (r && r.ok) toast.success(t('toast.requeued'));
+  else toast.error((r && r.error) || t('toast.retryFailed'));
 }
 
 export async function removeQueueItem(taskId: string): Promise<void> {
@@ -139,12 +140,12 @@ export async function togglePauseQueue(): Promise<void> {
 
 export async function clearFinished(): Promise<void> {
   const r = await callSafe<QueueMutationResult | null>('clearFinishedQueue', [], null);
-  if (r) toast.success(`已清理 ${r.removed} 个已完成任务`);
+  if (r) toast.success(t('toast.clearedFinished', { count: r.removed }));
 }
 
 export async function clearAll(): Promise<void> {
   const r = await callSafe<QueueMutationResult | null>('clearAllQueue', [], null);
-  if (r) toast.success(`已清空 ${r.removed} 个任务`);
+  if (r) toast.success(t('toast.dlClearedAll', { count: r.removed }));
 }
 
 /* ── 历史 ─────────────────────────────────────────────────── */
@@ -167,7 +168,7 @@ export async function loadHistory(page: number = downloads.history.page): Promis
     h.total = Number(r && r.total) || 0;
     h.deadEntries = Array.isArray(r && r.deadEntries) ? (r.deadEntries as DownloadHistoryItem[]) : [];
   } catch (e) {
-    h.error = errText(e, '读取历史失败');
+    h.error = errText(e, t('download.historyLoadFailed'));
   } finally {
     h.loading = false;
   }
@@ -195,7 +196,7 @@ export async function clearHistory(): Promise<void> {
   downloads.history.items = [];
   downloads.history.total = 0;
   downloads.stats = await callSafe<HistoryStats | null>('getHistoryStats', [], null);
-  toast.success('下载历史已清空');
+  toast.success(t('toast.historyCleared'));
 }
 
 async function refreshHistoryAfterMutation(): Promise<void> {

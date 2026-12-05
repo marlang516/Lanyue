@@ -154,17 +154,18 @@ test(' 主进程不再自带第二份媒体键清单', () => {
     '这些 accelerator 字面量又回到主进程源码了（改一处漏一处的老毛病）：' + leaked.join(', '));
 });
 
-// 语言包随旧层搬到 app/core/lang/：快捷键词条仍在语言包里（设置页接线没了，
-// 词条本身留着），这里只守「zh/en 成对」这一半 —— 一侧漏翻仍会在英文界面露裸串。
-test(' 快捷键词条 zh/en 成对（语言包是唯一事实来源）', () => {
+// 旧层的「快捷键设置页」随旧层整层删掉了，新层没有这个界面 ——
+// 那些词条留在语言包里就是死条目（阶段 2 的语言包守卫会把死条目判红）。
+// 这里改成盯两件事：包里不再有快捷键死条目；语言包两侧始终成对。
+test(' 快捷键词条不留死条目；语言包两侧始终成对（唯一事实来源）', () => {
   const zh = JSON.parse(read('src/renderer/app/core/lang/zh.json'));
   const en = JSON.parse(read('src/renderer/app/core/lang/en.json'));
   const keys = Object.keys(zh).filter((k) => /^settings\.general\.shortcut/.test(k) || k === 'settings.general.globalShortcuts');
-  assert.ok(keys.length >= 5, '语言包里几乎没有快捷键相关词条（' + keys.length + '）');
-  const missing = keys.filter((k) => typeof en[k] !== 'string' || en[k].length === 0);
-  assert.deepStrictEqual(missing, [], 'en 缺这些快捷键词条：' + missing.join(', '));
-  const extra = Object.keys(en).filter((k) => /^settings\.general\.shortcut/.test(k) && !(k in zh));
-  assert.deepStrictEqual(extra, [], 'en 多出这些快捷键词条：' + extra.join(', '));
+  assert.deepStrictEqual(keys, [], '新层没有快捷键设置页，语言包里的快捷键词条是死条目：' + keys.join(', '));
+  const missing = Object.keys(zh).filter((k) => typeof en[k] !== 'string' || en[k].length === 0);
+  assert.deepStrictEqual(missing, [], 'en 缺这些词条：' + missing.join(', '));
+  const extra = Object.keys(en).filter((k) => !(k in zh));
+  assert.deepStrictEqual(extra, [], 'en 多出这些词条：' + extra.join(', '));
 });
 
 test(' 显示/隐藏窗口是主进程内动作，不借道新 IPC 通道', () => {

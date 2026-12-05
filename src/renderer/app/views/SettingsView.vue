@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import {
   settings, TABS, loadSettings, setTab,
   chooseTheme, chooseLanguage, chooseQuality, changeVolume, changeRate,
@@ -12,7 +12,6 @@ import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
 import { player } from '../stores/player';
 import { lyrics } from '../stores/lyrics';
-import { qualityLabel } from '../core/format';
 import { promptDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
@@ -23,12 +22,33 @@ onMounted(loadSettings);
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+/**
+ * 当前音质 → 词典文案。
+ * core/format.ts 的 qualityLabel 返回中文（那个文件不归本任务改），
+ * 这里就地映射到词典，英文界面才不会漏中文。
+ */
+const qualityText = computed(() => {
+  const raw = String(player.quality || '');
+  const q = raw.toLowerCase();
+  if (q === 'hq') return t('settings.playback.qualityHq');
+  if (q === 'lossless') return t('settings.playback.qualityLossless');
+  if (q === 'standard') return t('settings.playback.qualityStandard');
+  return raw || t('settings.playback.qualityStandard');
+});
+
+/** 交叉档位标签：0 档在 core/crossfade.ts 里写死成「关」，这里换成词典文案 */
+const crossfadeLabel = (ms: number) => (ms ? crossfadeStepLabel(ms) : t('settings.playback.off'));
+
 async function newTemplate() {
-  const name = await promptDialog({ title: '新建命名模板', inputLabel: '模板名称', placeholder: '例如：歌手-歌名' });
+  const name = await promptDialog({
+    title: t('settings.general.templateNewTitle'),
+    inputLabel: t('settings.general.templateNameLabel'),
+    placeholder: t('settings.general.templateNamePlaceholder'),
+  });
   if (!name) return;
   const path = await promptDialog({
-    title: '模板格式',
-    inputLabel: '路径模板（可用变量 {artist} {album} {title} {source} {year} {track} {ext}）',
+    title: t('settings.general.templateFormatTitle'),
+    inputLabel: t('settings.general.templateFormatLabel'),
     placeholder: '{artist}/{album}/{title}.{ext}',
   });
   if (!path) return;
@@ -55,18 +75,18 @@ function onHeartbeatToggle(e: Event) {
 <template>
   <div class="stv">
     <aside class="side ly-card">
-      <h2>设置</h2>
+      <h2>{{ t('settings.title') }}</h2>
       <button
-        v-for="t in TABS" :key="t.id"
-        class="navb" :class="{ on: settings.tab === t.id }"
-        @click="setTab(t.id)"
+        v-for="tab in TABS" :key="tab.id"
+        class="navb" :class="{ on: settings.tab === tab.id }"
+        @click="setTab(tab.id)"
       >
-        <Icon :name="t.icon" :size="16" />
-        <span>{{ t.label }}</span>
+        <Icon :name="tab.icon" :size="16" />
+        <span>{{ t(tab.labelKey) }}</span>
       </button>
       <div class="foot">
-        <span>揽乐 {{ settings.version || ui.appVersion || 'v2' }}</span>
-        <small>重构版界面</small>
+        <span>{{ t('app.title') }} {{ settings.version || ui.appVersion || 'v2' }}</span>
+        <small>{{ t('settings.general.rebuiltUi') }}</small>
       </div>
     </aside>
 
@@ -77,60 +97,64 @@ function onHeartbeatToggle(e: Event) {
 
       <!-- 外观 -->
       <template v-else-if="settings.tab === 'appearance'">
-        <h3>外观</h3>
-        <p class="hint">主题与界面语言会立即生效，并写入偏好。</p>
+        <h3>{{ t('settings.appearance') }}</h3>
+        <p class="hint">{{ t('settings.appearance.hint') }}</p>
 
         <div class="group">
-          <h4>主题</h4>
+          <h4>{{ t('settings.general.theme') }}</h4>
           <div class="cards two">
             <button class="opt" :class="{ on: ui.theme === 'light' }" :aria-pressed="ui.theme === 'light'" @click="chooseTheme('light')">
               <span class="swatch light"></span>
-              <b>浅色</b>
-              <small>极光玻璃 · 明亮</small>
+              <b>{{ t('settings.general.theme.light') }}</b>
+              <small>{{ t('settings.appearance.lightDesc') }}</small>
             </button>
             <button class="opt" :class="{ on: ui.theme === 'dark' }" :aria-pressed="ui.theme === 'dark'" @click="chooseTheme('dark')">
               <span class="swatch dark"></span>
-              <b>深色</b>
-              <small>极光玻璃 · 夜间</small>
+              <b>{{ t('settings.appearance.dark') }}</b>
+              <small>{{ t('settings.appearance.darkDesc') }}</small>
             </button>
           </div>
         </div>
 
         <div class="group">
-          <h4>界面语言</h4>
+          <h4>{{ t('settings.appearance.languageTitle') }}</h4>
           <div class="row">
-            <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'zh' }" :aria-pressed="ui.lang === 'zh'" @click="chooseLanguage('zh')">简体中文</button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'en' }" :aria-pressed="ui.lang === 'en'" @click="chooseLanguage('en')">English</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'zh' }" :aria-pressed="ui.lang === 'zh'" @click="chooseLanguage('zh')">{{ t('settings.appearance.langZh') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'en' }" :aria-pressed="ui.lang === 'en'" @click="chooseLanguage('en')">{{ t('settings.appearance.langEn') }}</button>
           </div>
         </div>
       </template>
 
       <!-- 播放 -->
       <template v-else-if="settings.tab === 'playback'">
-        <h3>播放</h3>
-        <p class="hint">音质与音量直接作用于当前播放器；歌词偏移用于修正整首歌的字幕时差。</p>
+        <h3>{{ t('settings.playback') }}</h3>
+        <p class="hint">{{ t('settings.playback.hint') }}</p>
 
         <div class="group">
-          <h4>默认音质</h4>
+          <h4>{{ t('settings.general.defaultQuality') }}</h4>
           <div class="row">
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'standard' }" :aria-pressed="settings.playQuality === 'standard'" @click="chooseQuality('standard')">标准 128k</button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'hq' }" :aria-pressed="settings.playQuality === 'hq'" @click="chooseQuality('hq')">高品质 320k</button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'lossless' }" :aria-pressed="settings.playQuality === 'lossless'" @click="chooseQuality('lossless')">无损 FLAC</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'standard' }" :aria-pressed="settings.playQuality === 'standard'" @click="chooseQuality('standard')">{{ t('settings.policy.q.standard') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'hq' }" :aria-pressed="settings.playQuality === 'hq'" @click="chooseQuality('hq')">{{ t('settings.policy.q.hq') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': settings.playQuality === 'lossless' }" :aria-pressed="settings.playQuality === 'lossless'" @click="chooseQuality('lossless')">{{ t('settings.policy.q.lossless') }}</button>
           </div>
-          <p class="hint">当前：{{ qualityLabel(player.quality) }}</p>
+          <p class="hint">{{ t('settings.playback.currentQuality', { q: qualityText }) }}</p>
         </div>
 
         <div class="group">
-          <h4>音量</h4>
+          <h4>{{ t('settings.playback.volume') }}</h4>
           <div class="row sl">
-            <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" aria-label="音量" @input="onVolumeInput" />
+            <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" :aria-label="t('settings.playback.volume')" @input="onVolumeInput" />
             <span class="val">{{ Math.round(player.volume * 100) }}%</span>
           </div>
         </div>
 
+        <!--
+          无缝交叉：交叉档位仅保留以兼容已有偏好；不会启用两首歌重叠淡入淡出，
+          单源交接由下方设置独立控制。
+        -->
         <div class="group">
-          <h4>无缝交叉</h4>
-          <p class="hint">交叉档位仅保留以兼容已有偏好；不会启用两首歌重叠淡入淡出，单源交接由下方设置独立控制。</p>
+          <h4>{{ t('settings.playback.crossfade') }}</h4>
+          <p class="hint">{{ t('settings.playback.crossfadeHint') }}</p>
           <div class="row">
             <button
               v-for="ms in CROSSFADE_STEPS"
@@ -139,70 +163,73 @@ function onHeartbeatToggle(e: Event) {
               :class="{ 'ly-btn-primary': player.crossfadeMs === ms }"
               :aria-pressed="player.crossfadeMs === ms"
               @click="changeCrossfade(ms)"
-            >{{ crossfadeStepLabel(ms) }}</button>
+            >{{ crossfadeLabel(ms) }}</button>
           </div>
         </div>
 
+        <!-- 单源交接：与交叉档位并列，打开后这一次切歌不再重叠。 -->
         <div class="group">
-          <h4>单源交接</h4>
-          <p class="hint">打开后，下一首在备用元素上静音预热，交接时只让一首出声，两首不会叠在一起。随机、还没预热好、或剩下的时间不够时，仍立刻切换。关掉则始终硬切。</p>
+          <h4>{{ t('settings.playback.handoff') }}</h4>
+          <p class="hint">{{ t('settings.playback.handoffHint') }}</p>
           <div class="row">
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': !player.singleSourceHandoff }"
               :aria-pressed="!player.singleSourceHandoff"
               @click="changeHandoff(false)"
-            >关</button>
+            >{{ t('settings.playback.off') }}</button>
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': player.singleSourceHandoff }"
               :aria-pressed="player.singleSourceHandoff"
               @click="changeHandoff(true)"
-            >开</button>
+            >{{ t('settings.playback.on') }}</button>
           </div>
         </div>
 
+        <!-- 封面微尘：默认关闭，只在正在出声时叠在现有舞台上。 -->
         <div class="group">
-          <h4>封面微尘</h4>
-          <p class="hint">在播放舞台和全屏歌词的封面周围，轻轻漂一点光点，跟着播放起伏。默认关闭，画面与现在一样。打开「舞台投桌面」时，同一层会出现在现有的那一扇桌面窗上；主窗口这时少画一些，不另开窗口。</p>
+          <h4>{{ t('settings.playback.coverDust') }}</h4>
+          <p class="hint">{{ t('settings.playback.coverDustHint') }}</p>
           <div class="row">
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': !player.coverParticles }"
               :aria-pressed="!player.coverParticles"
               @click="changeCoverParticles(false)"
-            >关</button>
+            >{{ t('settings.playback.off') }}</button>
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': player.coverParticles }"
               :aria-pressed="player.coverParticles"
               @click="changeCoverParticles(true)"
-            >开</button>
+            >{{ t('settings.playback.on') }}</button>
           </div>
         </div>
 
+        <!-- 舞台频谱：默认关闭，只在正在出声时叠在现有舞台上。 -->
         <div class="group">
-          <h4>舞台频谱</h4>
-          <p class="hint">播放时，在播放舞台和全屏歌词上轻轻铺一层很淡的频谱，跟着正在出声的这首起伏。默认关闭。打开「舞台投桌面」时，同一层出现在现有的那一扇桌面窗上，不改系统壁纸，也不挡住歌词和关闭按钮。</p>
+          <h4>{{ t('settings.playback.stageSpectrum') }}</h4>
+          <p class="hint">{{ t('settings.playback.stageSpectrumHint') }}</p>
           <div class="row">
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': !player.spectrumAtmosphere }"
               :aria-pressed="!player.spectrumAtmosphere"
               @click="changeSpectrumAtmosphere(false)"
-            >关</button>
+            >{{ t('settings.playback.off') }}</button>
             <button
               class="ly-btn ly-btn-sm"
               :class="{ 'ly-btn-primary': player.spectrumAtmosphere }"
               :aria-pressed="player.spectrumAtmosphere"
               @click="changeSpectrumAtmosphere(true)"
-            >开</button>
+            >{{ t('settings.playback.on') }}</button>
           </div>
         </div>
 
         <!--
           心动模式：队列播完后自动续播相似歌曲。
-          状态用原生 checkbox 表达，不另写「开/关」：语言包里没有这两个词条，
+          状态用原生 checkbox 表达，不另写「开/关」：勾选态本身就是开关状态，
           写死中文会让英文界面漏中文（文案只许有一个家）。
         -->
         <div class="group">
@@ -217,51 +244,52 @@ function onHeartbeatToggle(e: Event) {
         </div>
 
         <div class="group">
-          <h4>播放速度</h4>
+          <!-- 播放速度 -->
+          <h4>{{ t('settings.playback.speed') }}</h4>
           <div class="row">
             <button v-for="r in RATES" :key="r" class="ly-btn ly-btn-sm" :class="{ 'ly-btn-primary': player.rate === r }" @click="changeRate(r)">{{ r }}x</button>
           </div>
         </div>
 
         <div class="group">
-          <h4>歌词偏移</h4>
+          <h4>{{ t('settings.playback.lyricOffset') }}</h4>
           <div class="row">
             <button class="ly-btn ly-btn-sm" @click="changeLyricOffset(-500)">-0.5s</button>
             <span class="val">{{ (lyrics.offsetMs / 1000).toFixed(1) }}s</span>
             <button class="ly-btn ly-btn-sm" @click="changeLyricOffset(500)">+0.5s</button>
-            <span class="hint">正数表示歌词提前</span>
+            <span class="hint">{{ t('settings.playback.lyricOffsetHint') }}</span>
           </div>
         </div>
       </template>
 
       <!-- 下载 -->
       <template v-else-if="settings.tab === 'download'">
-        <h3>下载</h3>
+        <h3>{{ t('settings.download') }}</h3>
 
         <div class="group">
-          <h4>下载目录</h4>
+          <h4>{{ t('settings.general.downloadDir') }}</h4>
           <div class="row">
-            <span class="path">{{ settings.saveDir || settings.defaultDir || '未设置（使用系统音乐目录）' }}</span>
-            <button class="ly-btn" @click="chooseSaveDir">选择目录</button>
+            <span class="path">{{ settings.saveDir || settings.defaultDir || t('settings.download.dirNotSet') }}</span>
+            <button class="ly-btn" @click="chooseSaveDir">{{ t('settings.download.chooseDir') }}</button>
           </div>
         </div>
 
         <div class="group">
-          <h4>命名模板</h4>
+          <h4>{{ t('settings.download.templateTitle') }}</h4>
           <div class="tpls">
-            <div v-for="t in settings.templates" :key="t.id" class="tpl" :class="{ on: settings.activeTemplate === t.id }">
+            <div v-for="tpl in settings.templates" :key="tpl.id" class="tpl" :class="{ on: settings.activeTemplate === tpl.id }">
               <div class="tpltx">
-                <b>{{ t.name }}</b>
-                <small>{{ t.subpath || t.path }}</small>
+                <b>{{ tpl.name }}</b>
+                <small>{{ tpl.subpath || tpl.path }}</small>
               </div>
-              <button v-if="settings.activeTemplate !== t.id" class="ly-btn ly-btn-sm" @click="activateTemplate(t.id)">设为默认</button>
-              <span v-else class="ly-tag ly-tag-ok">默认</span>
-              <button class="ly-btn ly-btn-sm ly-btn-danger" @click="deleteTemplate(t.id)">删除</button>
+              <button v-if="settings.activeTemplate !== tpl.id" class="ly-btn ly-btn-sm" @click="activateTemplate(tpl.id)">{{ t('settings.download.setDefault') }}</button>
+              <span v-else class="ly-tag ly-tag-ok">{{ t('settings.download.defaultBadge') }}</span>
+              <button class="ly-btn ly-btn-sm ly-btn-danger" @click="deleteTemplate(tpl.id)">{{ t('pl.card.delete') }}</button>
             </div>
-            <div v-if="!settings.templates.length" class="hint">还没有模板，新建一个来统一文件命名。</div>
+            <div v-if="!settings.templates.length" class="hint">{{ t('settings.download.noTemplates') }}</div>
           </div>
           <div class="row">
-            <button class="ly-btn ly-btn-primary" @click="newTemplate"><Icon name="plus" :size="14" /> 新建模板</button>
+            <button class="ly-btn ly-btn-primary" @click="newTemplate"><Icon name="plus" :size="14" /> {{ t('settings.general.newTemplate') }}</button>
           </div>
         </div>
 
@@ -269,29 +297,29 @@ function onHeartbeatToggle(e: Event) {
 
       <!-- 账号 -->
       <template v-else-if="settings.tab === 'accounts'">
-        <h3>账号与 Cookie</h3>
-        <p class="hint">Cookie 经系统安全存储加密保存；这里只显示脱敏片段。</p>
+        <h3>{{ t('settings.accounts.cookieTitle') }}</h3>
+        <p class="hint">{{ t('settings.accounts.cookieHint') }}</p>
 
         <div class="accounts">
           <div v-for="p in settings.platforms" :key="p.id" class="acc">
             <div class="acc-head">
               <div class="acc-name">
                 <b>{{ p.name }}</b>
-                <span class="ly-tag" :class="cookieState(p) ? 'ly-tag-ok' : ''">{{ cookieState(p) ? '已登录' : '未登录' }}</span>
+                <span class="ly-tag" :class="cookieState(p) ? 'ly-tag-ok' : ''">{{ cookieState(p) ? t('settings.accounts.loggedIn') : t('settings.accounts.notLoggedIn') }}</span>
               </div>
               <div class="acc-acts">
-                <button class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="openLogin(p.id)">登录获取</button>
-                <button class="ly-btn ly-btn-sm" @click="toggleCookieEditor(p.id)">粘贴 Cookie</button>
-                <button v-if="cookieState(p)" class="ly-btn ly-btn-sm ly-btn-danger" @click="clearCookie(p.id)">清除</button>
+                <button class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="openLogin(p.id)">{{ t('settings.accounts.loginGet') }}</button>
+                <button class="ly-btn ly-btn-sm" @click="toggleCookieEditor(p.id)">{{ t('settings.accounts.pasteCookie') }}</button>
+                <button v-if="cookieState(p)" class="ly-btn ly-btn-sm ly-btn-danger" @click="clearCookie(p.id)">{{ t('settings.accounts.clear') }}</button>
               </div>
             </div>
             <div v-if="cookieState(p)" class="acc-cookie">{{ settings.cookies[p.id] }}</div>
 
             <div v-if="settings.cookieOpen[p.id]" class="editor">
-              <textarea v-model="settings.cookieDraft[p.id]" class="ly-input cookiebox" rows="4" placeholder="粘贴完整 Cookie 字符串"></textarea>
+              <textarea v-model="settings.cookieDraft[p.id]" class="ly-input cookiebox" rows="4" :placeholder="t('settings.accounts.cookiePlaceholder')"></textarea>
               <div class="row">
-                <button class="ly-btn ly-btn-primary ly-btn-sm" :disabled="settings.busy === p.id" @click="saveCookie(p.id)">保存</button>
-                <button class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="verifyCookie(p.id)">验证</button>
+                <button class="ly-btn ly-btn-primary ly-btn-sm" :disabled="settings.busy === p.id" @click="saveCookie(p.id)">{{ t('settings.accounts.save') }}</button>
+                <button class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="verifyCookie(p.id)">{{ t('settings.accounts.verify') }}</button>
               </div>
             </div>
           </div>
@@ -300,30 +328,30 @@ function onHeartbeatToggle(e: Event) {
 
       <!-- 高级 -->
       <template v-else-if="settings.tab === 'advanced'">
-        <h3>高级</h3>
+        <h3>{{ t('settings.advanced') }}</h3>
 
         <div class="group">
-          <h4>数据备份</h4>
+          <h4>{{ t('settings.advanced.backupTitle') }}</h4>
           <div class="row">
             <button class="ly-btn" :disabled="settings.busy === 'export'" @click="exportData">
-              <Icon name="download" :size="14" /> 导出全部数据
+              <Icon name="download" :size="14" /> {{ t('settings.advanced.exportAll') }}
             </button>
             <button class="ly-btn" :disabled="settings.busy === 'import'" @click="importData">
-              <Icon name="upload" :size="14" /> 导入数据
+              <Icon name="upload" :size="14" /> {{ t('settings.advanced.importData') }}
             </button>
           </div>
-          <p class="hint">导出包含歌单、收藏、历史、订阅与偏好，不包含音频文件本身。</p>
+          <p class="hint">{{ t('settings.advanced.exportHint') }}</p>
         </div>
 
         <div class="group">
-          <h4>软件更新</h4>
+          <h4>{{ t('settings.advanced.updateTitle') }}</h4>
           <div class="row">
             <button class="ly-btn ly-btn-primary" :disabled="settings.checking" @click="checkUpdate">
               <Icon name="refresh" :size="14" :class="{ spin: settings.checking }" />
-              {{ settings.checking ? '检查中…' : '检查更新' }}
+              {{ settings.checking ? t('settings.advanced.checking') : t('settings.about.checkUpdate') }}
             </button>
-            <button class="ly-btn" :disabled="settings.busy === 'update'" @click="downloadUpdate">下载更新</button>
-            <button class="ly-btn" @click="restartInstall">重启并安装</button>
+            <button class="ly-btn" :disabled="settings.busy === 'update'" @click="downloadUpdate">{{ t('settings.advanced.downloadUpdate') }}</button>
+            <button class="ly-btn" @click="restartInstall">{{ t('settings.advanced.restartInstall') }}</button>
           </div>
           <p v-if="settings.updateMsg" class="hint">{{ settings.updateMsg }}</p>
           <!--
@@ -338,41 +366,35 @@ function onHeartbeatToggle(e: Event) {
         <McpPanel />
 
         <div class="group">
-          <h4>安全说明</h4>
-          <p class="hint">
-            渲染层不接触 Node 与文件系统：所有文件操作、取流与外部窗口都经主进程白名单通道。
-            Cookie 与 API Key 使用系统安全存储，不会写入普通配置文件。
-          </p>
+          <h4>{{ t('settings.advanced.securityTitle') }}</h4>
+          <p class="hint">{{ t('settings.advanced.securityHint') }}</p>
         </div>
       </template>
 
       <!-- 关于 -->
       <template v-else>
-        <h3>关于揽乐</h3>
+        <h3>{{ t('settings.about.title') }}</h3>
         <div class="about">
           <div class="logo">揽</div>
           <div>
-            <h2>揽乐</h2>
-            <p class="hint">多平台音乐聚合下载器 · 重构版界面（Vue 3 + T3 极光玻璃）</p>
+            <h2>{{ t('app.title') }}</h2>
+            <p class="hint">{{ t('settings.about.tagline') }}</p>
             <div class="row">
-              <span class="ly-tag">版本 {{ settings.version || ui.appVersion || '—' }}</span>
+              <span class="ly-tag">{{ t('settings.about.version', { v: settings.version || ui.appVersion || '—' }) }}</span>
               <span class="ly-tag">Electron</span>
               <span class="ly-tag">Vue 3</span>
             </div>
           </div>
         </div>
         <div class="group">
-          <h4>聚合平台</h4>
+          <h4>{{ t('settings.about.platforms') }}</h4>
           <div class="row wrap">
             <span v-for="p in settings.platforms" :key="p.id" class="ly-tag">{{ p.name }}</span>
           </div>
         </div>
         <div class="group">
-          <h4>致谢</h4>
-          <p class="hint">
-            本项目仅用于个人学习与合法授权的音乐管理。请遵守各平台服务条款，
-            不要用于分发受版权保护的内容。
-          </p>
+          <h4>{{ t('settings.about.thanks') }}</h4>
+          <p class="hint">{{ t('settings.about.thanksText') }}</p>
         </div>
       </template>
     </section>

@@ -5,6 +5,7 @@
  * 封面字段可能是 cover/pic/albumCover），所有视图必须先过 normalizeSong，
  * 否则「同一首歌两个 key」会让收藏/去重/播放高亮全部漂移。
  */
+import { t } from './translate';
 
 /**
  * 平台原始歌曲：字段名各平台不一致，值一律 unknown，
@@ -67,7 +68,7 @@ export function normalizeSong(raw: unknown): Song | null {
   const r = raw as SongLike;
   const id = r.id ?? r.songId ?? r.songmid ?? '';
   const source = r.source ?? r.platform ?? '';
-  const title = r.title ?? r.name ?? r.songName ?? '未命名';
+  const title = r.title ?? r.name ?? r.songName ?? t('pl.merge.unnamed');
   const artist = r.artist ?? r.singer ?? r.artists ?? '';
   const album = r.album ?? r.albumName ?? '';
   const cover = r.cover ?? r.pic ?? r.albumCover ?? r.coverUrl ?? '';
@@ -81,7 +82,7 @@ export function normalizeSong(raw: unknown): Song | null {
     ...(r as Record<string, unknown>),
     id: String(id),
     source: String(source),
-    title: String(title || '未命名'),
+    title: String(title || t('pl.merge.unnamed')),
     artist: Array.isArray(artist) ? artist.join(' / ') : String(artist || ''),
     album: String(album || ''),
     cover: cover ? String(cover) : '',

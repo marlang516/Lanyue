@@ -3,6 +3,7 @@
  * 组件只调用 toast.success / error / info；渲染由 components/shell/ToastHost.vue 负责。
  */
 import { reactive } from 'vue';
+import { t } from './translate';
 
 /** 视觉/语义档位，ToastHost 据此着色 */
 export type ToastType = 'info' | 'success' | 'warn' | 'error';
@@ -55,7 +56,7 @@ export const toast = {
 };
 
 /** 错误对象 → 可读文案（IPC reject / 业务 error 字段都兼容） */
-export function errText(e: unknown, fallback = '操作失败'): string {
+export function errText(e: unknown, fallback = t('toast.commonFailed')): string {
   if (!e) return fallback;
   if (typeof e === 'string') return e;
   if (typeof e === 'object') {

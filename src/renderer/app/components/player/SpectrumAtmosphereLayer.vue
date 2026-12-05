@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { copySoundingFrequency, player } from '../../stores/player';
 import {
   followBands,
@@ -69,7 +69,33 @@ function clearCanvas(): void {
   el.setAttribute('data-spectrum-atmosphere', 'off');
 }
 
+/**
+ * 逐帧循环只在「真的要画」的时候占着：
+ *   · 计划不可见（开关关掉 / 没在出声 / 减弱动效）—— 画了没人看
+ *   · 窗口不可见 —— 后台窗口不该烧 CPU
+ * 以前不可见时每 200ms 醒一次空转，暂停一下 CPU 就下不来；
+ * 现在直接停帧，等状态变化再接回来。
+ */
+function stopLoop(): void {
+  if (raf) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  if (wait) {
+    window.clearTimeout(wait);
+    wait = 0;
+  }
+}
+
+function startLoop(): void {
+  if (!alive || raf || wait) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!planNow().visible) return;
+  raf = requestAnimationFrame(loop);
+}
+
 function loop(now: number): void {
+  raf = 0;
   if (!alive) return;
   const plan = planNow();
   if (!plan.visible) {
@@ -79,10 +105,7 @@ function loop(now: number): void {
       cleared = true;
       last = -1;
     }
-    wait = window.setTimeout(() => {
-      wait = 0;
-      if (alive) raf = requestAnimationFrame(loop);
-    }, 200);
+    stopLoop();
     return;
   }
   cleared = false;
@@ -104,15 +127,33 @@ function loop(now: number): void {
   raf = requestAnimationFrame(loop);
 }
 
+function onVisibility(): void {
+  if (document.visibilityState === 'hidden') {
+    stopLoop();
+    return;
+  }
+  startLoop();
+}
+
 onMounted(() => {
   motionMq.addEventListener('change', onMotion);
-  raf = requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', onVisibility);
+  startLoop();
 });
+
+/** 开关、出声、投射、减弱动效变了就重算一次计划：该画就接着画，不该画就停 */
+watch(
+  [() => player.spectrumAtmosphere, () => player.playing, () => player.desktopStage, reduced, () => props.surface],
+  () => {
+    if (planNow().visible) startLoop();
+    else stopLoop();
+  },
+);
 
 onBeforeUnmount(() => {
   alive = false;
-  cancelAnimationFrame(raf);
-  window.clearTimeout(wait);
+  stopLoop();
+  document.removeEventListener('visibilitychange', onVisibility);
   motionMq.removeEventListener('change', onMotion);
 });
 </script>

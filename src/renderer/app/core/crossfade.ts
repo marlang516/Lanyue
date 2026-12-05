@@ -37,6 +37,7 @@
  *   2. 通过注入的 setGain 回调请求引擎设置某实例的**交叉增益**
  * 实际音量 = 用户音量 × 交叉增益（由引擎合成），引擎仍是唯一写手。
  */
+import { t } from './translate';
 
 /** 交叉淡入淡出的编排状态 */
 export type CrossfadeState = 'idle' | 'preloading' | 'fading' | 'settled' | 'aborted';
@@ -204,7 +205,7 @@ export const CROSSFADE_PREF_KEY = 'crossfadeMs';
 /** 与 fadeStageLabel 同形：关 / 0.5s / 1s / 2s */
 export function crossfadeStepLabel(ms: number): string {
   const n = +ms;
-  return n ? (n / 1000) + 's' : '关';
+  return n ? (n / 1000) + 's' : t('common.off');
 }
 
 /**

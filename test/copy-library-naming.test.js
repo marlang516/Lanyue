@@ -47,5 +47,9 @@ test('用户可见文案零「音乐库」——它叫曲库（新渲染层全�
 
 test('本地曲库视图写「本地曲库」（侧栏导航、词条、视图标题同名）', () => {
   const view = fs.readFileSync(path.join(APP, 'views', 'LibraryView.vue'), 'utf8');
-  assert.ok(view.includes('本地曲库'), '本地曲库视图标题应写「本地曲库」');
+  // 文案已迁进语言包：断言改成两件事 —— 视图用的是哪个词条键，
+  // 以及那个键的中文确实是「本地曲库」（盯中文字面量会在文案改字时假红）。
+  const zh = JSON.parse(fs.readFileSync(path.join(APP, 'core', 'lang', 'zh.json'), 'utf8'));
+  assert.ok(view.includes("t('library.tabFiles')"), '本地曲库视图标题应走 library.tabFiles 词条');
+  assert.equal(zh['library.tabFiles'], '本地曲库');
 });

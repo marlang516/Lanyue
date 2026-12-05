@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { dialogState, settleDialog } from '../../core/dialog';
 import { useModalAccessibility } from '../../composables/useModalAccessibility';
+import { t } from '../../core/i18n';
 import Icon from '../common/Icon.vue';
 
 const inputEl = ref<HTMLInputElement | null>(null);
@@ -18,7 +19,7 @@ useModalAccessibility(
   <Teleport to="body">
     <Transition name="dlg">
       <div v-if="dialogState.open" class="mask" @mousedown.self="settleDialog(false)">
-        <div ref="dialogEl" class="dlg ly-card" role="dialog" aria-modal="true" :aria-label="dialogState.title || '提示'" tabindex="-1">
+        <div ref="dialogEl" class="dlg ly-card" role="dialog" aria-modal="true" :aria-label="dialogState.title || t('shell.dialogLabel')" tabindex="-1">
           <div class="hd">
             <span class="ico" :class="{ danger: dialogState.danger }">
               <Icon :name="dialogState.danger ? 'warning' : 'info'" :size="17" />

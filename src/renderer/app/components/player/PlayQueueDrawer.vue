@@ -6,6 +6,7 @@ import {
 } from '../../stores/player';
 import { fmtDurationMs, platformName } from '../../core/format';
 import { toast } from '../../core/toast';
+import { t } from '../../core/i18n';
 import { useModalAccessibility } from '../../composables/useModalAccessibility';
 import Icon from '../common/Icon.vue';
 
@@ -31,12 +32,12 @@ function playAt(i: number): void {
 function removeAt(i: number, e: MouseEvent): void {
   e.stopPropagation();
   removeFromQueue(i);
-  toast.info('已从队列移除');
+  toast.info(t('toast.queueRemoved'));
 }
 
 function clear(): void {
   clearQueue();
-  toast.info('播放队列已清空');
+  toast.info(t('toast.queueCleared'));
   persistQueue();
 }
 
@@ -77,19 +78,22 @@ function dropBrokenImg(e: Event): void {
   <Teleport to="body">
     <Transition name="qd">
       <div v-if="player.queueOpen" class="mask" @mousedown.self="close">
-        <aside ref="drawerEl" class="drawer ly-card" role="dialog" aria-modal="true" aria-label="播放队列" tabindex="-1">
+        <aside ref="drawerEl" class="drawer ly-card" role="dialog" aria-modal="true" :aria-label="t('player.queue.title')" tabindex="-1">
           <header class="hd">
             <div>
-              <h3>播放队列</h3>
-              <p>{{ player.queue.length }} 首 · {{ player.queueIdx + 1 > player.queue.length ? 0 : player.queueIdx + 1 }} 正在播放</p>
+              <h3>{{ t('player.queue.title') }}</h3>
+              <p>{{ t('player.queue.status', {
+                n: player.queue.length,
+                m: player.queueIdx + 1 > player.queue.length ? 0 : player.queueIdx + 1,
+              }) }}</p>
             </div>
-            <button class="ly-icon-btn" title="关闭" aria-label="关闭" @click="close"><Icon name="x" /></button>
+            <button class="ly-icon-btn" :title="t('home.close')" :aria-label="t('home.close')" @click="close"><Icon name="x" /></button>
           </header>
 
           <div class="body">
             <div v-if="!player.queue.length" class="ly-empty">
-              <Icon name="queue" /><b>队列为空</b>
-              <p>在任意列表点「加入播放队列」</p>
+              <Icon name="queue" /><b>{{ t('player.queue.emptyBrief') }}</b>
+              <p>{{ t('player.queue.addHint') }}</p>
             </div>
 
             <div v-else class="qlist">
@@ -102,7 +106,10 @@ function dropBrokenImg(e: Event): void {
                 @drop.prevent="onDrop(i)"
                 @dragend="onDragEnd"
               >
-                <button class="qplay" type="button" :aria-label="`播放 ${s.title} - ${s.artist || '未知歌手'}`" @click="playAt(i)">
+                <button class="qplay" type="button" :aria-label="t('player.playSongAria', {
+                  title: s.title,
+                  artist: s.artist || t('common.unknownArtist'),
+                })" @click="playAt(i)">
                   <span class="grip" aria-hidden="true"><Icon name="grip" :size="12" /></span>
                   <span class="idx" aria-hidden="true">{{ i === currentIdx && player.playing ? '▶' : String(i + 1).padStart(2, '0') }}</span>
                   <span class="cov" :class="{ ph: !s.cover }">
@@ -111,11 +118,11 @@ function dropBrokenImg(e: Event): void {
                   </span>
                   <span class="tx">
                     <span class="t">{{ s.title }}</span>
-                    <span class="a">{{ s.artist || '未知歌手' }} · {{ platformName(s.source) }}</span>
+                    <span class="a">{{ s.artist || t('common.unknownArtist') }} · {{ platformName(s.source) }}</span>
                   </span>
                   <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
                 </button>
-                <button class="ly-icon-btn danger" title="移除" aria-label="移除" @click="removeAt(i, $event)">
+                <button class="ly-icon-btn danger" :title="t('player.queue.remove')" :aria-label="t('player.queue.remove')" @click="removeAt(i, $event)">
                   <Icon name="x" :size="13" />
                 </button>
               </div>
@@ -124,9 +131,9 @@ function dropBrokenImg(e: Event): void {
 
           <footer class="ft">
             <button class="ly-btn ly-btn-sm" :disabled="!player.queue.length" @click="clear">
-              <Icon name="trash" :size="13" /> 清空队列
+              <Icon name="trash" :size="13" /> {{ t('player.queue.clearAll') }}
             </button>
-            <span class="hint">拖动条目可调整顺序</span>
+            <span class="hint">{{ t('player.queue.dragHint') }}</span>
           </footer>
         </aside>
       </div>

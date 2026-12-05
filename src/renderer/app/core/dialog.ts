@@ -9,6 +9,7 @@
  * （桌面端栈式弹窗会让焦点与 Esc 处理互相打架，旧层为此踩过坑）。
  */
 import { reactive } from 'vue';
+import { t } from './translate';
 
 /** confirm：确定/取消；prompt：确认后返回输入值，取消返回 null */
 export type DialogKind = 'confirm' | 'prompt';
@@ -47,8 +48,9 @@ export const dialogState = reactive<DialogState>({
   kind: 'confirm', // confirm | prompt
   title: '',
   body: '',
-  okText: '确定',
-  cancelText: '取消',
+  // 默认文案在 openDialog 里按当前语言取；这里留空避免模块加载时定死语言。
+  okText: '',
+  cancelText: '',
   danger: false,
   inputLabel: '',
   inputValue: '',
@@ -67,8 +69,8 @@ function openDialog(opts: DialogOptions): Promise<unknown> {
       kind: opts.kind || 'confirm',
       title: opts.title || '',
       body: opts.body || '',
-      okText: opts.okText || '确定',
-      cancelText: opts.cancelText || '取消',
+      okText: opts.okText || t('common.confirm'),
+      cancelText: opts.cancelText || t('local.cancel'),
       danger: !!opts.danger,
       inputLabel: opts.inputLabel || '',
       inputValue: opts.value ?? '',
@@ -87,7 +89,7 @@ export function promptDialog(opts: DialogOptions = {}): Promise<string | null> {
 }
 
 export function alertDialog(opts: DialogOptions = {}): Promise<boolean> {
-  return openDialog({ kind: 'confirm', okText: '知道了', cancelText: '', ...opts }) as Promise<boolean>;
+  return openDialog({ kind: 'confirm', okText: t('common.gotIt'), cancelText: '', ...opts }) as Promise<boolean>;
 }
 
 /** 由 DialogHost 调用 */

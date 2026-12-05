@@ -7,6 +7,7 @@
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { call, callSafe } from '../core/bridge';
+import { t } from '../core/i18n';
 import {
   DISCOVER_FEED_CAPS,
   collectDiscoverBundles,
@@ -20,6 +21,7 @@ import type {
   DiscoverPlatformGroup,
   DiscoverSectionExpand,
   DiscoverSectionMeta,
+  DiscoverSection,
   DiscoverSectionState,
   HomeSectionResult,
   PlatformInfo,
@@ -30,50 +32,59 @@ export const DISCOVER_SECTIONS: readonly DiscoverPlatformGroup[] = Object.freeze
   {
     plat: 'netease',
     sections: [
-      { sec: 'netease.tops', title: '飙升榜', kind: 'list' as const },
-      { sec: 'netease.hot', title: '热歌榜', kind: 'list' as const },
-      { sec: 'netease.new', title: '新歌榜', kind: 'list' as const },
-      { sec: 'netease.original', title: '原创榜', kind: 'list' as const },
-      { sec: 'netease.playlists', title: '推荐歌单', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'netease.tops', titleKey: 'home.subtab.tops', kind: 'list' as const },
+      { sec: 'netease.hot', titleKey: 'home.subtab.hot', kind: 'list' as const },
+      { sec: 'netease.new', titleKey: 'home.subtab.new', kind: 'list' as const },
+      { sec: 'netease.original', titleKey: 'home.subtab.original', kind: 'list' as const },
+      { sec: 'netease.playlists', titleKey: 'home.subtab.playlists', kind: 'list' as const, expand: 'playlist' as const },
     ],
   },
   {
     plat: 'qq',
     sections: [
-      { sec: 'qq.recommend', title: '个性化推荐', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.official', title: '官方歌单', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.classic', title: '经典歌单', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.love', title: '情歌歌单', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.ktv', title: 'KTV热歌', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.top', title: '热歌榜', kind: 'list' as const },
-      { sec: 'qq.new', title: '内地新歌', kind: 'list' as const },
+      { sec: 'qq.recommend', titleKey: 'home.section.recommend', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'qq.official', titleKey: 'home.section.official', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'qq.classic', titleKey: 'home.section.classic', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'qq.love', titleKey: 'home.section.love', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'qq.ktv', titleKey: 'home.section.ktv', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'qq.top', titleKey: 'home.subtab.hot', kind: 'list' as const },
+      { sec: 'qq.new', titleKey: 'home.section.mainlandNew', kind: 'list' as const },
       // 热门电台只有台站列表，没有把一台电台收成歌曲的现成接口。
       // 留下这个分区会回到卡片网格，所以发现页不放它。
-      { sec: 'qq.singers', title: '热门歌手', kind: 'list' as const, expand: 'singer' as const },
+      { sec: 'qq.singers', titleKey: 'home.section.hotSingers', kind: 'list' as const, expand: 'singer' as const },
     ],
   },
   {
     plat: 'bilibili',
     sections: [
-      { sec: 'bilibili.ranking', title: '音乐区热门排行', kind: 'list' as const, showSource: true },
+      { sec: 'bilibili.ranking', titleKey: 'home.section.musicRanking', kind: 'list' as const, showSource: true },
     ],
   },
   {
     plat: 'kugou',
     sections: [
-      { sec: 'kugou.tops', title: '飙升榜', kind: 'list' as const },
-      { sec: 'kugou.hot', title: '网络热歌榜', kind: 'list' as const },
-      { sec: 'kugou.short', title: '短视频热歌榜', kind: 'list' as const },
-      { sec: 'kugou.top500', title: 'TOP500', kind: 'list' as const },
-      { sec: 'kugou.playlists', title: '推荐歌单', kind: 'list' as const, expand: 'playlist' as const },
+      { sec: 'kugou.tops', titleKey: 'home.subtab.tops', kind: 'list' as const },
+      { sec: 'kugou.hot', titleKey: 'home.section.netHot', kind: 'list' as const },
+      { sec: 'kugou.short', titleKey: 'home.section.shortVideoHot', kind: 'list' as const },
+      { sec: 'kugou.top500', titleKey: 'home.section.top500', kind: 'list' as const },
+      { sec: 'kugou.playlists', titleKey: 'home.subtab.playlists', kind: 'list' as const, expand: 'playlist' as const },
     ],
   },
 ]);
 
-export const HERO_TAGS: readonly string[] = Object.freeze([
-  '周杰伦', '林俊杰', '五月天', 'Taylor Swift', '轻音乐', '钢琴曲', 'LoFi Hip Hop',
-]);
-
+/**
+ * 分区标题按当前语言求值。
+ *
+ * 键跟着分区走（注册表里的 titleKey），不在这里再维护一张 sec → 键的表 ——
+ * 两处都写就一定会有一处忘改，而漏改的后果是
+ * 「切到 English，发现页整排中文标题」——那就不叫「切语言」了。
+ *
+ * 为什么榜单名要跟着语言切：语言包里本来就有 home.subtab.* 这组词条
+ * （飙升榜 → Trending），即「榜单名可翻译」早就有先例。
+ */
+function resolveTitles(sections: readonly DiscoverSectionMeta[]): DiscoverSection[] {
+  return sections.map((sec) => ({ ...sec, title: t(sec.titleKey) }));
+}
 /** 发现页状态 */
 interface DiscoverState {
   platforms: PlatformInfo[];
@@ -117,8 +128,8 @@ export const activePlatformMeta: ComputedRef<DiscoverPlatformGroup> = computed(
     || { plat: discover.activePlat, sections: [] },
 );
 
-export function platformSections(plat: string): readonly DiscoverSectionMeta[] {
-  return (DISCOVER_SECTIONS.find((p) => p.plat === plat) || { sections: [] }).sections;
+export function platformSections(plat: string): readonly DiscoverSection[] {
+  return resolveTitles((DISCOVER_SECTIONS.find((p) => p.plat === plat) || { sections: [] }).sections);
 }
 
 export function sectionState(sec: string): DiscoverSectionState {
@@ -128,7 +139,7 @@ export function sectionState(sec: string): DiscoverSectionState {
   return discover.sections[sec];
 }
 
-export function activeSection(plat: string = discover.activePlat): DiscoverSectionMeta | null {
+export function activeSection(plat: string = discover.activePlat): DiscoverSection | null {
   const list = platformSections(plat);
   const chosen = discover.activeSec[plat];
   return list.find((s) => s.sec === chosen) || list[0] || null;
@@ -173,15 +184,15 @@ export async function ensureSection(sec: string, force = false): Promise<void> {
       const data: unknown[] = Array.isArray(r.data) ? r.data : [];
       const songs = await songsForSection(sec, data);
       st.data = songs;
-      st.error = songs.length ? '' : '该区块暂无内容（平台可能暂时不可用）';
+      st.error = songs.length ? '' : t('home.sectionUnavailable');
     } else {
       st.data = [];
-      st.error = (r && r.error) || '加载失败';
+      st.error = (r && r.error) || t('home.loadFailed');
     }
     st.loaded = true;
   } catch (e) {
     st.data = [];
-    st.error = errMessage(e) || '加载失败';
+    st.error = errMessage(e) || t('home.loadFailed');
     st.loaded = true;
   } finally {
     st.loading = false;

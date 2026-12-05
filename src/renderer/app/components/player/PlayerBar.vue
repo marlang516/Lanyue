@@ -10,13 +10,19 @@ import { lyrics } from '../../stores/lyrics';
 import { playlists, isFavorite, toggleFavorite } from '../../stores/playlist';
 import { callSafe } from '../../core/bridge';
 import { fmtDuration, pct, platformName } from '../../core/format';
+import { t } from '../../core/i18n';
 import Icon from '../common/Icon.vue';
 
 const MODE_ICON: Readonly<Record<PlayMode, string>> = {
   order: 'list', 'list-loop': 'repeat', single: 'repeatOne', shuffle: 'shuffle',
 };
-const MODE_LABEL: Readonly<Record<PlayMode, string>> = {
-  order: '顺序播放', 'list-loop': '列表循环', single: '单曲循环', shuffle: '随机播放',
+/**
+ * 播放模式文案。模块级常量只求值一次，直接写中文会切语言后不更新，
+ * 所以这里只放 i18n 键，文案在渲染时取（modeLabel）。
+ */
+const MODE_LABEL_KEY: Readonly<Record<PlayMode, string>> = {
+  order: 'player.modeOrder', 'list-loop': 'player.modeListLoop',
+  single: 'player.modeSingle', shuffle: 'player.modeShuffle',
 };
 const RATES: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -29,14 +35,14 @@ const canSwitchSource = computed(() => {
   return !!sourceId.value;
 });
 const sourceTitle = computed(() => (
-  sourceLabel.value ? `当前音源：${sourceLabel.value}。点击换到其他可用源` : ''
+  sourceLabel.value ? t('player.switchSourceHint', { source: sourceLabel.value }) : ''
 ));
 
 function onSwitchSource(): void {
   void switchPlaySource();
 }
 const modeIcon = computed(() => MODE_ICON[player.mode] || 'list');
-const modeLabel = computed(() => MODE_LABEL[player.mode] || '顺序播放');
+const modeLabel = computed(() => t(MODE_LABEL_KEY[player.mode] || 'player.modeOrder'));
 const progressPct = computed(() => pct(player.progress, player.duration));
 
 function onScrub(e: MouseEvent): void {
@@ -107,14 +113,14 @@ function onHeart(): void {
 <template>
   <footer class="pb ly-glass">
     <div class="left">
-      <button class="thumb" :class="{ live: player.playing, ph: !player.current?.cover }" :title="player.current ? '打开播放页' : ''" @click="openNow">
+      <button class="thumb" :class="{ live: player.playing, ph: !player.current?.cover }" :title="player.current ? t('player.openNowPlaying') : ''" @click="openNow">
         <img v-if="player.current?.cover" :src="player.current.cover" alt="" />
         <Icon v-else name="disc" :size="18" />
       </button>
       <div class="tx">
-        <div class="t" :title="player.current?.title">{{ player.current ? player.current.title : '未在播放' }}</div>
+        <div class="t" :title="player.current?.title">{{ player.current ? player.current.title : t('player.playing') }}</div>
         <div class="a">
-          <span class="who">{{ player.current ? (player.current.artist || '未知歌手') : '从列表点一首开始' }}</span>
+          <span class="who">{{ player.current ? (player.current.artist || t('common.unknownArtist')) : t('player.pickFromList') }}</span>
           <button
             v-if="player.current && sourceLabel"
             class="ly-tag src-badge"
@@ -128,7 +134,8 @@ function onHeart(): void {
       </div>
       <button
         class="ly-icon-btn heart" :class="{ on: fav }"
-        :title="fav ? '取消收藏' : '收藏'" :aria-label="fav ? '取消收藏' : '收藏'"
+        :title="fav ? t('player.favoriteRemove') : t('player.favoriteAdd')"
+        :aria-label="fav ? t('player.favoriteRemove') : t('player.favoriteAdd')"
         :disabled="!player.current" @click="onHeart"
       >
         <Icon name="heart" :size="16" />
@@ -140,16 +147,16 @@ function onHeart(): void {
         <button class="ly-icon-btn" :title="modeLabel" :aria-label="modeLabel" @click="cycleMode">
           <Icon :name="modeIcon" :size="15" />
         </button>
-        <button class="ly-icon-btn" title="上一首" aria-label="上一首" @click="prev">
+        <button class="ly-icon-btn" :title="t('player.prevSong')" :aria-label="t('player.prevSong')" @click="prev">
           <Icon name="prev" :size="14" />
         </button>
-        <button class="pp" :aria-label="player.playing ? '暂停' : '播放'" @click="togglePlay">
+        <button class="pp" :aria-label="player.playing ? t('player.pause') : t('player.play')" @click="togglePlay">
           <Icon :name="player.playing ? 'pause' : 'play'" :size="16" />
         </button>
-        <button class="ly-icon-btn" title="下一首" aria-label="下一首" @click="next()">
+        <button class="ly-icon-btn" :title="t('player.nextSong')" :aria-label="t('player.nextSong')" @click="next()">
           <Icon name="next" :size="14" />
         </button>
-        <button class="ly-icon-btn" title="播放队列" aria-label="播放队列" @click="openQueue">
+        <button class="ly-icon-btn" :title="t('player.playQueue')" :aria-label="t('player.playQueue')" @click="openQueue">
           <Icon name="queue" :size="15" />
           <span v-if="player.queue.length" class="qbadge">{{ player.queue.length }}</span>
         </button>
@@ -158,7 +165,7 @@ function onHeart(): void {
       <div class="scrub">
         <span class="time">{{ fmtDuration(player.progress) }}</span>
         <div
-          class="track" role="slider" aria-label="播放进度" tabindex="0"
+          class="track" role="slider" :aria-label="t('player.progressAria')" tabindex="0"
           :aria-valuenow="Math.min(Math.round(player.progress), Math.round(player.duration))"
           aria-valuemin="0" :aria-valuemax="Math.round(player.duration)"
           :aria-valuetext="`${fmtDuration(player.progress)} / ${fmtDuration(player.duration)}`"
@@ -174,13 +181,13 @@ function onHeart(): void {
     </div>
 
     <div class="right">
-      <select class="mini-select quality" :value="player.quality" title="音质" aria-label="音质" @change="onQuality">
+      <select class="mini-select quality" :value="player.quality" :title="t('player.quality')" :aria-label="t('player.quality')" @change="onQuality">
         <option value="standard">128K</option>
         <option value="hq">320K</option>
         <option value="lossless">FLAC</option>
       </select>
 
-      <select class="mini-select rate" :value="player.rate" title="倍速" aria-label="播放速度" @change="onRate">
+      <select class="mini-select rate" :value="player.rate" :title="t('player.speed')" :aria-label="t('player.speedAria')" @change="onRate">
         <option v-for="r in RATES" :key="r" :value="r">{{ r }}x</option>
       </select>
 
@@ -189,25 +196,25 @@ function onHeart(): void {
         <div class="vol-slider">
           <i class="vol-track" aria-hidden="true"></i>
           <i class="vol-fill" aria-hidden="true" :style="{ width: Math.round(player.volume * 100) + '%' }"></i>
-          <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" aria-label="音量" @input="onVolume" />
+          <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" :aria-label="t('player.volume')" @input="onVolume" />
         </div>
       </div>
 
-      <button class="ly-icon-btn" title="歌词" aria-label="歌词" @click="openNow">
+      <button class="ly-icon-btn" :title="t('player.lyricsTitle')" :aria-label="t('player.lyricsTitle')" @click="openNow">
         <Icon name="quote" :size="15" />
       </button>
-      <button class="ly-icon-btn" title="桌面歌词" aria-label="桌面歌词" @click="openDesktopLyric">
+      <button class="ly-icon-btn" :title="t('player.desktopLyric')" :aria-label="t('player.desktopLyric')" @click="openDesktopLyric">
         <Icon name="layers" :size="15" />
       </button>
       <button
         class="ly-icon-btn" :class="{ on: player.desktopStage }"
-        title="舞台投桌面" aria-label="舞台投桌面"
+        :title="t('player.desktopStage')" :aria-label="t('player.desktopStage')"
         :aria-pressed="player.desktopStage"
         @click="toggleDesktopStage"
       >
         <Icon name="wave" :size="15" />
       </button>
-      <button class="ly-icon-btn" title="迷你播放器" aria-label="迷你播放器" @click="openMini">
+      <button class="ly-icon-btn" :title="t('player.miniPlayer')" :aria-label="t('player.miniPlayer')" @click="openMini">
         <Icon name="external" :size="15" />
       </button>
       <span v-if="lyrics.items.length" class="ly-tag lyric-ok">LRC</span>

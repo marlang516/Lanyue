@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from '../common/Icon.vue';
 import { fmtDurationMs, qualityBadge, platformName } from '../../core/format';
 import { songKey } from '../../core/song';
+import { t } from '../../core/i18n';
+import {
+  DEFAULT_OVERSCAN,
+  SONG_ROW,
+  SONG_ROW_COMPACT,
+  computeRowScrollTop,
+  computeWindow,
+} from '../../core/virtualWindow';
+import { resolveKeyboardAction, tabIndexFor } from '../../core/listKeyboard';
 import type { SongLike } from '../../core/song';
 
 /**
@@ -42,7 +51,7 @@ const props = withDefaults(defineProps<SongTableProps>(), {
   selected: null,
   batchMode: false,
   showSource: true,
-  emptyText: '暂无歌曲',
+  emptyText: '',
   compact: false,
 });
 
@@ -59,9 +68,125 @@ function keyOf(s: SongRow): string { return songKey(s); }
 function isSel(s: SongRow): boolean { return !!(props.selected && props.selected.has(keyOf(s))); }
 function isOn(s: SongRow): boolean { return !!props.activeKey && keyOf(s) === props.activeKey; }
 
+/** 空态文案：调用方没给就用自己的默认（默认文案走 i18n，不能写死在 props 默认值里） */
+const emptyLabel = computed<string>(() => props.emptyText || t('common.emptySongs'));
+
 /** 封面加载失败时移除自身（与原内联 handler 等价，额外容忍 target 为空） */
 function dropBrokenImg(e: Event): void {
   if (e.target instanceof HTMLElement) e.target.remove();
+}
+
+/**
+ * 行 key 必须稳定：窗口化渲染时窗口会整体平移，
+ * key 一旦随下标变化，每滚一行整窗 DOM 都要重建，窗口化就白做了。
+ * 同一首歌重复出现时按出现次序加后缀，保证 key 唯一。
+ */
+const rowKeys = computed<string[]>(() => {
+  const seen = new Map<string, number>();
+  return rows.value.map((s) => {
+    const base = keyOf(s);
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    return n > 1 ? `${base}#${n}` : base;
+  });
+});
+
+/* ── 虚拟滚动：只渲染可视区 + 少量 overscan ───────────────── */
+
+/** 行度量：compact 变体的行更矮，步距也不同（实测值，见 core/virtualWindow.ts） */
+const rowMetrics = computed(() => (props.compact ? SONG_ROW_COMPACT : SONG_ROW));
+
+const scroller = ref<HTMLElement | null>(null);
+const bodyEl = ref<HTMLElement | null>(null);
+const scrollTop = ref(0);
+const viewportHeight = ref(0);
+/** 列表内容在滚动内容里的起始偏移（容器内边距） */
+const bodyOffset = ref(0);
+
+const win = computed(() => computeWindow({
+  scrollTop: scrollTop.value - bodyOffset.value,
+  viewportHeight: viewportHeight.value,
+  rowHeight: rowMetrics.value.pitch,
+  total: rows.value.length,
+  overscan: DEFAULT_OVERSCAN,
+}));
+const visible = computed(() => rows.value.slice(win.value.start, win.value.end));
+
+function onScroll(): void {
+  const el = scroller.value;
+  if (!el) return;
+  scrollTop.value = el.scrollTop;
+}
+
+/** 量一次可视区高度与内容起点；容器尺寸变了要重量 */
+function measure(): void {
+  const c = scroller.value;
+  const b = bodyEl.value;
+  if (!c || !b) return;
+  viewportHeight.value = c.clientHeight;
+  bodyOffset.value = b.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop;
+}
+
+let ro: ResizeObserver | null = null;
+onMounted(() => {
+  measure();
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(() => measure());
+    if (scroller.value) ro.observe(scroller.value);
+  }
+});
+onBeforeUnmount(() => {
+  ro?.disconnect();
+  ro = null;
+});
+watch(() => rows.value.length, () => { nextTick(measure); });
+watch(() => props.compact, () => { nextTick(measure); });
+
+/* ── 键盘导航：roving tabindex ──────────────────────────── */
+
+const activeIndex = ref(-1);
+
+function onKeydown(e: KeyboardEvent): void {
+  const action = resolveKeyboardAction(e.key, {
+    index: activeIndex.value,
+    count: rows.value.length,
+  });
+  if (!action) return;
+  e.preventDefault();
+  if (action.type === 'activate') {
+    emit('play', action.index);
+    return;
+  }
+  if (action.type === 'clear') {
+    activeIndex.value = -1;
+    return;
+  }
+  activeIndex.value = action.index;
+  scrollIntoView(action.index);
+  focusRow(action.index);
+}
+
+/** 把目标行滚进可视区（不打断已经在可视区里的行） */
+function scrollIntoView(index: number): void {
+  const c = scroller.value;
+  if (!c) return;
+  const top = computeRowScrollTop({
+    index,
+    rowHeight: rowMetrics.value.pitch,
+    count: rows.value.length,
+    scrollTop: c.scrollTop,
+    viewportHeight: c.clientHeight,
+    bodyOffset: bodyOffset.value,
+  });
+  if (top !== c.scrollTop) c.scrollTop = top;
+}
+
+/** 焦点跟着高亮走：Tab 只停一次，方向键在行间走 */
+function focusRow(index: number): void {
+  nextTick(() => {
+    const el = bodyEl.value?.querySelector<HTMLElement>(`[data-row-index="${index}"]`);
+    el?.focus();
+  });
 }
 </script>
 
@@ -69,53 +194,64 @@ function dropBrokenImg(e: Event): void {
   <div class="song-table" :class="{ compact }">
     <div v-if="!rows.length" class="ly-empty">
       <Icon name="music" />
-      <b>{{ emptyText }}</b>
-      <p>换个关键词，或检查平台是否可用</p>
+      <b>{{ emptyLabel }}</b>
+      <p>{{ t('common.emptySongsHint') }}</p>
     </div>
 
-    <div v-else class="rows">
-      <div
-        v-for="(s, i) in rows" :key="keyOf(s) + '-' + i"
-        class="row" :class="{ on: isOn(s), sel: isSel(s) }"
-        @dblclick="emit('play', i)"
-      >
-        <label v-if="batchMode" class="pick" @click.stop>
-          <input type="checkbox" :checked="isSel(s)" @change="emit('select', s)" />
-        </label>
-        <span v-else class="idx">
-          <span v-if="isOn(s)" class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <template v-else>{{ String(i + 1).padStart(2, '0') }}</template>
-        </span>
+    <div
+      v-else class="rows" ref="scroller"
+      @scroll.passive="onScroll" @keydown="onKeydown"
+    >
+      <div class="vbody" ref="bodyEl" :style="{ height: win.totalHeight + 'px' }">
+        <div
+          v-for="(s, k) in visible"
+          :key="rowKeys[win.start + k]"
+          class="row"
+          :class="{ on: isOn(s), sel: isSel(s), kb: win.start + k === activeIndex }"
+          :style="{ top: (win.start + k) * rowMetrics.pitch + 'px', height: rowMetrics.box + 'px' }"
+          :data-row-index="win.start + k"
+          :tabindex="tabIndexFor(win.start + k, activeIndex, rows.length, win.start)"
+          @dblclick="emit('play', win.start + k)"
+          @focus="activeIndex = win.start + k"
+        >
+          <label v-if="batchMode" class="pick" @click.stop>
+            <input type="checkbox" :checked="isSel(s)" @change="emit('select', s)" />
+          </label>
+          <span v-else class="idx">
+            <span v-if="isOn(s)" class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <template v-else>{{ String(win.start + k + 1).padStart(2, '0') }}</template>
+          </span>
 
-        <div class="cover" :class="{ nocover: !s.cover }">
-          <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" @error="dropBrokenImg" />
-          <Icon v-if="!s.cover" name="music" :size="15" />
-          <button class="cover-play" type="button" :aria-label="`播放 ${s.title || '歌曲'}`" @click.stop="emit('play', i)">
-            <Icon name="play" :size="12" />
-          </button>
-        </div>
-
-        <div class="meta">
-          <div class="t" :title="s.title">{{ s.title }}</div>
-          <div class="a" :title="`${s.artist || ''}${s.album ? ' · ' + s.album : ''}`">
-            {{ s.artist || '未知歌手' }}<template v-if="s.album"> · {{ s.album }}</template>
+          <div class="cover" :class="{ nocover: !s.cover }">
+            <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" @error="dropBrokenImg" />
+            <Icon v-if="!s.cover" name="music" :size="15" />
+            <button class="cover-play" type="button" :aria-label="t('player.playSongTitleAria', { title: s.title || t('common.colSong') })" @click.stop="emit('play', win.start + k)">
+              <Icon name="play" :size="12" />
+            </button>
           </div>
-        </div>
 
-        <span class="q ly-tag" :class="{ 'ly-tag-accent': s.lossless }">{{ qualityBadge(s) }}</span>
-        <span v-if="showSource" class="src">{{ platformName(s.source) }}</span>
-        <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
+          <div class="meta">
+            <div class="t" :title="s.title">{{ s.title }}</div>
+            <div class="a" :title="`${s.artist || ''}${s.album ? ' · ' + s.album : ''}`">
+              {{ s.artist || t('common.unknownArtist') }}<template v-if="s.album"> · {{ s.album }}</template>
+            </div>
+          </div>
 
-        <div class="act">
-          <button class="ly-icon-btn" title="播放" aria-label="播放" @click.stop="emit('play', i)">
-            <Icon name="play" :size="13" />
-          </button>
-          <button class="ly-icon-btn" title="加入播放队列" aria-label="加入播放队列" @click.stop="emit('queue', s)">
-            <Icon name="plus" :size="14" />
-          </button>
-          <button class="ly-icon-btn" title="下载" aria-label="下载" @click.stop="emit('download', s)">
-            <Icon name="download" :size="14" />
-          </button>
+          <span class="q ly-tag" :class="{ 'ly-tag-accent': s.lossless }">{{ qualityBadge(s) }}</span>
+          <span v-if="showSource" class="src">{{ platformName(s.source) }}</span>
+          <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
+
+          <div class="act">
+            <button class="ly-icon-btn" :title="t('pl.row.play')" :aria-label="t('pl.row.play')" @click.stop="emit('play', win.start + k)">
+              <Icon name="play" :size="13" />
+            </button>
+            <button class="ly-icon-btn" :title="t('pl.row.enqueue')" :aria-label="t('pl.row.enqueue')" @click.stop="emit('queue', s)">
+              <Icon name="plus" :size="14" />
+            </button>
+            <button class="ly-icon-btn" :title="t('aggregate.download')" :aria-label="t('aggregate.download')" @click.stop="emit('download', s)">
+              <Icon name="download" :size="14" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -129,11 +265,13 @@ function dropBrokenImg(e: Event): void {
   display: flex; flex-direction: column; gap: 2px;
   padding: 2px 4px 4px 2px;
 }
+/* 虚拟滚动容器：高度 = 总行数 × 步距，行绝对定位在里面 */
+.vbody { position: relative; flex: none; }
 
 .row {
-  position: relative;
+  position: absolute; left: 0; right: 0;
   display: flex; align-items: center; gap: var(--sp-3);
-  min-height: 62px; padding: 7px var(--sp-3) 7px 6px;
+  padding: 7px var(--sp-3) 7px 6px;
   border-radius: var(--r-md);
   transition: background var(--dur-1) var(--ease),
               transform var(--dur-1) var(--ease),
@@ -148,6 +286,9 @@ function dropBrokenImg(e: Event): void {
 }
 .row:hover { background: var(--glass-3); transform: translateX(2px); }
 .row.sel { background: var(--accent-soft); }
+/* 键盘高亮：沿用选中那套令牌，不另起视觉风格 */
+.row.kb { background: var(--accent-soft); }
+.row.kb .t { color: var(--au-1); }
 .row.on {
   background: linear-gradient(95deg, rgba(124, 92, 255, .16), rgba(0, 198, 255, .09));
   box-shadow: inset 0 0 0 1px var(--accent-line), 0 6px 18px rgba(124, 92, 255, .12);
@@ -232,7 +373,7 @@ function dropBrokenImg(e: Event): void {
 .row:hover .act, .row.on .act { opacity: 1; }
 
 /* compact 变体：mini player / 抽屉复用，保持紧凑但沿用新视觉 */
-.compact .row { min-height: 46px; padding: 5px var(--sp-2); }
+.compact .row { padding: 5px var(--sp-2); }
 .compact .row::before { height: 18px; }
 .compact .cover { width: 34px; height: 34px; box-shadow: 0 1px 6px rgba(20, 24, 36, .1); }
 .compact .idx { width: 26px; }

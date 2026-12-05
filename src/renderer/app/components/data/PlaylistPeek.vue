@@ -7,6 +7,7 @@ import { errText, toast } from '../../core/toast';
 import { playFromList, appendToQueue } from '../../stores/player';
 import type { PlaylistSummary } from '../../stores/types';
 import { platformName } from '../../core/format';
+import { t } from '../../core/i18n';
 import { useModalAccessibility } from '../../composables/useModalAccessibility';
 import SongTable from './SongTable.vue';
 import Icon from '../common/Icon.vue';
@@ -30,7 +31,7 @@ const panelEl = ref<HTMLElement | null>(null);
 /** 关掉或改开另一个歌单后，晚到的结果不能再改当前面板。 */
 let loadSeq = 0;
 
-const title = computed(() => props.playlist?.name || '歌单');
+const title = computed(() => props.playlist?.name || t('pl.defaultTitle'));
 
 useModalAccessibility(() => props.open, panelEl, () => emit('close'));
 
@@ -43,7 +44,7 @@ async function loadSongs(): Promise<void> {
   error.value = '';
   songs.value = [];
   if (!source || !id) {
-    error.value = '无法打开这个歌单';
+    error.value = t('pl.openFailed');
     loading.value = false;
     return;
   }
@@ -51,10 +52,10 @@ async function loadSongs(): Promise<void> {
     const list = await call('getPlaylistSongs', source, id, 300);
     if (seq !== loadSeq) return;
     songs.value = normalizeSongs(list);
-    if (!songs.value.length) error.value = '歌单暂无歌曲';
+    if (!songs.value.length) error.value = t('pl.noSongs');
   } catch (e) {
     if (seq !== loadSeq) return;
-    error.value = errText(e, '加载歌单失败');
+    error.value = errText(e, t('pl.loadFailed'));
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -76,7 +77,7 @@ function playAt(i: number): void {
 function queueAll(): void {
   if (!songs.value.length) return;
   const n = appendToQueue(songs.value);
-  toast.success(`已加入播放队列 ${n} 首`);
+  toast.success(t('toast.playQueueAdded', { n }));
 }
 
 /** 封面加载失败时移除自身（与原内联 handler 等价，额外容忍 target 为空） */
@@ -97,14 +98,14 @@ function dropBrokenImg(e: Event): void {
             </div>
             <div class="tx">
               <h3>{{ title }}</h3>
-              <p>{{ platformName(playlist?.source) }}<template v-if="songs.length"> · {{ songs.length }} 首</template></p>
+              <p>{{ platformName(playlist?.source) }}<template v-if="songs.length"> · {{ t('pl.count', { n: songs.length }) }}</template></p>
             </div>
             <div class="acts">
               <button class="ly-btn ly-btn-primary" :disabled="!songs.length" @click="playAll">
-                <Icon name="play" :size="12" /> 播放全部
+                <Icon name="play" :size="12" /> {{ t('pl.playAll') }}
               </button>
-              <button class="ly-btn" :disabled="!songs.length" @click="queueAll">加入队列</button>
-              <button class="ly-icon-btn" aria-label="关闭" @click="emit('close')"><Icon name="x" /></button>
+              <button class="ly-btn" :disabled="!songs.length" @click="queueAll">{{ t('pl.enqueue') }}</button>
+              <button class="ly-icon-btn" :aria-label="t('home.close')" @click="emit('close')"><Icon name="x" /></button>
             </div>
           </header>
 
@@ -115,7 +116,7 @@ function dropBrokenImg(e: Event): void {
             <div v-else-if="error" class="ly-empty">
               <Icon name="warning" />
               <b>{{ error }}</b>
-              <button type="button" class="ly-btn ly-btn-sm" @click="loadSongs">重试</button>
+              <button type="button" class="ly-btn ly-btn-sm" @click="loadSongs">{{ t('pl.retry') }}</button>
             </div>
             <SongTable v-else :songs="songs" compact @play="playAt" />
           </div>

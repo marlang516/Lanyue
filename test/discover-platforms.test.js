@@ -60,7 +60,8 @@ test('酷我/咪咕/5sing/汽水/Audiomack 没有榜单或歌单实现，发现�
     assert.match(read(`src/api/platforms/${id}.js`), /\bsearch\s*:/);
   }
   assert.doesNotMatch(view, /暂无榜单和歌单/);
-  assert.match(read('src/renderer/app/views/SearchView.vue'), /search\.platforms/);
+  // 平台筛选项的文案由语言包提供（name / nameEn），实现在 store 里
+  assert.match(read('src/renderer/app/stores/search.ts'), /search\.platforms/);
 });
 
 test('发现页 tab 只渲染有分区的平台', () => {

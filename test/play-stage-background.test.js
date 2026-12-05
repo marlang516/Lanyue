@@ -59,7 +59,7 @@ test('正在播放时，舞台背景是当前歌曲封面，且半透明、仍�
   assert.doesNotMatch(playing, /class="(?:art|disc|cover)"/);
 
   assert.match(playing, /<b>\{\{ player\.current\.title \}\}<\/b>/);
-  assert.match(playing, /player\.current\.artist \|\| '未知歌手'/);
+  assert.match(playing, /player\.current\.artist \|\| t\('home\.unknownArtist'\)/);
   assert.match(playing, /class="meta"/);
   assert.match(playing, /class="lyrics"/);
   assert.match(playing, /lyricLines\.cur \? 'cur' : 'gap'/);
@@ -101,7 +101,7 @@ test('没有封面、封面坏了、或没在播放时，舞台退回极光空�
   );
 
   const idle = SRC.slice(SRC.indexOf('class="stage ly-card idle"'), SRC.indexOf('</aside>'));
-  assert.match(idle, /未在播放/);
+  assert.match(idle, /home\.idleTitle/);
   assert.doesNotMatch(idle, /class="wash"/);
 
   const bare = ruleBody(CSS, '.stage.bare .veil');

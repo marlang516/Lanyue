@@ -53,6 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
+      channel: ${{ steps.channel.outputs.channel }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -92,6 +93,28 @@ jobs:
           )
           if ! grep -qE "^## \[${V}\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md 里没有 ## [${V}] 条目 —— 发版必须写清用户可感知的变化"
+            exit 1
+          fi
+      # ── 版本形态 = 发布通道 ────────────────────────────────
+      # 发布节奏是「每月 1 个稳定版 + 按需补丁」。要让这两条真的成立，
+      # 预发布版本就不能被当成稳定版发出去：draft-release 里 prerelease 是
+      # **写死的 false**，于是打上 v1.2.0-beta.1 的 tag 也会被 publish 成
+      # 稳定版 —— 自动更新会把它推给所有已装用户，预发布的意义当场归零。
+      # 这里把版本形态判成通道，稳定版与预发布走两条路。
+      - id: channel
+        name: 版本形态校验（稳定版 X.Y.Z / 预发布 X.Y.Z-beta.N）
+        run: |
+          set -euo pipefail
+          V="${{ steps.check.outputs.version }}"
+          if [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+            echo "version=$V channel=stable（稳定版）"
+          elif [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(beta|rc)\.[0-9]+$ ]]; then
+            echo "channel=prerelease" >> "$GITHUB_OUTPUT"
+            echo "version=$V channel=prerelease（预发布，不进自动更新通道）"
+          else
+            echo "::error::版本号形态非法：$V"
+            echo "::error::稳定版用 X.Y.Z（每月一个），预发布用 X.Y.Z-beta.N 或 X.Y.Z-rc.N（按需补丁）"
             exit 1
           fi
 
@@ -302,7 +325,10 @@ jobs:
           name: 揽乐 v${{ needs.build.outputs.version }}
           body_path: notes.md
           draft: true          # ← 人工确认后手动 publish，这是有意的闸门
-          prerelease: false
+          # 预发布由版本形态决定（verify-version 的 channel 输出）：
+          # 写死 false 会让 vX.Y.Z-beta.N 也被 publish 成稳定版，
+          # 自动更新随即把它推给所有已装用户 —— 预发布就没有意义了。
+          prerelease: ${{ needs.verify-version.outputs.channel == 'prerelease' }}}
           files: assets/*
 
       - name: 输出下一步操作提示

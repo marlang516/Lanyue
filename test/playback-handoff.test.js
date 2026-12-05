@@ -245,10 +245,10 @@ test('生产播放器经 wire 接管取流和预热，不绕开它', () => {
 
 test('设置页保留无缝交叉档位，单源交接是旁边的另一项', () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
-  assert.match(view, /无缝交叉/);
+  assert.match(view, /settings\.playback\.crossfade'/);
   assert.match(view, /CROSSFADE_STEPS/);
   assert.match(view, /changeCrossfade/);
-  assert.match(view, /单源交接/);
+  assert.match(view, /settings\.playback\.handoff'/);
   assert.match(view, /changeHandoff/);
   assert.equal(HANDOFF_PREF_KEY, 'singleSourceHandoff');
   const prefs = read('../src/main/ipc/prefs.js');

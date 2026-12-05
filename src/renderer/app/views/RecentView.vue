@@ -3,6 +3,7 @@ import { onMounted } from 'vue';
 import { recent, loadRecent, clearRecent } from '../core/recent';
 import { player, currentKey, playFromList } from '../stores/player';
 import { confirmDialog } from '../core/dialog';
+import { t } from '../core/i18n';
 import SongTable from '../components/data/SongTable.vue';
 import Icon from '../components/common/Icon.vue';
 
@@ -13,7 +14,12 @@ function onPlay(i: number) {
 }
 
 async function onClear() {
-  const ok = await confirmDialog({ title: '清空最近播放', body: '只清空列表，不会删除任何文件。', danger: true, okText: '清空' });
+  const ok = await confirmDialog({
+    title: t('recent.clearTitle'),
+    body: t('recent.clearBody'),
+    danger: true,
+    okText: t('home.clear'),
+  });
   if (!ok) return;
   clearRecent();
 }
@@ -24,17 +30,17 @@ async function onClear() {
     <section class="head ly-card">
       <div class="htx">
         <div class="tag">RECENTLY PLAYED</div>
-        <h2>最近播放</h2>
-        <p>保留最近 {{ recent.items.length }} / 50 首，双击任意一首继续播放</p>
+        <h2>{{ t('nav.recent') }}</h2>
+        <p>{{ t('recent.hint', { n: recent.items.length, max: 50 }) }}</p>
       </div>
       <button class="ly-btn ly-btn-danger" :disabled="!recent.items.length" @click="onClear">
-        <Icon name="trash" :size="14" /> 清空
+        <Icon name="trash" :size="14" /> {{ t('home.clear') }}
       </button>
     </section>
 
     <section class="body ly-card">
       <SongTable
-        :songs="recent.items" :active-key="currentKey" empty-text="还没有播放记录"
+        :songs="recent.items" :active-key="currentKey" :empty-text="t('recent.empty')"
         @play="onPlay"
       />
     </section>

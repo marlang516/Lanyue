@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import {
   search, initSearch, doSearch, setType, setSource, cycleSort,
   toggleSelect, toggleSelectAll, selectedCount, visibleSongs, detailSongs,
+  platformsWithAll,
   openAlbum, openSinger, switchSingerTab, backToResults, goPage,
   downloadSelected, addSelectedToQueue, clearHistory, removeHistoryItem,
   downloadSongs,
@@ -11,7 +12,8 @@ import type { SearchAlbum, SearchSinger } from '../stores/types';
 import type { SongLike } from '../core/song';
 import { player, currentKey, setQuality, playFromList, appendToQueue } from '../stores/player';
 import { ui } from '../stores/ui';
-import { fmtDuration, platformName, qualityLabel } from '../core/format';
+import { fmtDuration, platformName } from '../core/format';
+import { t } from '../core/i18n';
 import { toast } from '../core/toast';
 import SongTable from '../components/data/SongTable.vue';
 import Icon from '../components/common/Icon.vue';
@@ -21,24 +23,40 @@ const showHistory = ref(false);
 const inputEl = ref<HTMLInputElement | null>(null);
 let blurTimer: ReturnType<typeof setTimeout> | undefined;
 
-const TYPES = [
-  { id: 'song', label: '单曲', icon: 'music' },
-  { id: 'album', label: '专辑', icon: 'disc' },
-  { id: 'singer', label: '歌手', icon: 'mic' },
-];
+/** 搜索类型：标签走语言包，整表随语言切换重算 */
+const TYPES = computed(() => [
+  { id: 'song', label: t('search.single'), icon: 'music' },
+  { id: 'album', label: t('search.album'), icon: 'disc' },
+  { id: 'singer', label: t('search.singer'), icon: 'mic' },
+]);
 
-const sortLabel = computed(() => ({
-  default: '默认序',
-  duration: '时长',
-  source: '来源',
-}[search.sort] || '默认序'));
+/** 排序档位 → 词条键；模块级只留键名，文字随语言切换重算 */
+const SORT_KEYS: Record<string, string> = {
+  default: 'search.sort.default',
+  duration: 'search.sort.duration',
+  source: 'search.sort.source',
+};
+
+const sortLabel = computed(() => t(SORT_KEYS[search.sort] || SORT_KEYS.default));
 
 const listForPlay = computed(() => (search.detail ? detailSongs.value : visibleSongs.value));
 
 const resultTitle = computed(() => {
-  if (search.detail) return search.detail.name;
-  return search.keyword ? `“${search.keyword}” 的搜索结果` : '搜索';
+  const d = search.detail;
+  if (d) {
+    if (d.name) return d.name;
+    return d.kind === 'album' ? t('search.album') : t('search.singer');
+  }
+  return search.keyword ? t('search.resultTitle', { kw: search.keyword }) : t('nav.search');
 });
+
+/** 快捷搜索词：文字走语言包，语言切换后跟着变 */
+const QUICK_KEYWORDS = computed(() => [
+  t('search.quick.jayChou'),
+  t('search.quick.taylorSwift'),
+  t('search.quick.lightMusic'),
+  t('search.quick.lofi'),
+]);
 
 onMounted(async () => {
   await initSearch();
@@ -115,7 +133,7 @@ function playAt(i: number) {
 
 function onQueue(song: SongLike) {
   const n = appendToQueue([song]);
-  toast.success(`已加入队列 ${n} 首`);
+  toast.success(t('search.queued', { n }));
 }
 
 async function onDownload(song: SongLike) {
@@ -156,14 +174,14 @@ function dropBrokenImg(e: Event): void {
     <!-- 搜索工具条 -->
     <section class="bar ly-card">
       <div class="row">
-        <div class="types ly-seg" role="tablist" aria-label="搜索类型">
+        <div class="types ly-seg" role="tablist" :aria-label="t('search.typeLabel')">
           <button
-            v-for="t in TYPES" :key="t.id"
-            :class="{ on: search.type === t.id }" role="tab"
-            :aria-selected="search.type === t.id"
-            @click="switchType(t.id)"
+            v-for="tp in TYPES" :key="tp.id"
+            :class="{ on: search.type === tp.id }" role="tab"
+            :aria-selected="search.type === tp.id"
+            @click="switchType(tp.id)"
           >
-            {{ t.label }}
+            {{ tp.label }}
           </button>
         </div>
 
@@ -172,25 +190,25 @@ function dropBrokenImg(e: Event): void {
           <input
             ref="inputEl"
             v-model="kwInput"
-            placeholder="搜索歌曲、歌手、专辑…（支持直接粘贴平台链接）"
-            aria-label="搜索关键词"
+            :placeholder="t('search.placeholderFull')"
+            :aria-label="t('search.keywordLabel')"
             @focus="keepHistory"
             @keydown.enter.prevent="submit"
           />
-          <button class="ly-btn ly-btn-sm ly-btn-primary" type="submit">搜索</button>
+          <button class="ly-btn ly-btn-sm ly-btn-primary" type="submit">{{ t('nav.search') }}</button>
 
           <Transition name="ly-pop">
             <div v-if="showHistory && search.history.length && !search.keyword" class="history" @mousedown.prevent>
               <header>
-                <span>最近搜索</span>
-                <button class="ly-btn ly-btn-sm ly-btn-ghost" type="button" @click="clearSearchHistory">清空</button>
+                <span>{{ t('search.historyTitle') }}</span>
+                <button class="ly-btn ly-btn-sm ly-btn-ghost" type="button" @click="clearSearchHistory">{{ t('home.clear') }}</button>
               </header>
               <div class="hlist">
                 <div v-for="h in search.history" :key="h" class="hitem">
                   <button class="hbtn" type="button" @click="pickHistory(h)">
                     <Icon name="clock" :size="13" /> {{ h }}
                   </button>
-                  <button class="hdel" type="button" aria-label="移除" @click="removeSearchHistoryItem(h)">
+                  <button class="hdel" type="button" :aria-label="t('search.removeHistory')" @click="removeSearchHistoryItem(h)">
                     <Icon name="x" :size="11" />
                   </button>
                 </div>
@@ -199,18 +217,17 @@ function dropBrokenImg(e: Event): void {
           </Transition>
         </form>
 
-        <select class="ly-input src" :value="search.source" aria-label="平台" @change="changeSource">
-          <option value="all">全部平台</option>
-          <option v-for="p in search.platforms" :key="p.id" :value="p.id">{{ p.name }}</option>
+        <select class="ly-input src" :value="search.source" :aria-label="t('search.sourceLabel')" @change="changeSource">
+          <option v-for="p in platformsWithAll" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
 
-        <select class="ly-input q" :value="player.quality" aria-label="音质" @change="changeQuality">
-          <option value="standard">{{ qualityLabel('standard') }} 128k</option>
-          <option value="hq">{{ qualityLabel('hq') }} 320k</option>
-          <option value="lossless">{{ qualityLabel('lossless') }} FLAC</option>
+        <select class="ly-input q" :value="player.quality" :aria-label="t('search.qualityLabel')" @change="changeQuality">
+          <option value="standard">{{ t('search.quality.standard') }}</option>
+          <option value="hq">{{ t('search.quality.hq') }}</option>
+          <option value="lossless">{{ t('search.quality.lossless') }}</option>
         </select>
 
-        <button class="ly-btn" :title="'排序：' + sortLabel" @click="cycleSort">
+        <button class="ly-btn" :title="t('search.sortTitle', { v: sortLabel })" @click="cycleSort">
           <Icon name="sort" :size="14" /> {{ sortLabel }}
         </button>
 
@@ -220,7 +237,7 @@ function dropBrokenImg(e: Event): void {
           :disabled="search.type !== 'song' || !!search.detail"
           @click="search.batchMode = !search.batchMode; search.selected.clear()"
         >
-          <Icon name="check" :size="14" /> 选择
+          <Icon name="check" :size="14" /> {{ t('download.select') }}
         </button>
       </div>
     </section>
@@ -230,31 +247,31 @@ function dropBrokenImg(e: Event): void {
       <header class="res-head">
         <div class="rh-tx">
           <button v-if="search.detail" class="ly-btn ly-btn-sm" @click="backToResults">
-            <Icon name="chevron-left" :size="13" /> 返回
+            <Icon name="chevron-left" :size="13" /> {{ t('search.back') }}
           </button>
           <div>
             <h2>{{ resultTitle }}</h2>
             <p v-if="search.detail">
-              {{ search.detail.kind === 'album' ? '专辑' : '歌手' }} ·
+              {{ search.detail.kind === 'album' ? t('search.album') : t('search.singer') }} ·
               {{ platformName(search.detail.source) }}
             </p>
-            <p v-else-if="search.keyword">{{ search.total }} 条结果 · {{ search.type === 'song' ? '单曲' : search.type === 'album' ? '专辑' : '歌手' }}</p>
-            <p v-else>输入关键词开始搜索，支持多平台聚合</p>
+            <p v-else-if="search.keyword">{{ t('search.resultCount', { n: search.total, type: search.type === 'song' ? t('search.single') : search.type === 'album' ? t('search.album') : t('search.singer') }) }}</p>
+            <p v-else>{{ t('search.emptyHint') }}</p>
           </div>
         </div>
 
         <div v-if="search.detail" class="rh-acts">
           <button class="ly-btn ly-btn-primary" :disabled="!detailSongs.length" @click="playAllDetail">
-            <Icon name="play" :size="12" /> 播放全部
+            <Icon name="play" :size="12" /> {{ t('search.playAll') }}
           </button>
           <button class="ly-btn" :disabled="!detailSongs.length" @click="downloadAllDetail">
-            <Icon name="download" :size="14" /> 下载全部
+            <Icon name="download" :size="14" /> {{ t('search.downloadAll') }}
           </button>
           <button
             v-if="search.detail.kind === 'singer'"
-            class="ly-btn" @click="appendToQueue(detailSongs); toast.success('已加入播放队列')"
+            class="ly-btn" @click="appendToQueue(detailSongs); toast.success(t('toast.addedToPlayQueue'))"
           >
-            <Icon name="plus" :size="14" /> 加入队列
+            <Icon name="plus" :size="14" /> {{ t('search.enqueue') }}
           </button>
         </div>
       </header>
@@ -264,11 +281,11 @@ function dropBrokenImg(e: Event): void {
         <button
           class="ly-btn ly-btn-sm" :class="{ 'ly-btn-primary': search.singerTab === 'songs' }"
           @click="switchSingerTab('songs')"
-        >热门歌曲</button>
+        >{{ t('search.singerSongs') }}</button>
         <button
           class="ly-btn ly-btn-sm" :class="{ 'ly-btn-primary': search.singerTab === 'albums' }"
           @click="switchSingerTab('albums')"
-        >全部专辑</button>
+        >{{ t('search.singerAlbums') }}</button>
       </div>
 
       <div class="res-body">
@@ -281,12 +298,12 @@ function dropBrokenImg(e: Event): void {
         <div v-else-if="search.detail && search.detail.error" class="ly-empty">
           <Icon name="warning" />
           <b>{{ search.detail.error }}</b>
-          <button class="ly-btn ly-btn-sm" @click="backToResults">返回结果</button>
+          <button class="ly-btn ly-btn-sm" @click="backToResults">{{ t('search.backToResults') }}</button>
         </div>
         <div v-else-if="!search.detail && search.error" class="ly-empty">
           <Icon name="search" />
           <b>{{ search.error }}</b>
-          <p>试试更短的关键词，或切换平台</p>
+          <p>{{ t('search.errorHint') }}</p>
         </div>
 
         <!-- 专辑详情 -->
@@ -301,7 +318,7 @@ function dropBrokenImg(e: Event): void {
         <template v-else-if="search.detail && search.detail.kind === 'singer'">
           <SongTable
             v-if="search.singerTab === 'songs'"
-            :songs="detailSongs" :active-key="currentKey" empty-text="暂无歌曲"
+            :songs="detailSongs" :active-key="currentKey" :empty-text="t('search.emptySongs')"
             @play="playAt" @queue="onQueue" @download="onDownload"
           />
           <div v-else class="album-grid">
@@ -313,7 +330,7 @@ function dropBrokenImg(e: Event): void {
               <div class="at">{{ a.title }}</div>
               <div class="am">{{ a.artist }}<template v-if="a.publishTime"> · {{ a.publishTime }}</template></div>
             </button>
-            <div v-if="!search.detail.albums?.length" class="ly-empty"><Icon name="disc" /><b>暂无专辑</b></div>
+            <div v-if="!search.detail.albums?.length" class="ly-empty"><Icon name="disc" /><b>{{ t('search.emptyAlbums') }}</b></div>
           </div>
         </template>
 
@@ -334,12 +351,12 @@ function dropBrokenImg(e: Event): void {
               </div>
               <div class="atx">
                 <div class="at">{{ a.title }}</div>
-                <div class="am">{{ a.artist }}<template v-if="a.songCount"> · {{ a.songCount }} 首</template><template v-if="a.publishTime"> · {{ a.publishTime }}</template></div>
+                <div class="am">{{ a.artist }}<template v-if="a.songCount"> · {{ t('home.trackCount', { n: a.songCount }) }}</template><template v-if="a.publishTime"> · {{ a.publishTime }}</template></div>
               </div>
               <span class="ly-tag">{{ platformName(a.source) }}</span>
               <Icon name="chevron-right" :size="14" class="arrow" />
             </button>
-            <div v-if="!search.albums.length" class="ly-empty"><Icon name="disc" /><b>没有匹配专辑</b></div>
+            <div v-if="!search.albums.length" class="ly-empty"><Icon name="disc" /><b>{{ t('search.noAlbumMatch') }}</b></div>
           </div>
 
           <div v-else class="singer-list">
@@ -350,21 +367,21 @@ function dropBrokenImg(e: Event): void {
               </div>
               <div class="atx">
                 <div class="at">{{ s.name }}</div>
-                <div class="am">歌曲 {{ s.songCount || 0 }} · 专辑 {{ s.albumCount || 0 }} · MV {{ s.mvCount || 0 }}</div>
+                <div class="am">{{ t('search.singerStats', { songs: s.songCount || 0, albums: s.albumCount || 0, mv: s.mvCount || 0 }) }}</div>
               </div>
               <span class="ly-tag">{{ platformName(s.source) }}</span>
               <Icon name="chevron-right" :size="14" class="arrow" />
             </button>
-            <div v-if="!search.singers.length" class="ly-empty"><Icon name="mic" /><b>没有匹配歌手</b></div>
+            <div v-if="!search.singers.length" class="ly-empty"><Icon name="mic" /><b>{{ t('search.noSingerMatch') }}</b></div>
           </div>
 
           <!-- 欢迎态 -->
           <div v-if="!search.keyword" class="ly-empty welcome">
             <Icon name="music" />
-            <b>输入关键词开始搜索</b>
-            <p>支持歌名、歌手、专辑，多平台同时检索</p>
+            <b>{{ t('search.welcome.text') }}</b>
+            <p>{{ t('search.welcome.hint') }}</p>
             <div class="quick">
-              <button v-for="w in ['周杰伦', 'Taylor Swift', '轻音乐', 'LoFi']" :key="w" class="ly-btn ly-btn-sm" @click="kwInput = w; submit()">{{ w }}</button>
+              <button v-for="w in QUICK_KEYWORDS" :key="w" class="ly-btn ly-btn-sm" @click="kwInput = w; submit()">{{ w }}</button>
             </div>
           </div>
         </template>
@@ -372,18 +389,18 @@ function dropBrokenImg(e: Event): void {
 
       <!-- 分页 -->
       <footer v-if="!search.detail && search.keyword && !search.loading && !search.error" class="pager">
-        <button class="ly-btn ly-btn-sm" :disabled="search.page <= 1" @click="goPage(-1)">上一页</button>
-        <span class="ly-num">第 {{ search.page }} 页</span>
-        <button class="ly-btn ly-btn-sm" :disabled="!search.hasNext" @click="goPage(1)">下一页</button>
+        <button class="ly-btn ly-btn-sm" :disabled="search.page <= 1" @click="goPage(-1)">{{ t('history.prevPage') }}</button>
+        <span class="ly-num">{{ t('search.pageNum', { n: search.page }) }}</span>
+        <button class="ly-btn ly-btn-sm" :disabled="!search.hasNext" @click="goPage(1)">{{ t('history.nextPage') }}</button>
       </footer>
 
       <!-- 批量工具栏 -->
       <footer v-if="search.batchMode && !search.detail" class="batch">
-        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= visibleSongs.length" @change="toggleSelectAll" /> 全选</label>
-        <span class="ly-num">已选 {{ selectedCount }} 首</span>
-        <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="downloadSelected">加入下载队列</button>
-        <button class="ly-btn" :disabled="!selectedCount" @click="addSelectedToQueue">加入播放队列</button>
-        <button class="ly-btn ly-btn-ghost" @click="exitBatch">退出选择</button>
+        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= visibleSongs.length" @change="toggleSelectAll" /> {{ t('search.selectAll') }}</label>
+        <span class="ly-num">{{ t('search.selected', { count: selectedCount }) }}</span>
+        <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="downloadSelected">{{ t('search.batchDownload') }}</button>
+        <button class="ly-btn" :disabled="!selectedCount" @click="addSelectedToQueue">{{ t('pl.row.enqueue') }}</button>
+        <button class="ly-btn ly-btn-ghost" @click="exitBatch">{{ t('search.exitSelect') }}</button>
       </footer>
     </section>
   </div>

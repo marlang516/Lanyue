@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { win } from '../../core/bridge';
 import Icon from '../common/Icon.vue';
+import { t } from '../../core/i18n';
 </script>
 
 <template>
-  <div class="winctrls" aria-label="窗口控制">
-    <button type="button" class="wc" title="最小化" aria-label="最小化" @click="win.minimize()">
+  <div class="winctrls" :aria-label="t('shell.windowControls')">
+    <button type="button" class="wc" :title="t('shell.minimize')" :aria-label="t('shell.minimize')" @click="win.minimize()">
       <Icon name="minimize" :size="18" />
     </button>
-    <button type="button" class="wc" title="最大化" aria-label="最大化" @click="win.maximize()">
+    <button type="button" class="wc" :title="t('shell.maximize')" :aria-label="t('shell.maximize')" @click="win.maximize()">
       <Icon name="maximize" :size="18" />
     </button>
-    <button type="button" class="wc close" title="关闭" aria-label="关闭" @click="win.close()">
+    <button type="button" class="wc close" :title="t('home.close')" :aria-label="t('home.close')" @click="win.close()">
       <Icon name="close" :size="18" />
     </button>
   </div>
