@@ -64,7 +64,7 @@ test('门禁判据模块必须被某个测试 require（否则「有判据但没
     .filter((n) => n.endsWith('.js'))
     .map((n) => fs.readFileSync(path.join(testsDir, n), 'utf8'))
     .join('\n');
-  for (const n of ['check-dead-deps.cjs', 'smoke-checks.cjs']) {
+  for (const n of ['check-dead-deps.cjs']) {
     assert.ok(fs.existsSync(path.join(SCRIPTS, n)), `${n} 不在了，请同步改这条名单`);
     assert.ok(testSrc.includes(n), `${n} 是门禁判据却没有任何测试 require 它 —— 判据自己坏掉时没人知道`);
   }
@@ -73,7 +73,7 @@ test('门禁判据模块必须被某个测试 require（否则「有判据但没
 test('判据模块导出的每个名字都得在本文件里真有定义（打错字 = 导出 undefined）', () => {
   // module.exports = { staticRefsIn } 里写错一个字母，消费者拿到 undefined，
   // 症状是「测试莫名其妙挂在别的地方」，而导出面看起来永远是绿的。
-  for (const n of ['check-dead-deps.cjs', 'smoke-checks.cjs']) {
+  for (const n of ['check-dead-deps.cjs']) {
     const src = read('scripts', n);
     const block = /module\.exports\s*=\s*\{([\s\S]*?)\}/.exec(src);
     assert.ok(block, `${n} 没有 module.exports（判据没法被测）`);

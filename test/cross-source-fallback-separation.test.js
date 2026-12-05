@@ -59,11 +59,6 @@ test('聚合 IPC handler 不引用 crossSourceEnabled / fallbackEnabled', () => 
     'aggregate-cross-source 的代表条目挑选与自动换源开关无关');
 });
 
-test('渲染层聚合视图不引用 fallbackEnabled', () => {
-  const body = read('src/renderer/js/views/aggregate.js');
-  assert.ok(!/fallbackEnabled/.test(body),
-    '聚合页的「换用另一条」提示不应被自动换源开关控制');
-});
 
 // ── 3. 行为层：开关关闭时聚合建议照常产出 ───────────────
 

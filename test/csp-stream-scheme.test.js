@@ -39,7 +39,7 @@ function directive(csp, name) {
 // ── 主窗口：有 <audio>，且在线歌确实走自定义 scheme ──────
 
 test('主窗口 media-src 必须放行流式播放 scheme（漏了 ⇒ 所有网络歌都播不出来）', () => {
-  const csp = cspOf('index.html');
+  const csp = cspOf('app/index.html');
   const media = directive(csp, 'media-src');
   assert.ok(media, 'media-src 不能缺席：缺席时按 default-src 判定，自定义 scheme 一样被拦');
   assert.ok(
@@ -65,7 +65,7 @@ test('主窗口 CSP 不得对流式 scheme 开 bypassCSP（放行 ≠ 绕过，�
 test('流式 scheme 名只在 streamRegistry 一处定义（改名时这个测试会提醒同步 CSP）', () => {
   // index.html 是 HTML 字面量，改名必须手改；这里断言两边说的是同一个名字，
   // 避免出现"协议注册叫 A、CSP 放行 B"这种静默错配。
-  const media = directive(cspOf('index.html'), 'media-src') || '';
+  const media = directive(cspOf('app/index.html'), 'media-src') || '';
   const entries = media.split(/\s+/);
   assert.ok(
     entries.includes(`${STREAM_SCHEME}:`),

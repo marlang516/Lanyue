@@ -74,8 +74,9 @@ test('消费面：src/ 里 require 增强包的唯一文件是 netease.js，老�
   assert.deepStrictEqual(oldConsumers, [], '仍有文件 require 老包：' + oldConsumers.join(', '));
 });
 
-test('vite.config.mjs：external 名单换成增强包（主进程 bundle 不得吞掉 SDK 树）', () => {
-  const vite = read('vite.config.mjs');
+test('vite.app.config.mjs：external 名单换成增强包（主进程 bundle 不得吞掉 SDK 树）', () => {
+  // 旧层删除后全仓只剩这一个构建入口（主进程/preload 的构建也搬到了它那里）。
+  const vite = read('vite.app.config.mjs');
   assert.ok(vite.includes(`'${NEW_SDK}'`), 'external 未包含增强包');
   assert.ok(!vite.includes(`'${OLD_SDK}'`), 'external 仍列着老包名');
 });

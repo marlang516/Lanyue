@@ -22,9 +22,9 @@ module.exports = {
     'dist/main/**/*',
     'dist/preload/**/*',
     'dist/renderer/**/*',
-    // 旧渲染层回退产物。主进程支持 LY_RENDERER_DIR 显式指回 dist/renderer-legacy，
-    // 但开关指向的目录若没打进包，回退就是空头承诺 —— 新层渲染故障时用户无路可退。
-    'dist/renderer-legacy/**/*',
+    // 旧渲染层的产物目录已随源码整层删除，不再携带回退产物：
+    // 主进程现在只有一个入口 dist/renderer，也没有指向其它目录的回退开关 ——
+    // 打进一份没人会加载的旧产物，只会徒增安装包体积，还让人误以为「坏了还能退回去」。
     'dist/api/**/*',
     'dist/utils/**/*',
     'dist/shared/**/*',
@@ -141,9 +141,12 @@ module.exports = {
     //   本仓库目前无任何证书配置，产物里没有这个字段。
     // ⇒ **这个开关当前不产生实际约束，更新包的真实信任根尚未收敛到自有证书。**
     //
-    // 因此：留 true 是为了证书到位那天直接生效，不是为了「现在有防护」。
-    // 改证书配置时，请同步核对 test/update-signature-guard.test.js 的 RECORDED_STATE
-    // 与设置页的常驻提示（当前显示「未启用安装包签名校验」）。
+    // 因此：留 true 不是为了「现在有防护」（现在没有），而是**不把这个开关关掉** ——
+    // 一旦关掉，将来即使配了证书也不会校验，而那时没人会记得它被关过。
+    // 状态（2026-12-04 决策）：**本项目不采购代码签名证书**，故 publisherName
+    // 不会出现，这个开关长期空转。更新信任根固定为「GitHub Releases + 官方渠道」，
+    // 第三方镜像兜底 fail-closed（无 publisherName 即拒绝切换 feed）。
+    // 设置页常驻提示（当前显示「未启用安装包签名校验」）与这条决策同口径。
     verifyUpdateCodeSignature: true,
   },
 
@@ -253,11 +256,11 @@ module.exports = {
   // 只带运行期真正执行的 Python 脚本：write_tags.py（非 MP3 格式的标签写入，
   // 见 src/utils/downloader.js 的 embedTagsWithPython）。
   //
-  // ⚠️ 不得用 `*.py` 通配（2026-11-12 实测修正）：scripts/ 下另两个 .py
-  // 都是开发期工具，src/ 里零引用，通配会把它们一起发给最终用户 ——
-  //   add-try-catch.py  给 JS 源码批量加 try/catch 的 codemod
-  //   convert_audio.py  旧转码兜底；转码链路早已直接走 ffmpeg
-  //                     （src/utils/audioConvert.js），这个脚本没人调
+  // ⚠️ 不得用 `*.py` 通配（2026-11-12 实测修正）：通配会把开发期工具一起
+  // 发给最终用户。旧渲染层整层删除后，scripts/ 下只剩这一个运行期 .py ——
+  // 另两个开发期脚本已随各自的特性一起删掉：
+  //   add-try-catch.py  给旧层 JS 批量加 try/catch 的 codemod（改造目标已不存在）
+  //   convert_audio.py  旧转码兜底（转码功能在阶段 1a 已整体删除）
   // 旧注释曾声称 convert_audio.py 是「应急转码兜底」，与代码事实不符。
   // 17 个开发期 js 脚本同样不随包分发（2026-09 审计产物卫生项）。
   extraResources: [

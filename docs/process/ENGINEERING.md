@@ -154,7 +154,7 @@ grep -o '<title>[^<]*</title>' dom.html
 探针里把 `getBoundingClientRect()` 的 `w/h/top/left`、`getComputedStyle` 的 `border-radius`/`gap`/`color`、以及 `el.children.length`（图标化必查，见 §九）写进 `document.title`。
 > 为什么：`--headless` 不能向页面注入脚本，像素只能量当前帧；把数值搬进 title 是唯一「量的最终态、且可被 grep 复核」的组合。
 
-**5.2 用 `mockApi` 复现视图。** `location.protocol` 以 `http` 开头时渲染层自动走 `src/renderer/js/mockApi.js`：`npm run build` → `python -m http.server 8080 -d dist/renderer` → 打开 `http://127.0.0.1:8080/`，得到真实布局 + 假数据，无需起 Electron。`mockApi` 是取证环境的一部分，**改了要当代码改**：`getPref` 曾恒返回 `null` ⇒ 主题停在 `:root` 青绿，而产品默认 `void` 是电青——对着预览调色、装到机器上偏一个色相；`getHomeSection` 曾恒返回空数组 ⇒ 首页每块都掉进降级态。修法就是让 mock 与真实主进程同形。
+**5.2 用 `mockApi` 复现视图（旧层机制，随旧渲染层整层删除）。** 旧层在 `location.protocol` 以 `http` 开头时渲染层自动走 mockApi（src/renderer/js/mockApi.js，已删除）：`npm run build` → `python -m http.server 8080 -d dist/renderer` → 打开 `http://127.0.0.1:8080/`，得到真实布局 + 假数据，无需起 Electron。`mockApi` 是取证环境的一部分，**改了要当代码改**：`getPref` 曾恒返回 `null` ⇒ 主题停在 `:root` 青绿，而产品默认 `void` 是电青——对着预览调色、装到机器上偏一个色相；`getHomeSection` 曾恒返回空数组 ⇒ 首页每块都掉进降级态。修法就是让 mock 与真实主进程同形。
 
 **5.3 截图取证。** 拍最终态（`--virtual-time-budget=8000` + 探针延迟 ≥2200ms）；需动效时另拍起点并在文件名标注，不用中途帧冒充终态；每张图必须能回答「看哪个元素的哪个属性 = 什么值」（不写「页面正常」）；随 `EV-<需求ID>-<n>` 贴台账或 `DELIVERY.md` §五 签收单。
 
@@ -190,7 +190,7 @@ test('<被守的规则>：违规清单必须为空', () => {
 ```
 
 三条纪律：①**先有扫描自测再断言**——`test/css-token-integrity.test.js` 首条钉「文件数 ≥100、令牌数 ≥60、`--accent-ui` 必须既被定义又被引用」，否则正则失效时门禁静默变绿（`test/toast-i18n.test.js` 用合成文本跑 5 枚自测同理）；②**判据要能抓绕法**——反引号算字面量、`'前缀' + 变量` 算、`parts.push(中文)` 再 `join` 进出线也算（`accumulatorSites`），抓不住的如实记台账并注明盲区；③**白名单精确到行且自证未过期**——`test/encoding-guard.test.js` 按 `相对路径:行号` 且要求该行是注释。
-> 为什么注释必须写「谁修过」：`test/inline-handler-escape.test.js` 记录的坑真实发生过两次（`subscriptions.js` 6 处、`ai-music.js` 1 处），更糟的是当年那条订阅新歌下载的用例曾把 `escAttr` 版本当「已转义」钉住——**用测试保护了 bug**。没有「当初为什么这么写」，下一个人会把守卫当风格偏好绕开。
+> 为什么注释必须写「谁修过」：旧层 test/inline-handler-escape.test.js（已随旧渲染层删除）记录的坑真实发生过两次（`subscriptions.js` 6 处、`ai-music.js` 1 处），更糟的是当年那条订阅新歌下载的用例曾把 `escAttr` 版本当「已转义」钉住——**用测试保护了 bug**。没有「当初为什么这么写」，下一个人会把守卫当风格偏好绕开。
 
 ## 七、CSS token 增删流程（最易踩）
 
@@ -214,7 +214,7 @@ test('<被守的规则>：违规清单必须为空', () => {
 
 | 动作 | 要求 | 判据（`test/toast-i18n.test.js`） |
 |---|---|---|
-| 新增中文 | 先进 `src/renderer/js/lang/zh.json`，**同一次改动**给 `en.json` 同键 | 「用到的每个键都中英齐备」 |
+| 新增中文 | 先进 `src/renderer/app/core/lang/zh.json`，**同一次改动**给 `en.json` 同键 | 「用到的每个键都中英齐备」 |
 | 占位符 | `{count}` 这类两边同集合（少一个就是把变量名印给用户） | 「中英占位符同集合」 |
 | 译文 | `en` 不得照抄中文；`zh` 不得以冒号收尾（半句话＝把拼接留在源码） | 「译文是真英文」/「不许是半句话」 |
 | 暂不收编 | 改 `LEDGER`（按文件的欠账台账）的**实跑数字** | 「欠账台账与实际逐字相等」 |
@@ -225,9 +225,9 @@ test('<被守的规则>：违规清单必须为空', () => {
 
 ## 九、图标体系作业规范
 
-图标 = CSS `mask` + `[data-ico]` 伪元素：定义源 `scripts/gen-icons-css.cjs`，生成物 `src/renderer/styles/icons.css`（**勿手改**）。重新生成用 `node scripts/gen-icons-css.cjs`；`npm run gen:icons` 跑的是 `scripts/gen-icon.js`（生成应用图标 `assets/icon.png`），**两者不是一回事**。`npm run check:icons` 校验 `assets/icon.png`/`icon.ico`/安装器 BMP 与「AI 生成」水印残留。
+图标 = CSS `mask` + `[data-ico]` 伪元素（旧层做法）：定义源 scripts/gen-icons-css.cjs、生成物 src/renderer/styles/icons.css —— **两者已随旧渲染层整层删除**（新层图标是 `src/renderer/app/components/common/Icon.vue` 里的内联 svg，不再需要 CSS 图标表）。`npm run gen:icons` 跑的是 `scripts/gen-icon.js`（生成应用图标 `assets/icon.png`），与 CSS 图标表无关。`npm run check:icons` 校验 `assets/icon.png`/`icon.ico`/安装器 BMP 与「AI 生成」水印残留。
 
-**硬约束 1：不得在带 `data-i18n` 的元素内插子节点。** `src/renderer/js/i18n.js:58` 只对 `el.children.length === 0` 写 `textContent`（保护设置页 3 个内嵌 `<code>` 的提示框）。插一个 `<svg>` 进去，该按钮**永久失去翻译**且无任何报错。伪元素不进 DOM 树，`children.length` 仍是 0——这就是选 `mask` 而非内联 SVG 的全部理由。检查动作：§5.1 探针输出 `children.length`，改动前后都必须是 0。
+**硬约束 1（旧层机制，随旧渲染层整层删除；新层改用 `t('键')` 取词，见 `src/renderer/app/core/i18n.ts`）：不得在带 `data-i18n` 的元素内插子节点。** 旧层取词器只对 `el.children.length === 0` 写 `textContent`（保护设置页 3 个内嵌 `<code>` 的提示框）。插一个 `<svg>` 进去，该按钮**永久失去翻译**且无任何报错。伪元素不进 DOM 树，`children.length` 仍是 0——这就是选 `mask` 而非内联 SVG 的全部理由。检查动作：§5.1 探针输出 `children.length`，改动前后都必须是 0。
 
 **硬约束 2：mask 用 `currentColor`，禁止给图标写死 `color`。** `background-color: currentColor` 让图标跟随文字色，hover/active/禁用态与主题切换全部免费；写死颜色等于把状态色烤进图标（`background-image` 路线就死在这里）。
 
@@ -271,13 +271,15 @@ git status --porcelain | wc -l      # 未提交项数（基线铁律）
 |---|---|---|---|
 | 1 | `src/shared/ipcContract.js` | `CHANNELS['aggregate-cross-source']`（invoke: MAIN；args `opts`） | `node --test test/ipc-contract.test.js` 绿 |
 | 2 | `src/main/ipc/register.js` | `handle` 注册该通道，handler 调跨源聚合服务 | 启动无「未声明在契约」；无人注册 warn 不含该通道 |
-| 3 | `src/renderer/js/views/aggregate.js` | 聚合页改调 `api.aggregateCrossSource()` | DevTools 里调用返回对象 |
+| 3 | 旧层 src/renderer/js/views/aggregate.js（已随旧渲染层整层删除） | 聚合页改调 `api.aggregateCrossSource()` | DevTools 里调用返回对象 |
 | 4 | `test/crossSourceAggregate.test.js` | 新增用例「关键词变更后重新聚合」 | `npm test` 该用例名出现在 `# pass` |
 
 **反例**：`优化 UI`、`提升性能`、`重构播放器`、`把设置页理顺`——共同缺陷是**无文件路径（不知改哪）、无可验证值（不知何时算完）**，接收方只能凭感觉开工。
 > 为什么必须到文件：H2 判据①就是「每个任务能对应到具体文件路径」，H2 常见退回原因第一条是「粒度停在优化一下」。这不是形式——契约改动一旦少了②，表现是启动即抛，而写着「接入新通道」的任务清单会让②整整消失。
 
-## 十二、覆写层（`src/renderer/styles/ui.css`）维护纪律
+## 十二、覆写层（旧层 src/renderer/styles/ui.css，已随旧渲染层整层删除）维护纪律
+
+> 这一节记的是旧层的覆写层。旧渲染层整层删除后新层没有对应物：新层样式统一在 `src/renderer/app/styles/`，独立窗口页在 `src/renderer/windows/styles/base.css`。
 
 `ui.css` 靠**加载顺序 + 同特异度**取胜，属隐式依赖：它不在任何 import 图里，删掉一个 `<link>` 顺序不报错，只是全站回退。
 

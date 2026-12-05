@@ -8,14 +8,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { createAudioPool } from '../src/renderer/js/playback/audioPool.js';
-import {
+import { register } from 'node:module';
+
+// 新层核心模块内部写的是无后缀相对 import（./eqBands、./playerSourceBadge），
+// node --test 不走 Vite，解析不到；借用仓库既有钩子补扩展名，不改生产模块写法。
+register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
+  parentURL: import.meta.url,
+});
+
+const { createAudioPool } = await import('../src/renderer/app/core/audioPool.ts');
+const {
   HANDOFF_LEAD_MS,
   HANDOFF_PREF_KEY,
   decideCrossfade,
   decideTrackTransition,
-} from '../src/renderer/js/playback/crossfade.js';
-import { createPlayableResolver } from '../src/renderer/js/playback/wire.js';
+} = await import('../src/renderer/app/core/crossfade.ts');
+const { createPlayableResolver } = await import('../src/renderer/app/core/wire.ts');
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -221,7 +229,7 @@ test('取流器经 wire：本地文件不打网，在线歌走取流再代理', 
 
 test('生产播放器经 wire 接管取流和预热，不绕开它', () => {
   const src = stripComments(read('../src/renderer/app/stores/player.ts'));
-  assert.match(src, /from ['"]\.\.\/\.\.\/js\/playback\/wire\.js['"]/);
+  assert.match(src, /from ['"]\.\.\/core\/wire['"]/, '取流与预热只经共享内核 wire.ts');
   assert.match(src, /createPlayableResolver\(/);
   assert.match(src, /createAudibleSlots\(/);
   assert.match(src, /hiddenWarmup\(/);

@@ -33,9 +33,9 @@
 └──────────────────────────────────────────────────────────────────────────┘
               │ IPC（契约派生白名单）              │ stream://
 ┌─────────────▼─────────────┐          ┌───────────▼──────────────────────┐
-│ 主窗口 renderer/index.html │          │ 二级窗口（最小 preload）          │
-│  views/*.js 无框架 ESM     │          │  · 迷你播放器 mini-player.html     │
-│  utils.js 挂 window.esc 等 │          │  · 桌面歌词 desktop-lyric.html    │
+│ 主窗口 renderer/app/       │          │ 二级窗口（最小 preload）          │
+│  Vue 3 + TS 唯一入口        │          │  · 迷你播放器 mini-player.html     │
+│  views / stores / core   │          │  · 桌面歌词 desktop-lyric.html    │
 └───────────────────────────┘          │  两者只拿到 7~9 个通道，           │
                                        │  且禁止一切导航/新开窗             │
                                        └──────────────────────────────────┘
@@ -43,8 +43,10 @@
 
 要点：
 
-- **渲染层无框架**（原生 ES Module），全局桥只用于少量工具（`esc`、`t()`、`api`），
-  业务状态在各 view 自己的模块作用域里。
+- **渲染层是 Vue 3 + TypeScript**（`src/renderer/app/`），主窗口只有这一个入口。
+  IPC 只经 `core/bridge.ts` 出网（不走 `window.musicAPI` 直调），业务状态在 `stores/`，
+  视图在 `views/`，共享内核（音频池 / 交叉淡入淡出 / 取流编排）在 `core/`。
+  旧渲染层（原生 ES Module 版）已整层删除，不再有第二个候选入口。
 - **二级窗口按「最小特权」设计**：它们渲染远端歌词/歌名，XSS 面更大，因此 preload
   与契约里 `win: 'secondary'` 单独收窄。
 - `cookie-helper.html` 用于在浏览器里取 Cookie，**不是**应用的一部分，只在需要手工
@@ -175,7 +177,7 @@ fetch(远端) ──► mergeSnapshotData(本地, 远端) ──► push(If-Matc
 
 | 债务 | 现状 | 为什么没动 |
 |---|---|---|
-| 渲染层巨型文件 | `settings.js` 1526 / `playlist.js` 1518 / `app.js` 1489 / `index.html` 1466 行 | 体量大、回归面广；拆分需要逐块补测试，不适合与功能修复混在同一批 |
+| 渲染层巨型文件 | 旧层的巨型视图（`settings.js` 1526 / `playlist.js` 1518 / `app.js` 1489 / `index.html` 1466 行）已随旧渲染层整层删除 | 新层按 views / components / stores 拆分，旧层那份巨型文件不再是活代码 |
 | 更新签名 | 见 `SECURITY.md` 第四节 | 需采购证书；已有 fail-closed 闸门兜底 |
 | 队列终态同步写盘 | 每个终态一次 `writeFileSync` + `renameSync`（整表） | 与「退出 flush」「崩溃窗口不丢终态」两条语义耦合，改异步要重新论证 |
 | 无墓碑合并 | 删除不跨设备传播 | 快照合并方案的固有取舍，改算法要引入墓碑与冲突面，收益不匹配 |

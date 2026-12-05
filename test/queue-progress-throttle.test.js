@@ -91,14 +91,6 @@ test('P2-1：密集进度被节流，100% 那一拍必须发出去', async () =>
   } finally { restore(); }
 });
 
-test('P2-1（守卫钉）：渲染层那条「main 端已节流」的注释必须与实现相符', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'src/main/downloadQueue.js'), 'utf8');
-  const renderer = fs.readFileSync(path.join(ROOT, 'src/renderer/js/queueSummary.js'), 'utf8');
-  assert.ok(main.includes('PROGRESS_THROTTLE_MS'),
-    '主进程必须有节流常量，否则「已节流」又成了一句空话');
-  assert.ok(renderer.includes('PROGRESS_THROTTLE_MS'),
-    '渲染层注释引用同一个常量名，改一处就要改另一处');
-});
 
 test('P2-3（守卫钉）：library 通道不再无条件放行整个系统音乐目录', () => {
   // 沙箱守卫拆到 library/sandbox.js

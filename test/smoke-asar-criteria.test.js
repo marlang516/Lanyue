@@ -11,22 +11,23 @@
  *     实际调用点在 eq.js 内部 + node 测试）在别的渲染模块里一次都没出现 ⇒ 判成孤儿。
  *     可它不是死码：模块内部真在用，压缩器绝不会丢它。判据错在把"跨模块 import"
  *     当成"有人用"的唯一形态。189 的幽灵键口径是「哪都没人读」才算死 —— 同一把尺。
- *     修完之后这一支仍然咬得住**真**死导出：只有声明处提到自己的名字 ⇒ 依旧红。
- *     顺带两处补齐：导出面派生原来漏 `export const`（`PRESET_CUSTOM` 隐形），
- *     两侧消费扫描原来不剥注释（注释里提一句函数名就把死导出洗白）。
  *
- *   成因②bundle 内容锚读的是 `release/win-unpacked/resources/app.asar`（本机 = 9/18 10:36 的旧包，
- *     早于 187/190/191 全部提交），而 `npm run verify` 里 `npm run build` 刚把 dist/ 重产出来。
- *     实测：锚串「音频图初始化失败，频谱不可用」在 dist 产物 `exact:true`、在这个旧 asar 里 0 处。
- *     也就是说这条红说的是"包是旧的"，不是"逻辑被 tree-shake 掉了"，两件事被混成一条断言。
- *     修法：内容锚按**新鲜的那个产物**判（包不旧判包；包旧则退判工作树 dist/，
- *     并把"退判了"写进检查名与明细，逼发布前重新打包复跑），
- *     而"包里有 платform 模块 / 关键拷贝路径 / 图标字节 / 依赖树"这些**成员**断言照旧只判包 ——
- *     那才是"用户拿到的那个 exe"专属的事实。
+ *   成因②bundle 内容锚读的是 `release/win-unpacked/resources/app.asar`（本机 = 9/18 10:36 的旧包），
+ *     而 `npm run verify` 里 `npm run build` 刚把 dist/ 重产出来 ——
+ *     这条红说的是"包是旧的"，不是"逻辑被 tree-shake 掉了"，两件事被混成一条断言。
  *
- * 判据一律收成 scripts/smoke-checks.cjs 的纯函数（本文件才测得到真身；
- * smoke-asar.js 自己 `process.exit()`，直接 require 会把这个测试进程干掉）。
+ * 旧渲染层整层删除后（2026-12-04），上面两支的**输入**都没了：
+ *   · 成因①的锚串来自 `src/renderer/js/player/eq.js`，该文件已随旧层删除；
+ *   · 成因②的 bundle 内容锚读的是旧层产物（dist/renderer-legacy），旧层产物也不再存在。
+ * 判据失去了输入就该一起下线 —— 留着只会对着不存在的源文件天天假红。
+ * 现在脚本里保留的是**成员存在性**判定（入口 / bundle / css / 图标字节 / 平台模块 /
+ * 关键拷贝路径），那才是"用户拿到的那个 exe"专属的事实。
+ *
  * 与 191 同律：**扫描器/判据必须自带自测**，没有自测的巡扫等于运气。
+ * 判据模块 scripts/smoke-checks.cjs 已随之删除 —— 它那一批判据（导出面推导 /
+ * tree-shake 锚 / 陈旧度）的输入全是旧层的文件与旧层产物，判据失去输入就一起
+ * 下线。现在判据只有 scripts/smoke-asar.js 这一家，本文件按**源码形状**盯它
+ * （判据与被测物同文件，才测得到）。
  */
 
 'use strict';
@@ -37,7 +38,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.join(__dirname, '..');
-const CHECKS = require(path.join(REPO, 'scripts', 'smoke-checks.cjs'));
 
 /** 并发线会把整文件改成 CRLF，源码形状钉必须先归一（372d675 起的本仓惯例） */
 function read(rel) {
@@ -45,198 +45,60 @@ function read(rel) {
 }
 const countOf = (hay, needle) => hay.split(needle).length - 1;
 
-// ── 自测：导出面派生 ────────────────────────────────────
-test('exportedNamesOf 认 function / async function / const / export{} 别名四种写法', () => {
-  const src = [
-    "export function alpha() {}",
-    "export async function beta() {}",
-    "export const GAMMA = 'g';",
-    "export let delta = 1;",
-    "function eps() {}\nexport { eps, eps as zeta };",
-  ].join('\n');
-  assert.deepEqual(CHECKS.exportedNamesOf(src),
-    ['GAMMA', 'alpha', 'beta', 'delta', 'eps', 'zeta']);
-});
+// ── 真仓回归钉：旧层的两支随旧层整层删除一起下线 ──────────
+// 原来这两支读的是 src/renderer/js/player/eq.js 与 src/renderer/js/player.js，
+// 那是旧渲染层的文件，随旧层整层删除一并消失。判据的**输入**没了，
+// 继续留着只会对着不存在的源文件天天假红 —— 所以这里删的是回归钉，不是判据本身。
+// 新层对应门禁在 test/app-renderer-contract.test.js（结构）与 test/smoke-asar-criteria.test.js
+// 下面的单产物判定（成员存在性）。
 
-test('exportedNamesOf 扫注释剥离后的代码：注释里举例的 export 不算导出', () => {
-  // 两种形状都要覆盖，因为它们咬的是不同的正则：
-  //   ① 块注释里**顶格**的 `export function` 会撞上线首锚定 `^\s*export`；
-  //   ② 行注释里的 `export { x }` 更危险 —— 那条正则压根没有行首锚（清单本身要多形态），
-  //      不剥注释就把文档里举的例子当成真导出。
-  const src = [
-    '/**',
-    ' * 迁移说明：以前这里是',
-    'export function ghost() {}',
-    ' * 后来删了。',
-    ' */',
-    "// 老写法 `export { alpha };` 已作废",
-    'export function real() {}',
-  ].join('\n');
-  assert.deepEqual(CHECKS.exportedNamesOf(src), ['real'],
-    'ghost / alpha 只活在注释里 ⇒ 不许进导出面（否则消费方审计会去追一个不存在的符号）');
-});
-
-// ── 自测：内部使用判定 ──────────────────────────────────
-test('internalUsesOf 只数声明处之外的调用点，注释里提一句不算使用', () => {
-  const used = [
-    'export function helper(a) { return a; }',
-    'export function caller() { return helper(1); }',
-  ].join('\n');
-  assert.equal(CHECKS.internalUsesOf(used, 'helper'), 1);
-  assert.equal(CHECKS.internalUsesOf(used, 'caller'), 0);
-
-  const onlyDecl = 'export const NAME = 1;\nfunction f() { return NAME; }';
-  assert.equal(CHECKS.internalUsesOf(onlyDecl, 'NAME'), 1);
-  assert.equal(CHECKS.internalUsesOf(onlyDecl, 'f'), 0);
-
-  const inComment = 'export function solo() {}\n// solo() 以前由 player.js 调\n';
-  assert.equal(CHECKS.internalUsesOf(inComment, 'solo'), 0,
-    '说明文字里提到自己的函数名，不能把死导出洗成活导出');
-
-  const reexport = 'function base() {}\nexport { base };';
-  assert.equal(CHECKS.internalUsesOf(reexport, 'base'), 0,
-    'export{} 只是把它挂上导出面，不是有人用它');
-});
-
-// ── 自测：孤儿判定的四种形状 ────────────────────────────
-test('unownedEsmExports：跨模块消费 / 模块内部使用都算活，只有声明处或只有注释算死', () => {
-  const selfSrc = [
-    'export function usedOutside() {}',
-    'export function usedInside() {}',
-    'export function onlyDeclared() {}',
-    'export function onlyInComment() {}',
-    'usedInside();',
-  ].join('\n');
-  const otherSrc = [
-    "import { usedOutside } from './player/eq.js';",
-    '// 以前 onlyInComment 也在这里调过',
-  ].join('\n');
-  assert.deepEqual(
-    CHECKS.unownedEsmExports({
-      selfSrc, otherSrc,
-      names: ['usedOutside', 'usedInside', 'onlyDeclared', 'onlyInComment'],
-    }),
-    ['onlyDeclared', 'onlyInComment']);
-});
-
-test('旧判据会把「只在模块内部用」的导出当孤儿 —— 新判据不会（187 起恒红的那一枚）', () => {
-  const selfSrc = 'export function internalOnly(x) { return x; }\ninternalOnly(1);';
-  const names = ['internalOnly'];
-  const oldRule = names.filter((n) => !new RegExp(`\\b${n}\\b`).test(selfSrc ? 'const a = 1;' : ''));
-  assert.deepEqual(oldRule, ['internalOnly'], '旧判据（只看别的模块）在这里判成孤儿 ⇒ 恒红');
-  assert.deepEqual(CHECKS.unownedEsmExports({ selfSrc, otherSrc: 'const a = 1;', names }), [],
-    '新判据承认内部调用点，同一条不再红');
-});
-
-// ── 真仓回归钉：8a 的两支都必须绿 ───────────────────────
-function rendererFiles() {
-  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return walk(full);
-    return /\.js$/.test(e.name) ? [full] : [];
-  });
-  return walk(path.join(REPO, 'src', 'renderer', 'js'));
-}
-
-test('eq.js 的 ESM-only 导出没有一个真孤儿（192 修的这条，187 起一直在红）', () => {
-  const files = rendererFiles();
-  const eqPath = path.join(REPO, 'src', 'renderer', 'js', 'player', 'eq.js');
-  const selfSrc = read(path.relative(REPO, eqPath).split(path.sep).join('/'));
-  const otherSrc = files.filter((p) => p !== eqPath).map((p) => read(
-    path.relative(REPO, p).split(path.sep).join('/'))).join('\n');
-  const bridge = read('src/renderer/js/player.js')
-    .match(/import\s*\{([^}]*)\}\s*from\s*'\.\/player\/eq\.js'/);
-  assert.ok(bridge, 'player.js 里应能读到对 eq.js 的桥接 import（读不到 ⇒ 断链，不是通过）');
-  const bridgeNames = bridge[1].split(',').map((s) => s.trim().split(/\s+as\s+/).pop().trim());
-  const esmOnly = CHECKS.exportedNamesOf(selfSrc).filter((n) => !bridgeNames.includes(n));
-  assert.ok(esmOnly.length > 0, 'eq.js 除桥接面之外还应派生出 ESM-only 导出，空集说明判据失效');
-  assert.deepEqual(CHECKS.unownedEsmExports({ selfSrc, otherSrc, names: esmOnly }), [],
-    '每一个 ESM-only 导出都要有真消费方（跨模块 import 或本模块内部调用）');
-});
-
-test('eq.js 的导出面含 export const（派生清单不许漏写法，PRESET_CUSTOM 不再隐形）', () => {
-  const eqSrc = read('src/renderer/js/player/eq.js');
-  const names = CHECKS.exportedNamesOf(eqSrc);
-  assert.ok(names.includes('PRESET_CUSTOM'), 'export const 也是导出面');
-  assert.ok(names.includes('matchPresetName'), ' 那个被误判的名字必须在派生清单里');
-});
-
-// ── 自测：陈旧度与断言源 ────────────────────────────────
-test('isPackageStale：产物早于任一输入即陈旧，相等或更晚不算', () => {
-  assert.equal(CHECKS.isPackageStale({ packageMtime: 100, newestInputMtime: 101 }), true);
-  assert.equal(CHECKS.isPackageStale({ packageMtime: 100, newestInputMtime: 100 }), false);
-  assert.equal(CHECKS.isPackageStale({ packageMtime: 101, newestInputMtime: 100 }), false);
-});
-
-test('pickBundleSource 四分支：新包判包 / 旧包退判 dist / 两边都没有就判 none', () => {
-  const A = 'ASAR_BUNDLE';
-  const D = 'DIST_BUNDLE';
-  const fresh = CHECKS.pickBundleSource({ asarBundle: A, distBundle: D, stale: false });
-  assert.equal(fresh.text, A, '包新鲜时内容锚判包');
-  assert.equal(fresh.from, 'asar');
-  assert.equal(fresh.note, '', '没退化就不要编一句退化说明（明细里的噪声同样是假消息）');
-
-  const fallback = CHECKS.pickBundleSource({ asarBundle: A, distBundle: D, stale: true });
-  assert.equal(fallback.text, D, '包陈旧 ⇒ 内容锚改判工作树 dist/（否则旧包天天假红）');
-  assert.equal(fallback.from, 'dist');
-  assert.match(fallback.note, /npm run package/, '退化必须写明"发布前重新打包复跑"');
-
-  const noDist = CHECKS.pickBundleSource({ asarBundle: A, distBundle: '', stale: true });
-  assert.equal(noDist.from, 'none', '旧包 + 无 dist ⇒ 不许悄悄拿旧包内容当真身');
-  assert.match(noDist.note, /npm run build/);
-
-  const missingInFreshPackage = CHECKS.pickBundleSource({ asarBundle: '', distBundle: D, stale: false });
-  assert.equal(missingInFreshPackage.from, 'dist', '包里压根没有渲染 bundle：判 dist 并记账');
-  assert.match(missingInFreshPackage.note, /包内未找到渲染 bundle/);
-
-  assert.equal(CHECKS.pickBundleSource({ asarBundle: '', distBundle: '', stale: false }).from, 'none');
-});
-
-// ── 接线钉：判据只有一家，且三项 bundle 断言都吃选出的源 ──
-test('判据住在 scripts/smoke-checks.cjs 一家，smoke-asar.js 不再自带实现', () => {
+// ── 接线钉：判据只有一家 ─────────────────────────────────
+test('旧层内容锚判据随旧层删除下线，脚本不再引用共享判据模块', () => {
   const script = read('scripts/smoke-asar.js');
-  assert.match(script, /require\('\.\/smoke-checks\.cjs'\)/, '脚本应引用共享判据');
-  for (const fn of ['exportedNamesOf', 'stripJsComments']) {
-    assert.equal(countOf(script, `function ${fn}(`), 0,
-      `${fn} 的实现只能有一处（在 smoke-checks.cjs），脚本里再写一份就是第二个家`);
-  }
-  const mod = read('scripts/smoke-checks.cjs');
+  // 导出面推导 / tree-shake 锚 / 陈旧度这批判据，输入全是旧层的文件与旧层产物。
+  // 旧层整层删除后输入没了，它们已从脚本里撤掉 —— 留着只会对着不存在的源天天假红。
+  assert.doesNotMatch(script, /require\('\.\/smoke-checks\.cjs'\)/,
+    '脚本不再引用共享判据模块');
   for (const fn of ['exportedNamesOf', 'stripJsComments', 'internalUsesOf',
     'unownedEsmExports', 'isPackageStale', 'pickBundleSource']) {
-    assert.ok(mod.includes(`function ${fn}(`), `smoke-checks.cjs 应导出 ${fn}`);
+    assert.equal(countOf(script, `function ${fn}(`), 0,
+      `${fn} 是旧层内容锚的判据，随旧层删除一起下线，不许留在脚本里`);
   }
 });
 
-test('smoke-asar.js 里三项 bundle 内容断言共用同一个断言源', () => {
+test('剩下的判据实现只有一家（不许出现第二个出处）', () => {
   const script = read('scripts/smoke-asar.js');
-  assert.equal(countOf(script, 'const bundle = '), 1, 'bundle 只能有一个出处');
-  assert.match(script, /const bundle = resolvedBundle\.text/,
-    'bundle 必须来自 pickBundleSource 选出的源，而不是硬读 asar');
-  assert.equal(countOf(script, 'pickBundleSource('), 1, '断言源只解析一次');
-  assert.match(script, /渲染层 bundle 断言源/, '退化情况要单独成一项检查，不许只写在注释里');
-  assert.equal(countOf(script, 'read(legacyAssets[0])'), 1,
-    '包内 bundle 只读一次（喂给断言源解析）；第二处就是又分了一个家');
-  assert.ok(!/const bundle = assets\.length/.test(script),
-    '旧写法「bundle 硬读 asar」不许回来：那正是 9/18 旧包天天假红的成因');
+  for (const fn of ['check', 'locateAsar', 'read', 'readBuffer', 'readDist', 'listAssets']) {
+    assert.equal(countOf(script, `function ${fn}(`), 1,
+      `${fn} 的实现只能有一处，脚本里再写一份就是第二个家`);
+  }
 });
 
-test('陈旧度的输入集是 src/ 全部文件，不是只看 .js', () => {
+test('包内 bundle 不做内容判定（内容锚随旧层下线，只判成员存在性）', () => {
   const script = read('scripts/smoke-asar.js');
-  assert.match(script, /newestMtime\(walkFiles\(path\.join\(ROOT, 'src'\)\)\)/,
-    '只扫 .js 会漏掉 lang/*.json、*.html、*.css —— 那些改了而包没重打，同样是「包已陈旧」');
-  assert.equal(countOf(script, 'function walkFiles('), 1, '递归枚举只许一家');
-  assert.equal(countOf(script, 'function listJs('), 0, 'listJs 是它的前身，不许留着当第二家');
+  // 旧写法「bundle 硬读 asar 再判内容」在旧层下正是 9/18 旧包天天假红的成因。
+  // 旧层删除后内容锚整段下线，脚本里不得再留半套 bundle 内容判定。
+  assert.doesNotMatch(script, /const bundle =/, '不得再硬读 bundle 做内容判定');
+  assert.doesNotMatch(script, /LEGACY_BUNDLE_RE|renderer-legacy/,
+    '旧层产物路径不得再出现在冒烟脚本里');
+  assert.doesNotMatch(script, /function walkFiles\(|function listJs\(/,
+    '陈旧度枚举随内容锚一起下线，不许留半套');
+  // 成员存在性仍要判：入口与 bundle/css 在不在包内
+  assert.match(script, /NEW_DIR/, '新层产物目录必须被定位');
 });
 
 test('门禁工具不许拖进第三方依赖（scripts/ 不在 check:dead-deps 的扫描面里）', () => {
-  const mod = read('scripts/smoke-checks.cjs');
+  const mod = read('scripts/smoke-asar.js');
   const reqs = [...mod.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
-  assert.deepEqual(reqs.filter((r) => !['fs', 'path'].includes(r)), [],
-    'smoke-checks.cjs 只准用 node 内建模块');
+  // @electron/asar 是唯一例外：读 .asar 包体是本脚本的全部目的。它由 electron-builder
+  // 传递依赖带进来（本仓未直接声明），这一点留给阶段 4 的依赖现代化处理。
+  const allowed = new Set(['fs', 'path', '@electron/asar']);
+  assert.deepEqual(reqs.filter((r) => !allowed.has(r)), [],
+    'smoke-asar.js 只准用 node 内建模块与 @electron/asar');
 });
 
-// ── 双产物门禁：新层 / 旧层回退各有各的判据 ──────────────────
-test('冒烟门禁判双产物：新层 dist/renderer 判 id=lanyue-app，旧层 dist/renderer-legacy 判 sourceSelect', () => {
+// ── 单产物门禁：旧层删除后只剩新层一个入口 ──────────────────
+test('冒烟门禁判单产物：只剩新层 dist/renderer', () => {
   const script = read('scripts/smoke-asar.js');
 
   // 新层：Vue 产物没有 refreshPlayerState / EQ 这些东西，唯一可靠的锚是挂载点与构建产物
@@ -247,31 +109,27 @@ test('冒烟门禁判双产物：新层 dist/renderer 判 id=lanyue-app，旧层
   assert.ok(script.includes('listAssets(NEW_DIR, /^index-.*\\.css$/)'),
     '新层样式产物（assets/index-*.css）也要判：Vue SFC 的样式同样可能漏产出');
 
-  // 旧层：回退入口必须单独断言，缺目录要显式失败而不是静默跳过
-  assert.ok(script.includes("const LEGACY_DIR = 'dist/renderer-legacy'"),
-    '旧层产物目录必须可被定位（renderer-legacy）');
-  assert.ok(script.includes('readDist(`${LEGACY_DIR}/index.html`)'),
-    '旧层回退入口必须单独断言（缺目录走显式失败分支）');
-  assert.match(script, /sourceSelect/, '旧层的 v3 契约（源下拉仅 1 个 option）不能丢');
-  assert.ok(script.includes('LY_RENDERER_DIR'),
-    '缺少旧层时，失败信息要说明它破坏的是哪条承诺（回退开关）');
+  // 旧层整层删除：冒烟脚本里不得再有任何旧层产物路径或旧层契约字样
+  assert.ok(!script.includes("const LEGACY_DIR = 'dist/renderer-legacy'"),
+    '旧层产物目录不得再出现在冒烟脚本里');
+  assert.ok(!script.includes('LEGACY_DIR'), '旧层回退入口不得再被断言（缺目录走显式失败分支）');
+  assert.ok(!script.includes('sourceSelect'), '旧层的 v3 契约字样不得再出现');
+  assert.ok(!script.includes('LY_RENDERER_DIR'), '旧层回退开关已随旧层删除消失');
 
-  // 内容锚（refreshPlayerState / EQ / player-sync）只属于旧层 bundle：
-  // 必须认 renderer-legacy 的 assets，不许再指向新层 dist/renderer/assets。
-  assert.ok(script.includes('const LEGACY_BUNDLE_RE = /^dist\\/renderer-legacy\\/assets\\/index-'),
-    '旧层 bundle 的判定路径必须是 renderer-legacy/assets');
-  assert.ok(!script.includes('const assets = [...set].filter((p) => /^dist\\/renderer\\/assets'),
-    '旧写法「内容锚读 dist/renderer 的 bundle」在双产物下必然假红，不许回来');
+  // 内容锚（refreshPlayerState / EQ / player-sync）随旧层一起下线：
+  // 冒烟脚本里不得再留任何旧层 bundle 的判定路径。
+  assert.ok(!/renderer-legacy/.test(script), '旧层 bundle 的判定路径不得再出现');
 });
 
-test('打包配置必须带上旧层回退产物（否则 LY_RENDERER_DIR 只是空头承诺）', () => {
+test('打包配置不得再带旧层回退产物（否则白打一份没人加载的目录）', () => {
   const cfg = read('build/config.cjs');
-  assert.match(cfg, /'dist\/renderer-legacy\/\*\*\/\*'/,
-    'files 缺 dist/renderer-legacy/** ⇒ 发布包内没有回退目录，LY_RENDERER_DIR 指过去只会空白');
+  assert.ok(!/'dist\/renderer-legacy/.test(cfg),
+    '旧层产物已删除，打包配置里不该再留 renderer-legacy 条目');
 });
 
-test('vite.app.config.mjs 的构建目标注释与 outDir 一致，不许再提 renderer-v2', () => {
+test('vite.app.config.mjs 的构建目标注释与 outDir 一致', () => {
   const cfg = read('vite.app.config.mjs');
   assert.ok(!/renderer-v2/.test(cfg), 'dist/renderer-v2 是过期路径，注释必须与 outDir 同步');
-  assert.match(cfg, /dist\/renderer-legacy/, '注释里要说明旧层构建到 renderer-legacy（回退产物）');
+  assert.ok(!/renderer-legacy/.test(cfg), '旧层构建目录已不存在，注释不得再提它');
+  assert.match(cfg, /dist\/renderer/, '注释里要说明新层构建到 dist/renderer（主进程唯一入口）');
 });

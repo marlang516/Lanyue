@@ -5,7 +5,7 @@
  * ------------
  * `electron-builder` 打包成功 **不等于** 内容正确。以下都会静默产出旧内容或残缺包：
  *   - scripts/postbuild.js 漏拷某个目录（该脚本靠「目录清单」手工维护）
- *   - 平台模块被 rollup 当成 external（vite.config.js 的 rollupOptions.external）
+ *   - 平台模块被 rollup 当成 external（vite.app.config.mjs 的 rollupOptions.external）
  *   - 新增平台文件没被 readdirSync 扫到（打包时机/路径问题）
  *   - 版本号忘了同步（package.json 与 package-lock.json 各存一份）
  * 这些在开发态全看不出来 —— 开发态跑的是 src/ 源码，不是 dist/ 产物。
@@ -36,13 +36,16 @@
 const fs = require('fs');
 const path = require('path');
 
-// 判据住在 scripts/smoke-checks.cjs 一家：本文件顶层就 process.exit()，
-// 判据留在原地就等于「没有测试能跑它」—— 而一条没人测的判据正是 8a 红了 5 个增量没人发现的原因。
-const {
-  stripJsComments, exportedNamesOf, unownedEsmExports, isPackageStale, pickBundleSource,
-} = require('./smoke-checks.cjs');
-
 const ROOT = path.resolve(__dirname, '..');
+
+// 判据原本住在 scripts/smoke-checks.cjs 一家（本文件顶层就 process.exit()，判据留在原地
+// 等于「没有测试能跑它」）。旧层删除后那批内容锚判据（导出面推导、tree-shake 锚）
+// 一起失去了输入，于是这里的引入被撤掉：剩下的判据全部内联在本文件里，并继续由
+// test/smoke-asar-criteria.test.js 盯着（判据与被测物同文件，才测得到）。
+// smoke-checks.cjs 已随之删除：那批判据（导出面推导 / tree-shake 锚 / 陈旧度）
+// 的输入全是旧层的文件与旧层产物，判据失去输入就一起下线，留着只是对着
+// 不存在的源文件假红。现在判据只有这一家，且由 test/smoke-asar-criteria.test.js
+// 按源码形状盯着（判据与被测物同文件，才测得到）。
 
 // ── 断言框架 ────────────────────────────────────────────
 const results = [];
@@ -54,21 +57,6 @@ function check(name, ok, detail) {
 /** 归一化 asar 内路径：剥前导分隔符 + 统一正斜杠 */
 function norm(p) {
   return String(p).replace(/^[\\/]+/, '').replace(/\\/g, '/');
-}
-
-/** 递归取目录下所有文件（pred 缺省 = 全部；按扩展名筛是调用方的事） */
-function walkFiles(dir, pred) {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) return walkFiles(full, pred);
-    return (!pred || pred(e.name)) ? [full] : [];
-  });
-}
-
-/** 一组文件里最新的 mtime（无文件 → 0） */
-function newestMtime(files) {
-  return files.reduce((acc, p) => Math.max(acc, fs.statSync(p).mtimeMs), 0);
 }
 
 /** 定位 asar —— 显式参数 > release/ > .preview 下最新产物 */
@@ -169,15 +157,12 @@ const mainJs = read('dist/main/index.js') || '';
 check('dist/main/index.js 含 installRejectionGuard 调用',
   /installRejectionGuard/.test(mainJs), `${mainJs.length} B`);
 
-// 4) 渲染层双产物形态：迁移期两套入口并存，各有各的契约。
-//      新层（Vue3）dist/renderer        —— 主进程默认加载的入口
-//      旧层（回退）dist/renderer-legacy —— 发布包必须带着，LY_RENDERER_DIR 才退得回去
+// 4) 渲染层形态：旧层整层删除后只剩新层 dist/renderer（主进程唯一加载的入口）。
 //
-//    内容形态判**工作树 dist/**，包成员判 asar —— 与第 7 项同一把尺：
+//    形态判**工作树 dist/**，包成员判 asar —— 两把尺：
 //    `npm run verify` 里 npm run build 刚产出 dist/，必然新鲜；而 release/ 里的包
 //    可能停在旧版本，用它的 HTML 去判新层形态，报的是「包旧」而不是「层错」。
 const NEW_DIR = 'dist/renderer';
-const LEGACY_DIR = 'dist/renderer-legacy';
 
 /** 读工作树 dist/ 下的文本文件（缺失 → null，失败信息交给调用方） */
 function readDist(rel) {
@@ -205,32 +190,22 @@ check(`${NEW_DIR}/assets/index-*.js 存在（新层 bundle）`,
 check(`${NEW_DIR}/assets/index-*.css 存在（新层样式）`,
   newCss.length > 0, newCss.join(', ') || '未找到，请先 npm run build');
 
-// 4b) 旧层回退产物：目录缺失是**硬失败**。
-//     打包配置配了 dist/renderer-legacy/** 却没有产物 ⇒ 发布版「有回退开关、无回退内容」，
-//     比没有开关更糟：故障时按文档设置 LY_RENDERER_DIR 只会得到空白页。
-const legacyHtml = readDist(`${LEGACY_DIR}/index.html`);
-if (legacyHtml === null) {
-  check(`${LEGACY_DIR}/index.html 存在（LY_RENDERER_DIR 回退产物）`, false,
-    `${LEGACY_DIR}/ 不存在 —— 请 npm run build 产出旧层（vite.config.mjs 的 outDir），或修回打包配置`);
-} else {
-  // 源下拉只剩「全部」一个 option，其余由 IPC 平台清单动态生成（v3 的关键契约；
-  // 若这里 >1，说明平台清单又被写回 HTML 了）。
-  const sel = legacyHtml.match(/<select[^>]*id="sourceSelect"[\s\S]*?<\/select>/);
-  const optCount = sel ? (sel[0].match(/<option/g) || []).length : -1;
-  check(`${LEGACY_DIR}/index.html 的 #sourceSelect 仅 1 个 option（平台清单改由 IPC 驱动）`,
-    optCount === 1, `options=${optCount}`);
-}
-
-// 4c) 两条入口都必须打进 asar：新层缺入口 = 默认加载 404；
-//     旧层缺入口 = LY_RENDERER_DIR 回退失效（这正是本项要守住的承诺）。
+// 4b) 入口必须打进 asar：新层缺入口 = 主窗口默认加载 404（用户看到白屏）。
 //     ⚠ 这里判**包成员**，不因包陈旧而退判 dist —— 它问的是「用户拿到的那份包里有没有」。
-for (const dir of [NEW_DIR, LEGACY_DIR]) {
-  const entry = `${dir}/index.html`;
-  check(`asar 含${dir === NEW_DIR ? '新层' : '旧层回退'}入口 ${entry}`,
-    set.has(entry),
-    set.has(entry) ? '' : `包内缺 ${dir}/** —— 该包早于本次构建/打包配置，请 npm run package 后复跑`);
-}
+const newEntry = `${NEW_DIR}/index.html`;
+check(`asar 含渲染层入口 ${newEntry}`,
+  set.has(newEntry),
+  set.has(newEntry) ? '' : `包内缺 ${NEW_DIR}/** —— 该包早于本次构建/打包配置，请 npm run package 后复跑`);
 
+// 4c) 入口的 JS/CSS bundle 也得在包里：index.html 在而 bundle 不在，页面照样白屏
+//     （Vite 产物是 assets/index-<hash>.js / .css）。这两条判**包成员**，
+//     不受「包比源码旧」影响 —— 旧包也有 bundle，只是内容可能是旧的。
+const newBundleJs = [...set].filter((p) => p.startsWith(`${NEW_DIR}/assets/index-`) && p.endsWith('.js'));
+const newBundleCss = [...set].filter((p) => p.startsWith(`${NEW_DIR}/assets/index-`) && p.endsWith('.css'));
+check(`asar 含 ${NEW_DIR}/assets/index-*.js（渲染层 bundle）`, newBundleJs.length > 0,
+  newBundleJs.length ? newBundleJs.join(', ') : '包内没有渲染层 bundle —— 请 npm run package 后复跑');
+check(`asar 含 ${NEW_DIR}/assets/index-*.css（渲染层样式）`, newBundleCss.length > 0,
+  newBundleCss.length ? newBundleCss.join(', ') : '包内没有渲染层样式 —— 请 npm run package 后复跑');
 // 5) 独立窗口样式：不在 Vite 入口内，靠 postbuild 单拷，最容易漏
 check('asar 含 dist/renderer/styles/base.css（独立窗口样式依赖）',
   set.has('dist/renderer/styles/base.css'));
@@ -254,127 +229,17 @@ if (lockRaw) {
   console.log('SKIP  asar 内 package-lock.json —— 被 app-builder-lib 强制排除，非缺陷');
 }
 
-// 7) 渲染层 bundle 存在且含本轮关键符号（防 bundle 被跳过）
+// 7) 渲染层 bundle 的**内容锚**随旧层一起删掉了 —— 这里把原因写清楚，
+//    免得后来人以为「内容校验漏了」。
 //
-// ⚠ 内容锚判「最新鲜的那份构建产物」，不硬判 release/ 里的包。
-//    `npm run verify` 的顺序是 build → smoke:asar，dist/ 必然反映当前代码；
-//    而 app.asar 只有跑过 `npm run package` 才更新 —— 本机它停在 9/18，于是 187 起
-//    每条内容锚都在说「逻辑被 tree-shake 掉了」，真相只是「包是旧的」（实测：
-//    锚串在 dist 产物里在、在这个旧包里 0 处）。旧包天天红 = 门禁失效，
-//    而且会训练人跳过这一条去看下一条，那才是真危险。
-//    退判时必须把"退判了"写在检查名里：发布前重打包后它会重新判包。
-//    CI 上顺序是 build → electron-builder --dir → smoke:asar，包必然新于检出 ⇒ 判包，
-//    这一支没有变松；只有"包比源码旧"的开发机才退判 dist/。
-//    陈旧度输入集取 src/ **全部**文件：内容锚里有来自 lang/*.json 与 *.html/*.css 的串，
-//    只扫 .js 会把"改了词条没重打包"判成"包是新鲜的"。
-//    包**成员**断言（第 1/2/4c/9/10 项）不受此影响 —— 那些是"用户拿到的 exe"专属的事实。
-const RENDERER_JS = path.join(ROOT, 'src', 'renderer', 'js');
-// ⚠ 以下内容锚全部是**旧层**专属（refreshPlayerState / EQ 桥接 / player-sync 频道），
-//    所以只认 dist/renderer-legacy 的 bundle。新层形态由第 4a 项按结构判
-//    （挂载点 + index-*.js/css），两层的锚串不混用 —— 混用就是把旧层的判据
-//    硬套到 Vue 产物上，必然假红。
-const LEGACY_BUNDLE_RE = /^dist\/renderer-legacy\/assets\/index-.*\.js$/;
-const legacyAssets = [...set].filter((p) => LEGACY_BUNDLE_RE.test(p));
-const asarBundleText = legacyAssets.length ? (read(legacyAssets[0]) || '') : '';
-
-/** 工作树 dist/ 里最新的旧层 bundle（verify 里就是刚刚 build 出来的那一份） */
-function newestDistBundle() {
-  const dir = path.join(ROOT, 'dist', 'renderer-legacy', 'assets');
-  if (!fs.existsSync(dir)) return '';
-  const cands = fs.readdirSync(dir).filter((f) => /^index-.*\.js$/.test(f)).map((f) => path.join(dir, f));
-  if (!cands.length) return '';
-  return fs.readFileSync(cands.reduce((a, b) => (fs.statSync(b).mtimeMs > fs.statSync(a).mtimeMs ? b : a)), 'utf8');
-}
-
-const packageStale = isPackageStale({
-  packageMtime: fs.statSync(ASAR).mtimeMs,
-  newestInputMtime: newestMtime(walkFiles(path.join(ROOT, 'src'))),
-});
-const resolvedBundle = pickBundleSource({
-  asarBundle: asarBundleText,
-  distBundle: newestDistBundle(),
-  stale: packageStale,
-});
-const bundle = resolvedBundle.text;
-check(`渲染层 bundle 断言源 = ${resolvedBundle.from}（app.asar ${packageStale ? '早于' : '不早于'} src/ 最新改动）`,
-  resolvedBundle.from !== 'none',
-  resolvedBundle.note || `包内 ${legacyAssets[0] || '无'} (${bundle.length} B)`);
-
-check('渲染层 bundle 含 refreshPlayerState（顶栏状态单一判据）',
-  /refreshPlayerState/.test(bundle), `${bundle.length} B @ ${resolvedBundle.from}`);
-
-// 8) 渲染层子模块若被 tree-shake 或 re-export 断链，其 window 挂载会静默失效，
-//    而 vite build 照样成功 —— 这是「拆分真出事」的唯一兜底。
-//    期望清单一律从源码的 export 面**推导**，不硬编码（否则以后加函数时永远通过）。
-const bundleNoComments = stripJsComments(bundle);
-
-// 8a) EQ 簇 → player/eq.js
-// 两类导出要分开证，混在一起必然恒假（v1.0.27 发布时踩到：加了
-//     ensureAudioGraph / getAnalyser 两个 ESM-only 导出，旧写法要求「eq.js 的全部导出都挂
-//     window」，于是门禁从那天起一直是红的）：
-//     ① 桥接面 —— player.js 从 eq.js import 的那几个，HTML onclick 只认 window，
-//        必须仍在 bundle 里挂上（这才会被 tree-shake / re-export 断链弄丢）；
-//     ② ESM-only —— 其余导出**得有人用**，但"用"有两种：别的渲染模块 import 它，
-// 或它被本模块内部调用（c664fdf 的 matchPresetName 是后者 —— 导出只为可测性，
-//        压缩器不会丢内部调用点）。旧判据只数前者，于是从 187 起这一支天天红；
-//        真正的死导出（只有声明处提到自己）现在照样咬得住，见 smoke-checks 的注释。
-const eqSrcPath = path.join(RENDERER_JS, 'player', 'eq.js');
-if (fs.existsSync(eqSrcPath)) {
-  const eqSrc = fs.readFileSync(eqSrcPath, 'utf8');
-  const eqNames = exportedNamesOf(eqSrc);
-  const playerSrc = fs.readFileSync(path.join(RENDERER_JS, 'player.js'), 'utf8');
-  const bridgeM = playerSrc.match(/import\s*\{([^}]*)\}\s*from\s*'\.\/player\/eq\.js'/);
-  const bridgeNames = bridgeM
-    ? bridgeM[1].split(',').map((s) => s.trim().split(/\s+as\s+/).pop().trim()).filter(Boolean)
-    : [];
-  const otherSrc = walkFiles(RENDERER_JS, (n) => /\.js$/.test(n))
-    .filter((p) => path.basename(p) !== 'eq.js')
-    .map((p) => fs.readFileSync(p, 'utf8'))
-    .join('\n');
-  const missingMount = bridgeNames.filter((n) => !new RegExp(`window\\.${n}\\s*=`).test(bundleNoComments));
-  const esmOnly = eqNames.filter((n) => !bridgeNames.includes(n));
-  const orphans = unownedEsmExports({ selfSrc: eqSrc, otherSrc, names: esmOnly });
-  const VIZ_ANCHORS = ['音频图初始化失败，频谱不可用'];
-  const missingAnchor = VIZ_ANCHORS.filter((s) => !bundle.includes(s));
-  const ok = bridgeNames.length === 7 // +cycleEqPreset
-    && missingMount.length === 0
-    && orphans.length === 0
-    && missingAnchor.length === 0;
-  const detail = [
-    `桥接 ${bridgeNames.length} 个`,
-    esmOnly.length ? `ESM-only: ${esmOnly.join(', ')}` : '无 ESM-only 导出',
-    missingMount.length ? '缺 window 挂载: ' + missingMount.join(', ') : '',
-    orphans.length ? '无人使用（跨模块 import 与本模块内部调用都没有）: ' + orphans.join(', ') : '',
-    missingAnchor.length ? `bundle(${resolvedBundle.from}) 缺消费方锚: ` + missingAnchor.join(' / ') : '',
-  ].filter(Boolean).join(' — ');
-  check('渲染层 bundle：EQ 桥接函数全挂 window、ESM-only 导出仍被消费', ok, detail);
-}
-
-
-// 8b) syncTo* / 队列恢复 → player-sync.js：**不挂 window**，只被 app.js 内部调用。
-//
-//     ⚠️ 这里不能断言函数名 —— 压缩器会重命名「非 window 挂载」的模块内部函数
-//     （实测：syncMiniPlayer 等 6 个标识符在 bundle 里全被改名，代码其实完好）。
-//     早期版本正是这么写的，于是断言恒假、白报失败。正确的锚点是
-//     **压缩不会改动的字符串字面量**：IPC 频道名字符串与用户可见文案。
-//     它们一旦消失，说明这段逻辑真的被 tree-shake 掉了。
-const SYNC_ANCHORS = [
-  { label: 'syncMiniPlayer 频道', lit: 'syncMiniPlayer' },
-  { label: 'syncDesktopLyric 频道', lit: 'syncDesktopLyric' },
-  { label: 'trayUpdatePlayState 频道', lit: 'trayUpdatePlayState' },
-  { label: 'playQueueRestored 频道', lit: 'onPlayQueueRestored' },
-  { label: '队列恢复提示文案', lit: '恢复播放队列' },
-  { label: '无歌占位文案', lit: '未在播放' },
-];
-const syncSrcPath = path.join(RENDERER_JS, 'player-sync.js');
-if (fs.existsSync(syncSrcPath)) {
-  const gone = SYNC_ANCHORS.filter((a) => !bundleNoComments.includes(a.lit));
-  check(`渲染层 bundle 保留了 player-sync.js 的逻辑（以字符串字面量为锚，未被 tree-shake）`,
-    gone.length === 0,
-    gone.length ? '丢失: ' + gone.map((g) => g.label).join(', ') : `${SYNC_ANCHORS.length} 个锚点齐备`);
-}
-
-// 9) 打进去的图标必须是「当前 assets/ 里的那一份」。
+//    以前这一段拿旧层产物（dist 下的回退目录）的 bundle 做内容锚（refreshPlayerState /
+//    EQ 桥接 / player-sync 频道），锚的源码在 src/renderer/js/。旧层整层删除后：
+//      · 锚串的源码已不存在，内容锚无从推导（导出面推导器没有输入了）；
+//      · 新层是 Vue 应用，锚串属于它自己的测试面 —— 由新层单测钉住更合适，
+//        在这里硬编码只会随新层改写天天假红。
+//    所以这一段只保留「成员存在性」判定（4a/4b/4c 已覆盖入口与 bundle/css 在不在），
+//    内容正确性交回新层自己的单测。
+// 8) 打进去的图标必须是「当前 assets/ 里的那一份」。
 //
 //    ⚠️ 为什么不能只检查「asar 里有 icon.png」：
 //    图标是 scripts/gen-icon.js 程序化生成的，改了脚本要**重新打包**才会生效。
@@ -392,7 +257,7 @@ if (fs.existsSync(iconSrc) && iconInAsar) {
   check('asar 内 assets/icon.png 存在', false, '未找到');
 }
 
-// 9b) 包内图标不得含「AI 生成」水印元数据。
+// 8b) 包内图标不得含「AI 生成」水印元数据。
 //     这是产品缺陷级检查：水印会随安装包发给最终用户。
 if (iconInAsar) {
   let watermark = false;
@@ -415,7 +280,7 @@ if (iconInAsar) {
     watermark ? '发现水印，会随安装包发给用户' : '无水印');
 }
 
-// 10) 生产依赖树完整性 —— 防「打包机 lockfile 过期 → 传递依赖静默缺失」。
+// 9) 生产依赖树完整性 —— 防「打包机 lockfile 过期 → 传递依赖静默缺失」。
 //     真实事故：某台构建机的 asar 里 NeteaseCloudMusicApi 在、它的依赖 axios 不在，
 //     安装后主进程启动即 Cannot find module 'axios'，而构建全程无警告。
 //     遍历必须按 **package-lock v3 的路径规则**做版本感知解析：

@@ -268,6 +268,9 @@ npm run bench -- --check     # 与基线对比，劣化超阈值则退出码 1
    （旧转码兜底，`src/` 里零引用 —— 转码链路早已直接走 ffmpeg；转码功能本身
    已在阶段 1 整体删除）。已改为逐个点名，只带 `write_tags.py`。
    ⚠️ 这两项在**已发布的 Windows 版本里就有**，属产物卫生缺陷，不是跨平台专属。
+   （2026-12-04 补记：这两个脚本本身也已删除 —— `add-try-catch.py` 的改造目标
+   是旧渲染层 `src/renderer/js/views/*.js`，整层删除后不再成立；`convert_audio.py`
+   的转码链路在阶段 1 已整体删除。运行期需要的 `write_tags.py` 仍在。）
 3. **mac `artifactName` 用 `${name}`** → 打出 `music-downloader-*.dmg`（旧品牌）。
    已改为 `Lanyue-${version}-${os}-${arch}.${ext}`，与 nsis 同口径。
 4. **Linux 可执行名与产物名回落到包名** → 实测可执行文件叫 `music-downloader`、

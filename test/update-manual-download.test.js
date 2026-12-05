@@ -28,7 +28,6 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
-const esm = (rel) => import(`../${rel}?ck=${Math.random()}`);
 
 const um = require(path.join(ROOT, 'src', 'main', 'updateMirror'));
 const ue = require(path.join(ROOT, 'src', 'main', 'updateError'));
@@ -95,7 +94,9 @@ test('守卫：仓库名字面量只许活在 build/config.cjs 的 publish 段',
       if (hits) offenders.push(`${rel}: ${hits}`);
     }
   };
-  for (const d of ['src/main', 'src/renderer/js', 'src/shared']) walk(path.join(ROOT, d), d);
+  // 旧渲染层（src/renderer/js）已整层删除；扫描面换成现存的 src/renderer
+  // （新层 app/** + 独立窗口页），免得对着不存在的目录抛 ENOENT。
+  for (const d of ['src/main', 'src/renderer', 'src/shared']) walk(path.join(ROOT, d), d);
   assert.deepEqual(offenders, [], `更新源地址又长出第二份真源：\n${offenders.join('\n')}`);
 });
 
@@ -149,93 +150,14 @@ test('证书类失败有按钮时同样指向按钮，且不劝"稍后再试"', 
 
 // ── C. 渲染层纯函数：URL 不进 HTML ───────────────────────
 
-test('buildUpdateFailure：有 manualUrl 才有按钮，返回值把 URL 交给调用方保管', async () => {
-  const { buildUpdateFailure } = await esm('src/renderer/js/updateManual.js');
-  const url = 'https://github.com/o/r/releases/latest';
-  const r = buildUpdateFailure({ label: '检查失败', message: '网络连不上', manualUrl: url });
-  assert.strictEqual(r.manualUrl, url);
-  assert.match(r.html, /检查失败/);
-  assert.match(r.html, /打开下载页/);
-  assert.doesNotMatch(r.html, /github\.com|releases/, 'URL 绝不出现在 HTML 里');
 
-  const none = buildUpdateFailure({ label: '下载失败', message: 'Please check update first', manualUrl: null });
-  assert.strictEqual(none.manualUrl, null);
-  assert.doesNotMatch(none.html, /打开下载页|<button/, '没有地址就不该有按钮');
-  assert.match(none.html, /Please check update first/, '非网络错误原文照说');
-});
 
-test('buildUpdateFailure：message 走转义（更新服务器可控的文本进 innerHTML）', async () => {
-  const { buildUpdateFailure } = await esm('src/renderer/js/updateManual.js');
-  const r = buildUpdateFailure({ label: '更新失败', message: '<img src=x onerror=alert(1)>' });
-  assert.doesNotMatch(r.html, /<img/, '未转义即 XSS（CSP 带 unsafe-inline）');
-  assert.match(r.html, /&lt;img/);
-});
 
-test('buildUpdateFailure：脏入参不炸，缺省 label 走「更新失败」', async () => {
-  const { buildUpdateFailure } = await esm('src/renderer/js/updateManual.js');
-  assert.doesNotThrow(() => buildUpdateFailure());
-  assert.match(buildUpdateFailure({}).html, /更新失败/);
-  assert.strictEqual(buildUpdateFailure({}).manualUrl, null);
-});
-
-// ── 行为：把 updater.js 真的挂进桩 DOM，走一遍"事件 → 按钮 → 点击" ──
+// ── 行为层（原「把 updater.js 挂进桩 DOM」那一节）────────────────
 //
-// 静态守卫只能证明"代码长这样"，证明不了"点得动"。这里让主进程把 payload
-// 交过来（update-error 事件），看按钮是否真的出现在弹层里、点击是否真的把
-// 派生地址原样交给既有 open-external 通道。桩取 test/helpers/dom-stub.js
-// 那个唯一的家（收口），本增量给它补的只是"任意 data-* 属性"。
-
-async function mountUpdater() {
-  const { makeDomStub } = await import('./helpers/dom-stub.js');
-  const doc = makeDomStub();
-  const opened = [];
-  const handlers = {};
-  globalThis.document = doc;
-  globalThis.window = {
-    ipcRenderer: { on: (ch, cb) => { handlers[ch] = cb; } },
-    musicAPI: { openExternal: (u) => opened.push(u) },
-  };
-  // 全局桩要一直活到测试点完按钮（弹层是懒创建的），故由调用方负责 unmount
-  await esm('src/renderer/js/updater.js');
-  return {
-    opened, handlers,
-    unmount: () => { delete globalThis.document; delete globalThis.window; },
-    host: () => doc.getElementById('update-toast-content'),
-    manualButton: () => {
-      const h = doc.getElementById('update-toast-content');
-      return (h ? h.children : []).find(
-        (c) => c.tag === 'button' && c.getAttribute('data-update-manual') !== null) || null;
-    },
-  };
-}
-
-test('行为：网络类失败事件 → 弹层里有按钮 → 点击把派生地址交给 openExternal', async () => {
-  const up = await mountUpdater();
-  try {
-    // 两端都用真家伙：主进程那半算出的文案 + 地址，原样喂给渲染层
-    const url = um.buildReleasesPageUrl({ owner: 'o', repo: 'r' });
-    const msg = ue.describeUpdateError(new Error('net::ERR_CONNECTION_RESET'), { manualAvailable: true });
-    up.handlers['update-error']({ message: msg, manualUrl: url });
-    const btn = up.manualButton();
-    assert.ok(btn, '失败弹层里必须解析出可点的手动下载按钮');
-    assert.ok(/打开下载页/.test(btn.textContent), '按钮文案要说出它干什么');
-    assert.strictEqual(btn.getAttribute('data-update-manual'), '',
-      '标记必须无值：URL 一旦进属性就进了 HTML');
-    btn.click();
-    assert.deepEqual(up.opened, [url], '点击必须把地址原样交给既有 openExternal（零新通道）');
-  } finally { up.unmount(); }
-});
-
-test('行为：没有地址（开发环境 / yml 解析不出）时按钮不出现，退路只剩文字', async () => {
-  const up = await mountUpdater();
-  try {
-    const msg = ue.describeUpdateError(new Error('net::ERR_CONNECTION_RESET'), { manualAvailable: false });
-    up.handlers['update-error']({ message: msg, manualUrl: null });
-    assert.strictEqual(up.manualButton(), null, '没按钮可点时不许画一颗假按钮');
-    assert.match(up.host().innerHTML, /Releases/, '自助退路指引仍以文字形式保留');
-    assert.doesNotMatch(up.host().innerHTML, /https?:\/\//, '文字里也不许出现外部地址原文');
-  } finally { up.unmount(); }
-});
+// 那节行为测挂的是**旧渲染层**的 src/renderer/js/updater.js，随旧渲染层整层删除
+// 一并撤下 —— 旧层从来不是发布版加载的那一份，验它验的是一条不存在的路径。
+// 这条链路的现行判据是下面三条主进程侧静态守卫（src/main/updater.js）。
 
 // ── 接线守卫：三条失败出口共用一个派生点 ─────────────────
 
@@ -269,33 +191,4 @@ test('守卫：三处失败出口（事件 + 检查 + 下载）都带上 manualU
     '三处出口必须共用同一个派生函数，否则第二份判据必然漂移');
 });
 
-test('守卫：按钮只是无值标记，URL 与内联桥都不许出现', () => {
-  const manual = stripComments(read('src/renderer/js/updateManual.js'));
-  const src = stripComments(read('src/renderer/js/updater.js'));
-  assert.ok(/data-update-manual/.test(manual), '按钮靠标记被委托认领');
-  assert.ok(!/onclick/.test(manual), 'updateManual 里不许有内联 onclick（176/193 纪律）');
-  assert.ok(!/https?:\/\//.test(manual), 'URL 不许出现在按钮模板里');
-  assert.ok(!/window\.openUpdateManualPage/.test(manual + src),
-    '全局函数桥是第二个可调用面，不留（反面写法只许出现在散文里）');
-  assert.ok(/from '\.\/updateManual\.js'/.test(src), '失败内容只能由 updateManual 生成');
-  assert.ok(/data-update-manual/.test(src) && /openExternal/.test(src),
-    '点击走既有 open-external 通道，零新通道');
-  // 事件通道才是主路径：主进程辛苦算出来的 manualUrl 若在这一步丢掉，按钮永远不出现
-  assert.ok(/handleUpdateError\(\s*info\.message,\s*info\.manualUrl\s*\)/.test(src),
-    'update-error 监听必须把 manualUrl 一起交给 handleUpdateError');
-});
 
-test('守卫：三处失败展示共用 showFailure 单点（不许再各拼一份 innerHTML）', () => {
-  const src = read('src/renderer/js/updater.js');
-  // 单点收口：buildUpdateFailure 只许被 showFailure 调一次，五个出口全走 showFailure
-  assert.strictEqual((src.match(/buildUpdateFailure\(/g) || []).length, 1,
-    'buildUpdateFailure 只许在 showFailure 里出现一次，多一处就是多一条判据');
-  const calls = (src.match(/(?<!function )showFailure\(/g) || []).length;
-  assert.ok(calls >= 3, `检查失败/下载失败/事件更新失败三处都要走它，实际 ${calls} 处`);
-  for (const label of ['检查失败', '下载失败', '更新失败']) {
-    assert.ok(new RegExp(`showFailure\\('${label}'`).test(src), `缺少 ${label} 出口`);
-  }
-  // 失败出口不许再直接 showUpdate(…error…)：只有 showFailure 能喂 innerHTML
-  assert.ok(/function showFailure[\s\S]{0,160}showUpdate\(r\.html\)/.test(src),
-    'showFailure 必须是唯一的失败内容落 DOM 通道');
-});

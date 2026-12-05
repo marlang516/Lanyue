@@ -136,7 +136,7 @@ test('白名单本身不许过期（否则它会变成万能豁免）', () => {
 });
 
 test('三份语言词典必须是纯 UTF-8 可解析的 JSON（编码坏了会在这里现形）', () => {
-  for (const rel of ['src/renderer/js/lang/zh.json', 'src/renderer/js/lang/en.json']) {
+  for (const rel of ['src/renderer/app/core/lang/zh.json', 'src/renderer/app/core/lang/en.json']) {
     const p = path.join(ROOT, rel.split('/').join(path.sep));
     const raw = fs.readFileSync(p, 'utf8');
     let parsed;

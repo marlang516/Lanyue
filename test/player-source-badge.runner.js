@@ -175,7 +175,7 @@ await waitFor(() => player.error, '取流失败');
 assert.match(String(player.error), /VIP/);
 assert.doesNotMatch(String(player.error), /^VIP_REQUIRED$/);
 
-const { _setSwitchDeadlineForTest } = await import('../src/renderer/js/playerSourceBadge.js');
+const { _setSwitchDeadlineForTest } = await import('../src/renderer/app/core/playerSourceBadge.ts');
 _setSwitchDeadlineForTest(40);
 await playSong(song('hang'));
 await waitFor(() => player.playSource === 'netease' && player.current.id === 'hang' && !player.loading, '卡住曲开播');

@@ -11,6 +11,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { register } = require('node:module');
+const { pathToFileURL } = require('node:url');
+
+// wire.ts 内部写的是无后缀相对 import，node --test 不走 Vite，解析不到；
+// 复用仓库既有钩子补扩展名，不改生产模块的引用写法。
+register(pathToFileURL(path.join(__dirname, 'esm-ts-resolve.mjs')).href, {
+  parentURL: pathToFileURL(__filename).href,
+});
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -285,7 +293,7 @@ test('偏好默认关，设置里的开关写进同一套播放设置', () => {
 });
 
 test('只读现有播放槽的 analyser，不另开捕获', async () => {
-  const { createAudibleSlots } = await import('../src/renderer/js/playback/wire.js');
+  const { createAudibleSlots } = await import('../src/renderer/app/core/wire.ts');
   const atmosphere = read('src/renderer/app/core/spectrumAtmosphere.js');
   const player = read('src/renderer/app/stores/player.ts');
   const layer = read('src/renderer/app/components/player/SpectrumAtmosphereLayer.vue');

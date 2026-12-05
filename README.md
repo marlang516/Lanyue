@@ -74,12 +74,18 @@ music-downloader/
 │   │   ├── platforms/   # 8 个平台插件：自描述 manifest + 检索/取流/歌词实现
 │   │   ├── gateway.js   # 平台无关调用网关（能力推导 / 限频 / SSRF 白名单）
 │   │   └── pluginRegistry.js  # 插件注册中心（单一事实来源）
-│   ├── renderer/        # 渲染层（原生 ES Module，无框架）
+│   ├── renderer/        # 渲染层（Vue 3 + TypeScript）
+│   │   ├── app/         # 主窗口渲染层（唯一入口）：views / components / stores / core
+│   │   └── windows/     # 独立窗口页（迷你播放器 / 桌面歌词）共用样式
 │   └── utils/           # 下载器 / SQLite 历史 / 歌词解码 / WebDAV 同步等
 ├── test/                # node:test 单元/集成测试（npm test）
 ├── build/               # electron-builder 配置与安装图
 └── package.json
 ```
+
+> 旧渲染层（原生 ES Module 版，`src/renderer/js/`）已整层删除。主窗口现在只有
+> `src/renderer/app/` 这一个入口，构建产物也只有 `dist/renderer` 一份 ——
+> 没有第二个候选，也就没有「按环境变量切渲染层」这个开关。
 
 ## 依赖
 

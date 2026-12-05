@@ -33,7 +33,6 @@
 # ---------------------------------------------------------------------------
 /src/renderer/              @owner-renderer
 /src/renderer/app/          @owner-renderer
-/src/renderer-legacy/       @owner-renderer
 
 # ---------------------------------------------------------------------------
 # 共享契约（唯一事实源：channels / schema / methods / events / DTO / 错误码）

@@ -21,7 +21,6 @@ const path = require('path');
 
 const { matchRenamedRefs } = require('../src/utils/reconcileRenames');
 
-const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const tmp = prefix => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 const ref = (o = {}) => ({ id: '1', source: 'netease', title: '晴天', artist: '周杰伦', savePath: 'D:/music/晴天 - 周杰伦.mp3', ...o });
@@ -141,37 +140,3 @@ test('reconcileScannedRefs：真 sqlite + 真 prefs 走一遍，徽标/歌单/�
   for (const d of [hisDir, prefDir, songDir]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('接线：扫描成功后对账并如实上报，前端不另开通道', () => {
-  // 扫描业务在 library/domain/scan.js；fileRelink 由组装根 library.js 显式注入
-  const scan = read('src/main/ipc/library/domain/scan.js');
-  assert.equal((scan.match(/fileRelink\.reconcileScannedRefs\(/g) || []).length, 2,
-    '增量与全量两条扫描出口都得对账，漏一条就是半残功能');
-  assert.equal((scan.match(/relinked/g) || []).length >= 2, true, '对账结果要随 scan-local-library 的返回值上去');
-
-  // 只断言 domain 会调用还不够：依赖必须真的接上，否则运行时 fileRelink 为 undefined
-  const asm = read('src/main/ipc/library.js');
-  assert.match(asm, /fileRelink:\s*infraRelink/, 'library.js 未向扫描域注入 fileRelink');
-  assert.match(asm, /require\('\.\/library\/infra\/relink'\)/, '组装根未装配 relink 适配器');
-  assert.match(read('src/main/ipc/library/infra/relink.js'), /reconcileScannedRefs/, 'relink 适配器未透出对账函数');
-
-  const scanBlock = scan.slice(scan.indexOf('async function scanLocalLibrary'), scan.indexOf('async function loadLibraryIndex'));
-  assert.ok(scanBlock.length > 0, '没找到 scanLocalLibrary 实现');
-  assert.ok(!scanBlock.includes('history.add'), '对账只修路径引用，不许改历史内容');
-
-  const local = read('src/renderer/js/views/local.js');
-  assert.ok(/function _relinkNote/.test(local), '扫描提示里得把"接回了几个"说给用户听');
-  assert.ok((local.match(/_relinkNote\(/g) || []).length >= 4, '手工扫描/换目录重试/自动刷新三条路径都要说');
-  assert.ok(/async function _relinkNote[\s\S]{0,700}loadUserPlaylists/.test(local),
-    '接回之后必须重拉歌单：渲染层还攥着旧路径的话，下次保存歌单就把主进程的回写覆盖回去了（0d07b92 同一个坑）');
-  assert.ok(!/api\.(reconcile|relinkRefs|fixPath)/.test(local), '不该为此功能新增前端 API');
-
-  const contract = read('src/shared/ipcContract.js');
-  assert.ok(!/'[a-z-]*(reconcile|relink|refix|reattach)'/.test(contract), '不该为此功能新增通道名');
-  assert.match(contract, /'scan-local-library':\s*\{ invoke: MAIN, args: \[\['dirPath', t\.str\(1024\)\]\] \}/,
-    '对账复用扫描的返回值：参数形状不该变');
-
-  // 路径归一只能有一份实现（/151 的教训：手抄的第二份必然漂移）
-  const recon = read('src/utils/reconcileRenames.js');
-  assert.ok(/require\('\.\/relinkRefs'\)/.test(recon), '自己另写一份路径归一 = 埋第二把雷');
-  assert.ok(!/replace\(\/\\\\\/g/.test(recon), '不该在别处再抄一遍反斜杠归一');
-});

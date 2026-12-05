@@ -103,7 +103,7 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
   assert.strictEqual(MAIN_INVOKE.size, 90);
   assert.strictEqual(MAIN_SEND.size, 16);
-  assert.strictEqual(MAIN_RECEIVE.size, 24); // 阶段 1 摘掉 2 条 receive：subscriptions-updated / convert-audio-progress
+  assert.strictEqual(MAIN_RECEIVE.size, 23); // 阶段 1 摘掉 2 条（subscriptions-updated / convert-audio-progress），阶段 1b 再摘掉 1 条（sleep-timer：睡眠定时随旧层一起放弃）
   assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
   assert.strictEqual(SEC_RECEIVE.size, 2);
   assert.strictEqual(Object.keys(METHODS).length, 91); // 阶段 1 摘掉 21 个方法（mcp-* 走 ipcRenderer.invoke，不进 METHODS 语法糖）
@@ -494,7 +494,6 @@ const UNMAPPED_ALLOWLIST = new Set([
   'desktop-lyric-data',
   // 主进程 → 渲染层事件：由快捷键/定时器触发，渲染层用 ipcRenderer.on 字面监听，无 EVENTS 语法糖
   'focus-search',
-  'sleep-timer',
   // 自动更新事件：渲染层用 ipcRenderer.on 字面监听，无 EVENTS 语法糖
   'update-available',
   'update-not-available',
@@ -535,6 +534,8 @@ test('未映射通道必须在显式豁免白名单中（新增通道漏声明�
   // 数量钉死：意外增删即失败
   // 25 → 21：应用内 AI 助手（3 条）与 AI 智能歌单（1 条）这 4 条通道随对应功能整体删除，
   // 契约里已不存在，白名单里留着就是「豁免了一个不存在的通道」。
-  assert.strictEqual(unmapped.length, 21, `未映射通道数量应为 21，实际 ${unmapped.length}: ${unmapped.join(', ')}`); // +desktop-stage-hit
-  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 21);
+  // 21 → 20：sleep-timer 随旧渲染层整层删除下线（契约里已不存在），
+  // 白名单里同样要跟着删 —— 豁免一个不存在的通道等于给幽灵开口子。
+  assert.strictEqual(unmapped.length, 20, `未映射通道数量应为 20，实际 ${unmapped.length}: ${unmapped.join(', ')}`);
+  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 20);
 });

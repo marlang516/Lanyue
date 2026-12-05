@@ -138,8 +138,8 @@
 | 改动类型 | 验收条件必须包含 |
 |---|---|
 | **新增/修改 IPC 通道** | ① `src/shared/ipcContract.js` 的 `CHANNELS` 登记（方向 + 可见窗口 + 参数规格）② `src/main/ipc/register.js` 的 `handle`/`on` 注册（裸 `ipcMain.handle` 启动即抛）③ preload 派生可用（`musicAPI.*` / 二级窗口 `miniAPI.*`，按最小窗口原则）④ `test/ipc-contract.test.js` 覆盖：契约↔实现双向断言 ⑤ 启动时 `assertContractCoverage()` 不点名该通道 |
-| **改 UI / 视图** | ① `npm run check:icons` 通过 ② 相关视图测试已更新（按视图选：`test/search-view-guard.test.js`、`test/aggregate-view.test.js`、`test/local-view-filter-wiring.test.js` 等）③ 新增内联事件必须过 `test/inline-handler-escape.test.js` ④ 中文文案入 `src/renderer/js/lang/zh.json` + `en.json` 同键，`test/toast-i18n.test.js` 欠账数不得增加 |
-| **改 CSS 变量 / 主题** | `test/css-token-integrity.test.js` 通过；新增 token 必须在 `src/renderer/styles/` 有定义且有使用点，不留孤儿变量 |
+| **改 UI / 视图** | ① `npm run check:icons` 通过 ② 相关视图测试已更新（旧层的视图守卫 test/search-view-guard.test.js、test/aggregate-view.test.js、test/local-view-filter-wiring.test.js 与内联事件守卫 test/inline-handler-escape.test.js 随旧渲染层整层删除）③ 中文文案入 `src/renderer/app/core/lang/zh.json` + `en.json` 同键，`test/toast-i18n.test.js` 的中英对称检查必须过 |
+| **改 CSS 变量 / 主题** | `test/css-token-integrity.test.js` 通过；新增 token 必须在 `src/renderer/app/styles/`（独立窗口页在 `src/renderer/windows/styles/base.css`）有定义且有使用点，不留孤儿变量 |
 | **新增音源平台** | ① 只新增 `src/api/platforms/<id>.js`，不手改派生清单 ② `test/platform-contract.test.js` 通过 ③ `hosts` 为精确 origin（不得用父域覆盖子域）④ `npm run check:attack-surface` 通过 ⑤ badge 配色与现有 8 色两两可区分 |
 | **改主进程文件 IO** | 走 `src/utils/fsAsync.js` 异步 API；若声称属两处例外（启动早期/退出路径），必须在该行注释写明理由，否则不通过 |
 | **改中文文案** | `zh.json` 与 `en.json` 同键；纯键值改动才算 L1，动键名视为数据结构变更（L2） |

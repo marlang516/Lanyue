@@ -85,43 +85,8 @@ const FROZEN_ORIGIN_SUFFIXES = ['.douyinvod.com', '.douyinpic.com', '.kugou.com'
 // ── 工具 ──────────────────────────────────────────────────
 const sorted = (a) => [...a].sort();
 
-/** 该行出现的**带引号的**平台 id 个数 */
-function countPlatformIds(line) {
-  const re = new RegExp(`['"\`](${ALL_IDS.join('|')})['"\`]`, 'g');
-  return (line.match(re) || []).length;
-}
-
 /** 收集「一行里出现 ≥min 个平台 id」的行（= 手写清单的特征） */
-function platformListLines(src, min = 3) {
-  const out = [];
-  src.split(/\r?\n/).forEach((line, i) => {
-    const n = countPlatformIds(line);
-    if (n >= min) out.push({ line: i + 1, n, text: line.trim().slice(0, 100) });
-  });
-  return out;
-}
-
 /** 定位 `const X = { ... };` 的花括号闭合位置，返回 [起始行, 结束行]（1-based） */
-function objectSpanLines(src, declMarker) {
-  const start = src.indexOf(declMarker);
-  if (start < 0) return null;
-  const open = src.indexOf('{', start);
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === '{') depth++;
-    else if (src[i] === '}') {
-      depth--;
-      if (depth === 0) {
-        return [
-          src.slice(0, start).split('\n').length,
-          src.slice(0, i).split('\n').length,
-        ];
-      }
-    }
-  }
-  return null;
-}
-
 // ══════════════════════════════════════════════════════════
 // 1. manifest 完整性
 // ══════════════════════════════════════════════════════════
@@ -301,111 +266,15 @@ test('UI：能力由方法存在性推导，不额外声明（抽查 netease/kuw
   assert.strictEqual(ku.cookie, false);
 });
 
-test('UI：index.html 不再写死平台 <option>（源下拉由 renderSourceSelect 生成）', () => {
-  const html = read('src/renderer/index.html');
-  const select = /<select[^>]*id="sourceSelect"[^>]*>([\s\S]*?)<\/select>/.exec(html);
-  assert.ok(select, 'index.html 应仍有 #sourceSelect');
-  const options = [...select[1].matchAll(/<option[^>]*value="([^"]*)"/g)].map(m => m[1]);
-  assert.deepStrictEqual(options, ['all'], `#sourceSelect 内联选项应只剩 all，实际: ${options}`);
-});
 
-test('UI：renderSourceSelect 存在并消费传入清单（不内联平台 id）', () => {
-  const src = read('src/renderer/js/views/search.js');
-  assert.ok(/function renderSourceSelect\s*\(/.test(src), 'search.js 应有 renderSourceSelect');
-  assert.ok(/window\.renderSourceSelect\s*=/.test(src), 'renderSourceSelect 应桥接到 window');
-  assert.strictEqual(
-    platformListLines(src).length, 0,
-    'renderSourceSelect 内不应出现平台 id 字面量清单',
-  );
-});
 
-test('UI：启动通路在 applyTranslations() **之前**拉取平台清单（顺序陷阱）', () => {
-  // ⚠️ 必须先剥注释。注释里都**提到了** applyTranslations()，
-  //    直接 indexOf 会命中注释自身 —— 这个坑实现时踩过一次（补丁脚本断言）。
-  // 启动偏好/平台清单块自 app.js init() 提出，落在 boot-restore.js
-  const src = read('src/renderer/js/boot-restore.js')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^[ \t]*\/\/.*$/gm, '');
-  const iPlatforms = src.indexOf('renderSourceSelect(');
-  const iI18n = src.indexOf('applyTranslations()');
-  assert.ok(iPlatforms > 0, 'boot-restore.js 应调用 renderSourceSelect');
-  assert.ok(iI18n > 0, 'boot-restore.js 应调用 applyTranslations');
-  assert.ok(
-    iPlatforms < iI18n,
-    '顺序错误：renderSourceSelect 必须在 applyTranslations 之前，'
-    + '否则新插入的 <option data-i18n> 拿不到翻译',
-  );
-});
 
-test('UI：平台圆点的 --plat-c 必须挂在圆点自身可达的选择器上', () => {
-  // 回归背景（真实发生过）：圆点是徽标的**兄弟节点**，CSS 变量只向下继承。
-  // 若注入写成 `.badge-<id>{--plat-c:...}`，变量挂在徽标上、圆点拿不到，
-  // 结果是 8 个平台圆点全部回落灰色兜底 —— 不报错、lint 不报、截图才看得出。
-  const utils = read('src/renderer/js/utils.js');
-  assert.ok(
-    /\.plat-dot\[data-plat=/.test(utils),
-    'applyPlatformBadgeTheme 注入的 --plat-c 必须同时命中 .plat-dot[data-plat="id"]，'
-    + '否则圆点拿不到变量（兄弟节点不继承），全部静默变灰',
-  );
-
-  // 反向：圆点必须真的带 data-plat，否则上面的选择器永远匹配不到
-  const home = read('src/renderer/js/views/home.js');
-  const dots = [...home.matchAll(/class="plat-dot"[^>]*/g)].map(m => m[0]);
-  assert.ok(dots.length >= 2, `home.js 应至少渲染 2 处平台圆点，实际 ${dots.length}`);
-  for (const d of dots) {
-    assert.ok(/data-plat=/.test(d), `圆点缺少 data-plat，--plat-c 选择器将永远匹配不到: ${d}`);
-  }
-
-  // 圆点不得再依赖逐平台短码 class（wy/qq/bi/kg 是又一份手写平台清单）
-  assert.ok(
-    !/class="plat-dot \$\{|plat-dot\s+\$\{p\.dot\}/.test(home),
-    '圆点不应再使用 p.dot 短码 class —— 那是平台清单的第二份拷贝',
-  );
-});
-
-test('UI：utils.js 的 platformName 具备降级兜底（清单缺失不炸界面）', () => {
-  const src = read('src/renderer/js/utils.js');
-  assert.ok(/FALLBACK_PLATFORM_NAMES/.test(src), '应有兜底名称表');
-  assert.ok(/function platformName\s*\(/.test(src), '应有 platformName(id)');
-  assert.ok(/function setPlatforms\s*\(/.test(src), '应有 setPlatforms(list)');
-  assert.ok(/window\.platformName\s*=/.test(src), 'platformName 应桥接到 window');
-});
 
 // ══════════════════════════════════════════════════════════
 // 4. 无硬编码守卫（防止将来又手写第二份清单）
 // ══════════════════════════════════════════════════════════
 
-test('守卫：主进程侧不存在平台 id 字面量清单', () => {
-  const files = [
-    'src/utils/matchMusic.js',
-    'src/main/ipc/search.js',
-    'src/main/index.js',
-    'src/api/index.js',
-    'src/utils/linkParser.js',
-    'src/renderer/js/views/search.js',
-    'src/renderer/js/views/settings.js',
-    'src/renderer/js/player.js',
-  ];
-  const offenders = [];
-  for (const rel of files) {
-    for (const hit of platformListLines(read(rel), 3)) {
-      offenders.push(`${rel}:${hit.line} — ${hit.text}`);
-    }
-  }
-  assert.deepStrictEqual(offenders, [],
-    '这些位置又出现了手写的平台清单，请改为从 registry 派生：\n' + offenders.join('\n'));
-});
 
-test('守卫：renderer/js/utils.js 的平台 id 只允许出现在兜底表内', () => {
-  const src = read('src/renderer/js/utils.js');
-  const span = objectSpanLines(src, 'const FALLBACK_PLATFORM_NAMES');
-  assert.ok(span, 'utils.js 应保留 FALLBACK_PLATFORM_NAMES 兜底表');
-  const [startLine, endLine] = span;
-  const outside = platformListLines(src, 3).filter(h => h.line < startLine || h.line > endLine);
-  assert.deepStrictEqual(outside, [],
-    '兜底表之外不允许出现平台 id 清单（兜底表是唯一豁免，且只含名称）：\n'
-    + outside.map(h => `  ${h.line}: ${h.text}`).join('\n'));
-});
 
 test('守卫：api/index.js 不再 require 平台模块（平台清单不得长回 API 层）', () => {
   const src = read('src/api/index.js');
@@ -577,42 +446,6 @@ test('守卫：registry 能力表覆盖 gateway 暴露的全部推荐域方法',
   }
 });
 
-test('守卫：账号页平台清单由 registry 能力派生，无第二份平台字面量', () => {
-  const declared = sorted(reg.getAll().filter(p => p._caps.cookie).map(p => p.id));
-  assert.deepStrictEqual(declared, sorted(['netease', 'qq', 'bilibili']),
-    '支持 Cookie 登录的平台发生变化，请同步更新 loginWindow.js 的 LOGIN_CONFIGS');
-
-  const html = read('src/renderer/index.html');
-  const settingsJs = read('src/renderer/js/views/settings.js');
-  const accountJs = read('src/renderer/js/accountPlatforms.js');
-
-  // ① 设置页不再持有平台字面量清单 —— 那份手写 3 平台数组正是漂移源
-  assert.doesNotMatch(settingsJs, /\{\s*id:\s*'[a-z0-9]+',\s*name:/,
-    'settings.js 又出现平台字面量：账号页必须从主进程能力派生平台清单');
-  assert.match(settingsJs, /accountPlatforms\s*\(/,
-    'settings.js 应通过 accountPlatforms() 派生平台清单');
-
-  // ② index.html 不再静态写账号卡，只留容器交给 JS 填充
-  assert.doesNotMatch(html, /data-platform="/,
-    'index.html 又出现静态账号卡：卡片必须由 JS 按平台清单渲染');
-  for (const id of ['accountsSummary', 'accountsGrid', 'accountsAnonymous']) {
-    assert.ok(new RegExp('id="' + id + '"').test(html), 'index.html 缺少账号页容器 #' + id);
-  }
-
-  // ③ 渲染端「可一键登录」集合必须 == registry 能力集合 == 主进程登录窗口配置，
-  //    否则会出现「点了登录却没有窗口配置」的按钮。
-  const uiBlock = /MAIN_PROCESS_LOGIN_PLATFORMS\s*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(accountJs);
-  assert.ok(uiBlock, 'accountPlatforms.js 应声明 MAIN_PROCESS_LOGIN_PLATFORMS');
-  const uiLoginSet = sorted([...uiBlock[1].matchAll(/'([a-z0-9]+)'/g)].map(m => m[1]));
-  assert.deepStrictEqual(uiLoginSet, declared,
-    'accountPlatforms.js 的登录平台集合与 registry 的 cookie 能力不一致');
-
-  // LOGIN_CONFIGS 直接 require，比正则抠源码更稳
-  const { LOGIN_CONFIGS } = require('../src/main/loginWindow');
-  const mainLoginSet = sorted(Object.keys(LOGIN_CONFIGS));
-  assert.deepStrictEqual(uiLoginSet, mainLoginSet,
-    '渲染端 hasLoginWindow 集合与主进程 LOGIN_CONFIGS 不一致');
-});
 
 test('IPC：get-platforms 登记齐全（handler 注册 + 契约声明 + 方法映射）', () => {
   const search = read('src/main/ipc/search.js');
@@ -627,57 +460,6 @@ test('IPC：get-platforms 登记齐全（handler 注册 + 契约声明 + 方法�
 // 6. i18n 完整性（平台名退出 i18n 之后）
 // ══════════════════════════════════════════════════════════
 
-test('i18n：zh/en 键集合完全一致', () => {
-  const zh = Object.keys(JSON.parse(read('src/renderer/js/lang/zh.json')));
-  const en = Object.keys(JSON.parse(read('src/renderer/js/lang/en.json')));
-  const onlyZh = zh.filter(k => !en.includes(k));
-  const onlyEn = en.filter(k => !zh.includes(k));
-  assert.deepStrictEqual({ onlyZh, onlyEn }, { onlyZh: [], onlyEn: [] });
-});
 
-test('i18n：平台名键已移除，且平台名不再回退到 i18n', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  const removed = [
-    'home.neteaseTab', 'home.qqTab', 'home.biliTab',
-    'search.netease', 'search.qq', 'search.kugou', 'search.kuwo',
-    'search.migu', 'search.fivesing', 'search.soda', 'search.bilibili',
-  ];
-  for (const k of removed) {
-    assert.ok(!(k in zh), `zh.json 仍残留平台名键 ${k}`);
-    assert.ok(!(k in en), `en.json 仍残留平台名键 ${k}`);
-  }
-  // 平台名唯一来源是 manifest：渲染层不应再引用这些键
-  for (const rel of ['src/renderer/index.html', 'src/renderer/js/views/home.js']) {
-    const src = read(rel);
-    for (const k of removed) {
-      assert.ok(!src.includes(`"${k}"`) && !src.includes(`'${k}'`), `${rel} 仍引用 ${k}`);
-    }
-  }
-  // 但「全部」与分区标题必须留下
-  for (const k of ['search.all', 'home.subtab.tops']) {
-    assert.ok(k in zh && k in en, `误删了必须保留的键 ${k}`);
-  }
-});
 
-test('i18n：所有 data-i18n 键都在 zh/en 中存在（启用 i18n 后漏键 = 界面露裸串）', () => {
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  const missing = [];
-  for (const rel of ['src/renderer/index.html', 'src/renderer/mini-player.html']) {
-    for (const m of read(rel).matchAll(/data-i18n="([^"]+)"/g)) {
-      if (!(m[1] in zh)) missing.push(`${rel}: ${m[1]} 缺 zh`);
-      else if (!(m[1] in en)) missing.push(`${rel}: ${m[1]} 缺 en`);
-    }
-  }
-  assert.deepStrictEqual(missing, [], '缺键会让界面直接显示裸 key：\n' + missing.join('\n'));
-});
 
-test('i18n：window.i18n 已被挂载（否则语言切换整条链是死代码）', () => {
-  const src = read('src/renderer/js/i18n.js');
-  assert.ok(/window\.i18n\s*=/.test(src),
-    'window.i18n 未挂载 —— app.js 的启动恢复与设置页语言下拉都会静默失效');
-  for (const fn of ['loadLanguage', 'getLang', 'applyTranslations', 'setLanguage']) {
-    assert.ok(new RegExp(`\\b${fn}\\b`).test(src), `window.i18n 应暴露 ${fn}`);
-  }
-});

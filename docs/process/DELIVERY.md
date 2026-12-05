@@ -67,7 +67,7 @@
 - [ ] `npm test` 退出码 0
 - [ ] `git status --porcelain` 只含预期文件
 - [ ] `test/encoding-guard.test.js` 通过（换行 LF、无编码乱码特征字符）
-- [ ] 若改了渲染层内联事件：`test/inline-handler-escape.test.js` 通过
+- [ ] 若改了渲染层内联事件：旧层守卫 test/inline-handler-escape.test.js 已随旧渲染层整层删除（新层是 Vue 组件，没有「内联事件」这条）
 - [ ] 若改了中文文案：`zh.json` / `en.json` 同键，`test/toast-i18n.test.js` 欠账数不增加
 
 ### DoD-2　单需求
@@ -192,7 +192,7 @@
 **复盘必含四节**：事实时间线（带 SHA 与执行过的命令）/ 根因（不写「粗心」，写缺哪一条判据）/ 已加的守卫测试
 （文件路径 + 用例名）/ 规范修订项（链到 `COLLABORATION.md` §六 的修订记录）。
 
-> 为什么根因必须落到「缺哪条判据」：本仓的守卫测试文化（`test/inline-handler-escape.test.js`、
+> 为什么根因必须落到「缺哪条判据」：本仓的守卫测试文化（
 > `test/encoding-guard.test.js`、`test/toast-i18n.test.js`、`test/import-whitelist.test.js`、
 > `test/update-signature-guard.test.js`）就是这条规则的产物——每个坑的收尾动作是补一条会红的测试，
 > 而不是补一句「下次注意」。

@@ -18,7 +18,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
-const fresh = (rel) => import(`../${rel}?ck=${Math.random()}`);
 
 test('契约：generate-heartbeat 已声明且导出 camelCase 方法', () => {
   const contract = read('src/shared/ipcContract.js');
@@ -53,74 +52,52 @@ test('主进程：IPC 模块注册通道，装配根注入红心与网关', () =
   assert.match(call[1], /\bipcHeartbeat\b/, 'heartbeat 域模块必须传进 registerAllIpcHandlers');
 });
 
-test('渲染层：队尾只在「自然播完」分支调用续播，且只追加不替换', () => {
-  const player = read('src/renderer/js/player.js');
-  assert.match(player, /import \{ refillPlayQueue \} from '\.\/heartbeat\.js'/, 'player 必须导入续播入口');
-  assert.match(player, /added = await refillPlayQueue\(\)/, '队尾分支必须真的调用');
-  const heartbeat = read('src/renderer/js/heartbeat.js');
-  assert.match(heartbeat, /setState\('playQueue', \(getState\('playQueue'\) \|\| \[\]\)\.concat\(fresh\)\)/, '心跳接线只允许 concat 追加');
-  const hook = player.match(/if \(playIdx >= playQueue\.length - 1\) \{[\s\S]*?refillPlayQueue\(\)[\s\S]*?\n {4}\}/);
-  assert.ok(hook, '续播必须挂在「不循环且到末尾」的分支里，不能改动循环/随机模式');
-});
-
-test('设置页：开关进入 GENERAL_PREFS 表 + HTML 元素 + 双语键', () => {
-  const general = read('src/renderer/js/views/settings/general.js');
-  assert.match(general, /heartbeatEnabled: \{ key: 'heartbeatEnabled', default: false, el: 'settingHeartbeatEnabled' \}/);
-
-  const html = read('src/renderer/index.html');
-  assert.match(html, /id="settingHeartbeatEnabled"/);
-  assert.match(html, /data-i18n="settings\.general\.heartbeat"/);
-
-  const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
-  const en = JSON.parse(read('src/renderer/js/lang/en.json'));
-  for (const key of ['settings.general.heartbeat', 'heartbeat.added']) {
-    assert.equal(typeof zh[key], 'string', `zh 缺 ${key}`);
-    assert.equal(typeof en[key], 'string', `en 缺 ${key}`);
-  }
-});
-
-test('heartbeatPick：按 source:id 去重、缺字段丢弃、保持候选顺序', async () => {
-  const { pickHeartbeatSongs, heartbeatSongKey } = await fresh('src/renderer/js/heartbeatPick.js');
-  const existing = [
-    { id: 'a', source: 'netease' },
-    { id: 0, source: 'qq' },
-    null,
-    { id: 'x' }, // 缺 source
-  ];
-  const incoming = [
-    { id: 'a', source: 'netease' },   // 队列已有
-    { id: 0, source: 'qq' },          // 队列已有（0 也要按值判等）
-    { id: 'b', source: 'kugou' },
-    { id: 'b', source: 'kugou' },     // 候选内重复
-    { id: 'no-src' },
-    { id: 'c', source: 'kuwo' },
-  ];
-  const out = pickHeartbeatSongs(existing, incoming, 10);
-  assert.deepEqual(out.map(heartbeatSongKey), ['kugou:b', 'kuwo:c']);
-  assert.deepEqual(pickHeartbeatSongs([], incoming, 1).map(heartbeatSongKey), ['netease:a']);
-  assert.deepEqual(pickHeartbeatSongs([], null), []);
-});
-
-test('heartbeatPick：瘦身只保留契约声明的字段', async () => {
-  const { slimHeartbeatSong } = await fresh('src/renderer/js/heartbeatPick.js');
-  const slim = slimHeartbeatSong({
-    id: 7, source: 'qq', title: 't', artist: 'a', album: 'b',
-    cover: 'http://x', pay: 1, url: 'http://y', filePath: 'C:/z',
-  });
-  assert.deepEqual(Object.keys(slim).sort(), ['album', 'artist', 'id', 'source', 'title']);
-  assert.equal(slim.id, 7);
-  assert.equal(slim.cover, undefined);
-  assert.equal(slimHeartbeatSong({ title: '缺 id' }), null);
-  assert.equal(slimHeartbeatSong(null), null);
-});
+// ── 渲染层接线（2026-12-04 迁到新层路径）────────────────────────
+// 旧渲染层删除后，心动模式在新层仍是一条完整链路：
+// 队尾钩子（stores/player.ts）→ 偏好键（stores/settings.ts）→ 设置页开关
+// （views/SettingsView.vue）→ 语言包（core/lang/*.json）。
+// 任何一环漏了都不报错，只是永远不续播 —— 这正是这条守卫要罩住的东西。
 
 test('preload：事件订阅返回退订函数（窗口重建不累积监听器）', () => {
   const preload = read('src/main/preload.js');
-  assert.match(preload, /return \(\) => ipcRenderer\.removeListener\(channel, handler\)/, 'musicAPI 事件订阅必须可退订');
-  assert.match(preload, /SAFE_CHANNELS_RECEIVE\.has\(channel\)\) return \(\) => \{\}/, '未授权通道返回空退订函数');
-  const secondary = read('src/main/preload-secondary.js');
-  assert.match(secondary, /removeListener\(channel, handler\)/, '二级窗口同样要能退订');
-
-  const dl = read('src/renderer/js/dlStatus.js');
-  assert.match(dl, /export function addDlChangeListener\(fn\) \{[\s\S]*?return \(\) => \{[\s\S]*?splice\(i, 1\)/, '渲染层订阅要能移除');
+  // 2026-10-13 复审 P2-16：订阅方法只 on 不退订的话，窗口重建一次就多一批监听器。
+  assert.match(preload, /return \(\) => ipcRenderer\.removeListener\(channel, handler\)/,
+    '订阅必须返回退订函数（窗口重建不累积监听器）');
 });
+
+test('渲染层：队尾钩子经 core/heartbeatPick 取歌，经契约通道问主进程要', () => {
+  const player = read('src/renderer/app/stores/player.ts');
+  assert.match(player, /from '\.\.\/core\/heartbeatPick'/, '取歌判据只能住在共享内核 core/heartbeatPick.ts');
+  assert.match(player, /pickHeartbeatSongs\(/, '队尾追加必须用内核的去重判据');
+  assert.match(player, /slimHeartbeatSong\(/, '发给主进程的曲目要瘦身');
+  assert.match(player, /'generateHeartbeat'/, '相似歌只能问主进程要（渲染层不自己算）');
+  assert.match(player, /HEARTBEAT_PREF_KEY = 'heartbeatEnabled'/, '开关键只有一个家');
+});
+
+test('设置页：心动模式开关写进同一个偏好键', () => {
+  const settings = read('src/renderer/app/stores/settings.ts');
+  const view = read('src/renderer/app/views/SettingsView.vue');
+  const prefs = read('src/main/ipc/prefs.js');
+  assert.match(settings, /changeHeartbeat/, '设置页动作必须走 store 的写手');
+  assert.match(settings, /setPref\('heartbeatEnabled'/, '写的键就是队列读的那个键');
+  assert.match(view, /changeHeartbeat/, '设置页要接上这个动作');
+  assert.match(view, /settings\.heartbeatEnabled/, '开关的勾选态读同一个状态');
+  assert.match(prefs, /'heartbeatEnabled'/, '键必须在 set-pref 白名单里（漏了就是静默拒绝）');
+});
+
+test('语言包：心动模式词条中英齐备', () => {
+  const zh = JSON.parse(read('src/renderer/app/core/lang/zh.json'));
+  const en = JSON.parse(read('src/renderer/app/core/lang/en.json'));
+  for (const k of ['settings.general.heartbeat', 'heartbeat.added']) {
+    assert.ok(zh[k], 'zh 缺词条：' + k);
+    assert.ok(en[k], 'en 缺词条：' + k);
+  }
+  assert.match(zh['heartbeat.added'], /\{n\}/, '追加条数用占位符，不许拼死在词条里');
+  assert.match(en['heartbeat.added'], /\{n\}/, '占位符两侧必须同集合');
+});
+
+
+
+
+
+

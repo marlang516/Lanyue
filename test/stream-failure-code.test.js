@@ -107,28 +107,4 @@ test('补出来的码必须都进过 fallbackCodes / DIAG_TABLE 的口径（映�
   }
 });
 
-test('渲染层认这个码：戴徽标、且判为「重试无用，先去设置」', async () => {
-  const { failureTag, isAuthFailure, classifyFailure } = await import('../src/renderer/js/diagnose.js');
-  const tag = failureTag('COOKIE_INVALID');
-  assert.ok(tag, 'COOKIE_INVALID 没登记进 DIAG_TABLE ⇒ 行内不戴徽标');
-  assert.strictEqual(tag.label, 'Cookie失效');
-  assert.ok(isAuthFailure('COOKIE_INVALID'),
-    '漏进 AUTH_CODES ⇒ 批量「一键重试可恢复任务」会把 Cookie 失效的任务空跑一遍');
-  const d = classifyFailure('COOKIE_INVALID', '');
-  assert.strictEqual(d.heal, 'settings', '该把用户支去设置页，而不是让他反复重试');
-});
 
-test('守卫钉：推断出的鉴权码不得被算进可自动重试（批量重试空转的回归）', async () => {
-  const { classifyFailure, isAuthFailure } = await import('../src/renderer/js/diagnose.js');
-  // 补码之前的形态：没有 code，只能按文本猜 —— code 变成 INFERRED，
-  // 于是 isAuthFailure 为假，队列把它当成可恢复任务挨个重试。
-  const before = classifyFailure(null, 'Cookie 无效');
-  assert.strictEqual(before.code, 'INFERRED');
-  assert.ok(!isAuthFailure(before.code), '这正是要修的空转：推断码进不了鉴权清单');
-  // 中文「鉴权」此前连推断都够不着 —— 那条关键词兜底只认 403/cookie/auth/登录，
-  // 而 errors.js 里 AUTH_EXPIRED 的官方文案正是「XX鉴权已过期」。
-  const cn = classifyFailure(null, '鉴权失败');
-  assert.notStrictEqual(cn.code, 'UNKNOWN', '中文鉴权文案不该掉进「未分类」');
-  // 补码之后：真实回写的码能进鉴权清单
-  assert.ok(isAuthFailure('COOKIE_INVALID'));
-});

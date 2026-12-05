@@ -30,7 +30,7 @@ const prefs = require('../src/utils/prefs');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'musicdl-prefs189-'));
 prefs.init(TMP);
 
-const { ALLOWED_PREF_KEYS } = require('../src/main/ipc/prefs');
+const { ALLOWED_PREF_KEYS, READABLE_PREF_KEYS } = require('../src/main/ipc/prefs');
 const cloudSync = require('../src/main/ipc/cloudSync');
 
 const ROOT = path.join(__dirname, '..');
@@ -60,13 +60,18 @@ function walk(dir, out = []) {
   for (const ent of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     const rel = path.posix.join(dir, ent.name);
     if (ent.isDirectory()) walk(rel, out);
-    else if (/\.(js|html|json)$/.test(ent.name)) out.push(rel);
+    // 扫描面必须覆盖新渲染层：旧层（src/renderer/js）删除后，消费方大量搬到了
+    // .ts/.vue 里（stores/*.ts、core/*.ts、views/*.vue），只扫 .js/.html/.json
+    // 会把活键误判成幽灵键。
+    else if (/\.(js|ts|vue|html|json)$/.test(ent.name)) out.push(rel);
   }
   return out;
 }
 
-/** 白名单声明字面量（它自己当然"引用"了每个键，必须摘掉再扫） */
-const WHITELIST_DECL = /const ALLOWED_PREF_KEYS = new Set\(\[[\s\S]*?\]\);/;
+/** 白名单声明字面量（它自己当然"引用"了每个键，必须摘掉再扫）
+ *  两张表都要摘：只摘写侧的话，读侧声明本身就是每个读键的"消费方"，
+ *  幽灵键永远抓不出来（这就是旧层删除后这枚钉一度空转的原因）。 */
+const WHITELIST_DECL = /const (?:ALLOWED|READABLE)_PREF_KEYS = new Set\(\[[\s\S]*?\]\);/g;
 
 /** 全仓可扫面：去掉注释的代码；prefs.js 额外去掉白名单声明本身 */
 function codeBlobs() {
@@ -122,8 +127,11 @@ test('扫描器自测：合成幽灵必被逮、真键不误逮、注释与无�
   assert.deepEqual(ghostKeys(['autoPlay'], blobs), [], '注释里的字面量不能算消费方');
   assert.deepEqual(ghostKeys(['downloadQuality'], blobs), ['downloadQuality'],
     '无引号的对象属性名（右键菜单回调名）不是 pref 引用，不该把它当成消费方');
-  // 真白名单里确有消费方的键，扫面必须认得（否则第 1 测会恒红在错的地方）
-  assert.deepEqual(ghostKeys(['theme', 'saveDir', 'searchHistory', 'afterQueueDone'], codeBlobs()), []);
+  // 真白名单里确有消费方的键，扫面必须认得（否则第 1 测会恒红在错的地方）。
+  // 特意挑两枚「只在 .ts 里才有消费方」的键：旧层删除后活键大量搬进了 TS 源码，
+  // 扫描面若不覆盖 .ts/.vue，这两枚会被误判成幽灵键 —— 这一条就是在钉这件事。
+  assert.deepEqual(ghostKeys(['theme', 'saveDir', 'searchHistory', 'heartbeatEnabled',
+    'crossfadeMs', 'singleSourceHandoff'], codeBlobs()), []);
 });
 
 test('扫描器自测：死旋钮判据既认自写键、也认白名单键，只留真空档', () => {
@@ -157,11 +165,35 @@ test('点名单：四枚幽灵键已从白名单删净（写了会成功、但�
   }
 });
 
+// ── 1b. 旧渲染层删除后的幽灵键点名 ────────────────────────
+// 旧层（src/renderer/js）整层删除后，下面这 18 枚键的唯一消费方随之消失：
+// 它们若还留在白名单里，set-pref 会回 true，界面上却没有任何东西读它 ——
+// 就是「假开关」，而且老备份里的残留值还会被导入流程装回来。
+// 这里逐个点名钉住：谁也不许把它们悄悄加回来。
+const GHOST_AFTER_LEGACY = [
+  'afterQueueDone', 'autoCover', 'autoLyric', 'discoverLayout', 'dismissedSongs',
+  'fadeInMs', 'fadeOutMs', 'firstDownloadCelebrated', 'lastSession', 'lyricFontSize',
+  'lyricOverrides', 'lyricsVisible', 'playProgressMemory', 'playProgressMemoryMigrated',
+  'playStats', 'qualityBySource', 'scheduledDownloads', 'welcomeSeen',
+];
+
+test('旧层删除后：18 枚幽灵键已从两张白名单里摘净', () => {
+  for (const k of GHOST_AFTER_LEGACY) {
+    assert.ok(!ALLOWED_PREF_KEYS.has(k), `${k} 仍可写入，却无人读取`);
+    assert.ok(!READABLE_PREF_KEYS.has(k), `${k} 仍挂在可读面上`);
+  }
+  const code = stripComments(read('src/main/ipc/prefs.js')).replace(WHITELIST_DECL, '');
+  for (const k of GHOST_AFTER_LEGACY) {
+    assert.ok(!new RegExp(`['"]${k}['"]`).test(code), `${k} 仍留在 prefs.js 的代码里`);
+  }
+});
+
 // ── 2. 幽灵键删掉后的边界：不能顺手把活键也删了 ──────────
 
 test('活音质/播放键一枚不少：删幽灵不等于清库', () => {
-  for (const k of ['quality', 'qualityBySource', 'playbackRate', 'playerVolume', 'afterQueueDone',
-    'eqBypass', 'lyricsVisible', 'clipboardWatch', 'welcomeSeen', 'heartbeatEnabled']) {
+  for (const k of ['quality', 'playbackRate', 'playerVolume', 'crossfadeMs', 'singleSourceHandoff',
+    'eqBypass', 'clipboardWatch', 'heartbeatEnabled', 'recentlyPlayed', 'theme', 'language',
+    'lyricOffset', 'coverParticles', 'spectrumAtmosphere']) {
     assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 是有消费方的真设置键，不该消失`);
   }
 });

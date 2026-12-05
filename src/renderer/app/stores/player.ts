@@ -18,7 +18,7 @@
  */
 import { reactive, computed, watch } from 'vue';
 import type { ComputedRef } from 'vue';
-import { createSkipPrep, neighborIndex, prepKey } from '../../js/skipPrep.js';
+import { createSkipPrep, neighborIndex, prepKey } from '../core/skipPrep';
 import {
   CROSSFADE_PREF_KEY,
   HANDOFF_PREF_KEY,
@@ -27,20 +27,23 @@ import {
   decideCrossfade,
   decideTrackTransition,
   normalizeCrossfadeMs,
-} from '../../js/playback/crossfade.js';
-import { createAudibleSlots, createPlayableResolver } from '../../js/playback/wire.js';
+} from '../core/crossfade';
+import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import {
   awaitWithin,
   playingSourceId,
   SWITCH_TIMEOUT_ERROR,
   switchSourceDeadlineMs,
   switchSourceOptions,
-} from '../../js/playerSourceBadge.js';
+} from '../core/playerSourceBadge';
 import { call, callSafe, on } from '../core/bridge';
 import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
+import { pickHeartbeatSongs, slimHeartbeatSong } from '../core/heartbeatPick';
+import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
+import { toast } from '../core/toast';
 import { lyrics as lyricsState, loadFor as loadLyricsFor, forDesktop, activeLineIndex } from './lyrics';
 import {
   lyricDisplaySeconds,
@@ -1506,6 +1509,134 @@ function pickIndex(dir: number): number {
   return nextIdx;
 }
 
+/**
+ * 心动模式（队列播完后的续播）
+ *
+ * 口径与旧层一致：
+ *  - 只追加、不替换；开关默认关（设置 → 播放 → 心动模式）
+ *  - 生成失败 / 没开关 / 没有新歌 → 返回 0，调用方维持「播完即停」
+ *  - 追加前按 source:id 去重，避免同一首在队列里出现两次
+ *  - 60s 冷却：手动连续触发（例如切歌到底）不会反复打网关
+ *
+ * 「哪些歌能进队列」的判据在 core/heartbeatPick.ts（纯函数，单测直接跑）；
+ * 本段只做「读开关 → 调 IPC → 追加 → 提示」这条副作用链。
+ */
+
+/** 心动模式偏好键。默认关，主进程不读它，只有渲染层读 */
+const HEARTBEAT_PREF_KEY = 'heartbeatEnabled';
+/** 一次续播最多追加多少首。契约里 limit 的合法区间是 30~60 */
+const HEARTBEAT_LIMIT = 30;
+/** 冷却窗口：手动连着触发不再反复打网关 */
+const HEARTBEAT_COOLDOWN_MS = 60_000;
+
+/** 续播进行中，避免并发同时打网关 */
+let heartbeatBusy = false;
+/** 上次真正打网关的时刻 */
+let heartbeatLastAt = 0;
+
+/** 主进程 generate-heartbeat 的回包：{ ok, songs } */
+interface HeartbeatReply {
+  ok?: unknown;
+  songs?: unknown;
+}
+
+/**
+ * 队列自然播完时调用：满足条件就追加一批歌并返回实际追加数量。
+ * @returns 实际追加的数量（0 = 没追加，调用方照常停止）
+ */
+export async function refillPlayQueue(): Promise<number> {
+  if (heartbeatBusy) return 0;
+  if (Date.now() - heartbeatLastAt < HEARTBEAT_COOLDOWN_MS) return 0;
+
+  heartbeatBusy = true;
+  try {
+    const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
+    if (!enabled) return 0;
+
+    const current = player.current || player.queue[player.queueIdx] || null;
+    const exclude = player.queue
+      .slice(-500)
+      .map((s) => slimHeartbeatSong(s))
+      .filter((s): s is HeartbeatSongSlim => s !== null);
+
+    const reply = await callSafe<HeartbeatReply | null, null>('generateHeartbeat', [{
+      // 契约里 currentSong 是嵌套 shape，null 会被判成类型不符 —— 缺就整个不带
+      currentSong: slimHeartbeatSong(current) ?? undefined,
+      exclude,
+      limit: HEARTBEAT_LIMIT,
+    }], null);
+
+    if (!reply || reply.ok !== true || !Array.isArray(reply.songs) || !reply.songs.length) {
+      heartbeatLastAt = Date.now();
+      return 0;
+    }
+
+    const fresh = pickHeartbeatSongs(player.queue, reply.songs as HeartbeatSongLike[], HEARTBEAT_LIMIT);
+    if (!fresh.length) {
+      heartbeatLastAt = Date.now();
+      return 0;
+    }
+
+    // 只追加：队列结构变化由 watch 落盘，界面与徽标跟着 reactive 走
+    const added = appendToQueue(fresh);
+    heartbeatLastAt = Date.now();
+    if (added > 0) void showHeartbeatToast(added);
+    return added;
+  } catch (e) {
+    // 生成失败不是致命错误：维持「播完即停」，不打断播放
+    console.warn('[heartbeat] 追加失败:', e);
+    heartbeatLastAt = Date.now();
+    return 0;
+  } finally {
+    heartbeatBusy = false;
+  }
+}
+
+/**
+ * 追加成功的提示。
+ *
+ * 取词模块带着语言包 JSON，node 的 ESM 加载器不收没有 import attribute 的
+ * JSON import —— 静态引入会把语言包拖进本 store 的模块图，让它在 node 里
+ * 没法被测。这里按需取词：生产（Vite）走动态分包；node 侧取不到词就跳过
+ * 提示，不影响续播本身。
+ */
+async function showHeartbeatToast(n: number): Promise<void> {
+  try {
+    const { t } = await import('../core/i18n');
+    toast.info(t('heartbeat.added', { n }), 3000);
+  } catch {
+    // 取词失败不打断续播
+  }
+}
+
+/**
+ * 队列真的走空之后的收口。
+ *
+ * 心动模式续到了歌就把播放指针移到新增的第一首并接着播；
+ * 没有新歌（或开关没开）就照旧停下 —— 播完即停。
+ */
+async function continueAfterQueueEnd(): Promise<void> {
+  const before = player.queue.length;
+  const added = await refillPlayQueue();
+  if (added <= 0) {
+    player.playing = false;
+    return;
+  }
+  const first = before;
+  if (first < 0 || first >= player.queue.length) {
+    player.playing = false;
+    return;
+  }
+  player.queueIdx = first;
+  void playSong(player.queue[first], { index: first });
+}
+
+/** 测试用：清掉续播的冷却与并发标记（切冷却窗口用） */
+export function _resetHeartbeatState(): void {
+  heartbeatBusy = false;
+  heartbeatLastAt = 0;
+}
+
 /** @param auto true=播完自动推进（single 模式重播本曲） */
 export function next(auto = false): void {
   // 交叉期间出走元素的 ended 会再进这里。那一次必须吞掉，否则会连跳两首。
@@ -1529,7 +1660,16 @@ export function next(auto = false): void {
   }
   const idx = pickIndex(1);
   if (idx < 0) { player.playing = false; return; }
-  if (idx === player.queueIdx && player.mode !== 'single') { player.playing = false; return; }
+  if (idx === player.queueIdx && player.mode !== 'single') {
+    // 顺序模式播到最后一首：队列真的走空了，心动模式可能续一批歌再接着播。
+    // 循环/随机模式下队列没走空（下一首还在队列里），不在这里续。
+    if (player.mode === 'order' && player.queueIdx === player.queue.length - 1) {
+      void continueAfterQueueEnd();
+      return;
+    }
+    player.playing = false;
+    return;
+  }
   void playSong(player.queue[idx], { index: idx });
 }
 

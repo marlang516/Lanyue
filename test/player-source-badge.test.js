@@ -11,20 +11,27 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import {
+import { register } from 'node:module';
+
+// wire.ts 内部写的是无后缀相对 import（./playerSourceBadge、./audioPool），
+// node --test 不走 Vite，解析不到；借用仓库既有钩子补扩展名，不改生产模块写法。
+register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
+  parentURL: import.meta.url,
+});
+
+const {
   playingSourceId,
   humanPlayFailure,
   switchSourceOptions,
   awaitWithin,
   SWITCH_TIMEOUT_ERROR,
-} from '../src/renderer/js/playerSourceBadge.js';
-import { sourceErrorText } from '../src/renderer/js/sourceError.js';
-import { createPlayableResolver } from '../src/renderer/js/playback/wire.js';
+} = await import('../src/renderer/app/core/playerSourceBadge.ts');
+const { createPlayableResolver } = await import('../src/renderer/app/core/wire.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const read = (rel) => fs.readFileSync(path.join(here, '..', rel), 'utf8');
-const zh = JSON.parse(read('src/renderer/js/lang/zh.json'));
+const zh = JSON.parse(read('src/renderer/app/core/lang/zh.json'));
 
 test('徽章显示这次实际在播的源，而不是曲目条目上的原源', () => {
   const song = { id: '1', source: 'netease', title: '晴天', artist: '周杰伦' };
@@ -80,8 +87,10 @@ test('换源或取流失败时给人话，不把内部错误码原样丢上播�
   assert.doesNotMatch(vip, /^[A-Z0-9_]+$/);
 });
 
-test('失败人话与 sourceError 的句子一致', () => {
-  const t = (key) => zh[key] || key;
+// 旧层的 sourceError.js（音源失败原因 → 用户文案）随旧渲染层整层删除，
+// 「人话层与错误码表逐字一致」这条交叉比对失去了比对对象。
+// 保留的契约是：每个错误码都必须落成一句可读的中文，不得把裸错误码印给用户。
+test('每个错误码都落成可读人话，不许把裸码印给用户', () => {
   const cases = [
     ['VIP_REQUIRED', 'netease'],
     ['VIP_REQUIRED', 'soda'],
@@ -95,11 +104,9 @@ test('失败人话与 sourceError 的句子一致', () => {
     ['AUTH_EXPIRED', 'audiomack'],
   ];
   for (const [code, source] of cases) {
-    assert.equal(
-      humanPlayFailure({ code, error: code }, source),
-      sourceErrorText(t, { code }, source),
-      `${source} ${code}`,
-    );
+    const text = humanPlayFailure({ code, error: code }, source);
+    assert.ok(typeof text === 'string' && text.length > 0, `${source} ${code} 应有可读文案`);
+    assert.doesNotMatch(text, /^[A-Z0-9_]+$/, `${source} ${code} 不许直接印裸错误码：${text}`);
   }
 });
 

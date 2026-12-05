@@ -260,7 +260,6 @@ const CHANNELS = {
   'sync-desktop-lyric':    { receive: MAIN },
   'desktop-lyric-data':    { receive: ['secondary'] },
   'focus-search':          { receive: MAIN },
-  'sleep-timer':           { receive: MAIN },
   'tray-toggle-play':      { receive: MAIN },
   'tray-next':             { receive: MAIN },
   'tray-prev':             { receive: MAIN },
