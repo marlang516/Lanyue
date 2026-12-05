@@ -918,6 +918,7 @@ watch(() => lyricsState.items, () => {
 watch(() => player.playing, () => {
   syncOutputs(true);
   syncSpectrumFeed();
+  if (player.playing && player.spectrumAtmosphere) primeSoundingAnalyser();
 });
 watch(() => player.coverParticles, () => {
   if (_outputSyncReady) syncOutputs(true);
@@ -1439,11 +1440,25 @@ export function setCoverParticles(on: boolean, persist = true): boolean {
   return next;
 }
 
+/**
+ * 打开频谱时在这次点击里叫醒已经接好的播放图。
+ * 图仍是 source → preamp → filters → analyser → destination。
+ * 拖到动画帧里才建的话，AudioContext 不在用户手势上，频域会一直是 0。
+ */
+function primeSoundingAnalyser(): void {
+  try {
+    copySoundingFrequency();
+  } catch {
+    /* 图建不起来就保持元素自己的输出，不另做捕获 */
+  }
+}
+
 /** 舞台频谱。默认关。不改交叉档位，也不重做歌词轨。 */
 export function setSpectrumAtmosphere(on: boolean, persist = true): boolean {
   const next = on === true;
   player.spectrumAtmosphere = next;
   if (persist) void setPref(SPECTRUM_ATMOSPHERE_PREF_KEY, next);
+  if (next) primeSoundingAnalyser();
   return next;
 }
 
