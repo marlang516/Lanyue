@@ -3,6 +3,7 @@ import { ref, watch, computed } from 'vue';
 import { ui, matchCommands, togglePalette } from '../../stores/ui';
 import type { CommandItem } from '../../stores/types';
 import { useModalAccessibility } from '../../composables/useModalAccessibility';
+import { t } from '../../core/i18n';
 import Icon from '../common/Icon.vue';
 
 const keyword = ref('');
@@ -46,14 +47,14 @@ function onKey(e: KeyboardEvent): void {
   <Teleport to="body">
     <Transition name="palette">
       <div v-if="ui.paletteOpen" class="mask" @mousedown.self="togglePalette(false)">
-        <div ref="paletteEl" class="palette ly-card" role="dialog" aria-modal="true" aria-label="命令面板" tabindex="-1">
+        <div ref="paletteEl" class="palette ly-card" role="dialog" aria-modal="true" :aria-label="t('shell.commandPalette')" tabindex="-1">
           <div class="psearch">
             <Icon name="search" :size="16" />
             <input
               ref="inputEl"
               v-model="keyword"
-              placeholder="搜索命令或页面…"
-              aria-label="搜索命令"
+              :placeholder="t('shell.commandPlaceholder')"
+              :aria-label="t('shell.commandSearchLabel')"
               @keydown="onKey"
             />
             <kbd>Esc</kbd>
@@ -72,12 +73,12 @@ function onKey(e: KeyboardEvent): void {
                 <small>{{ c.sub }}</small>
               </span>
             </button>
-            <div v-if="!results.length" class="pempty">没有匹配的命令</div>
+            <div v-if="!results.length" class="pempty">{{ t('shell.commandEmpty') }}</div>
           </div>
 
           <div class="pfoot">
-            <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-            <span><kbd>Enter</kbd> 执行</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('local.select') }}</span>
+            <span><kbd>Enter</kbd> {{ t('shell.commandRun') }}</span>
           </div>
         </div>
       </div>

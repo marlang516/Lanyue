@@ -11,6 +11,7 @@ import { normalizeSongs, songKey, sortSongs } from '../core/song';
 import type { Song, SongLike } from '../core/song';
 import { toast, errText } from '../core/toast';
 import { rememberPlatformNames } from '../core/format';
+import { t, getLang } from '../core/i18n';
 import { getPref } from '../core/prefs';
 import { appendToQueue } from './player';
 import type {
@@ -88,10 +89,17 @@ export const visibleSongs: ComputedRef<SongLike[]> = computed(() => {
   return out;
 });
 
-export const platformsWithAll: ComputedRef<PlatformInfo[]> = computed(() => [
-  { id: 'all', name: '全部平台', nameEn: 'All' },
-  ...search.platforms,
-]);
+/**
+ * 平台清单（含「全部平台」）。显示名跟随当前语言：
+ * 英文界面取 nameEn，中文界面取 name；nameEn 字段本身保留不动。
+ */
+export const platformsWithAll: ComputedRef<PlatformInfo[]> = computed(() => {
+  const en = getLang() === 'en';
+  return [
+    { id: 'all', name: t('search.allPlatforms') },
+    ...search.platforms.map((p) => (en && p.nameEn ? { ...p, name: p.nameEn } : p)),
+  ];
+});
 
 export function isSelected(song: unknown): boolean {
   return search.selected.has(songKey(song));
@@ -177,7 +185,7 @@ export async function doSearch(page = 1): Promise<void> {
       // 被截成十几条时让翻页请求打回同一页。
       const more = r && r.hasMore;
       search.hasNext = typeof more === 'boolean' ? more : search.songs.length >= PAGE_SIZE;
-      if (!search.songs.length) search.error = (r && r.error) || '没有匹配结果';
+      if (!search.songs.length) search.error = (r && r.error) || t('search.noResult');
     } else if (search.type === 'album') {
       const r = await call<SearchAlbumResult>(
         'searchAlbum', kw, search.source === 'all' ? 'qq' : search.source, search.page,
@@ -188,7 +196,7 @@ export async function doSearch(page = 1): Promise<void> {
       search.singers = [];
       search.total = Number(r && r.total) || search.albums.length;
       search.hasNext = search.albums.length >= PAGE_SIZE;
-      if (!search.albums.length) search.error = (r && r.error) || '没有匹配专辑';
+      if (!search.albums.length) search.error = (r && r.error) || t('search.noAlbumMatch');
     } else {
       const r = await call<SearchSingerResult>('searchSinger', kw, search.source, search.page);
       if (reqId !== _reqSeq) return;
@@ -197,11 +205,11 @@ export async function doSearch(page = 1): Promise<void> {
       search.albums = [];
       search.total = Number(r && r.total) || search.singers.length;
       search.hasNext = search.singers.length >= PAGE_SIZE;
-      if (!search.singers.length) search.error = '没有匹配歌手';
+      if (!search.singers.length) search.error = t('search.noSingerMatch');
     }
     commitHistory(kw);
   } catch (e) {
-    if (reqId === _reqSeq) search.error = errText(e, '搜索失败');
+    if (reqId === _reqSeq) search.error = errText(e, t('search.failed'));
   } finally {
     if (reqId === _reqSeq) search.loading = false;
   }
@@ -237,15 +245,15 @@ export function selectedSongs(): Song[] {
 
 export async function addSelectedToQueue(): Promise<void> {
   const list = selectedSongs();
-  if (!list.length) { toast.warn('先勾选歌曲'); return; }
+  if (!list.length) { toast.warn(t('toast.pickSongs')); return; }
   appendToQueue(list);
-  toast.success(`已加入播放队列 ${list.length} 首`);
+  toast.success(t('toast.playQueueAdded', { n: list.length }));
 }
 
 /** 批量下载：复用 addToQueue 契约；saveDir/quality 读偏好，缺省交给主进程兜底 */
 export async function downloadSelected(): Promise<void> {
   const list = selectedSongs();
-  if (!list.length) { toast.warn('先勾选歌曲'); return; }
+  if (!list.length) { toast.warn(t('toast.pickSongs')); return; }
   await downloadSongs(list);
 }
 
@@ -271,9 +279,9 @@ export async function downloadSongs(list: unknown): Promise<DownloadOutcome> {
       failed += 1;
     }
   }
-  let msg = `已加入下载队列 ${queued} 首`;
-  if (skipped) msg += `，跳过已下载 ${skipped} 首`;
-  if (failed) msg += `，失败 ${failed} 首`;
+  let msg = t('toast.dlQueued', { n: queued });
+  if (skipped) msg += t('toast.dlQueuedSkipped', { n: skipped });
+  if (failed) msg += t('toast.dlQueuedFailed', { n: failed });
   (queued ? toast.success : toast.warn)(msg);
   return { queued, skipped, failed };
 }
@@ -282,7 +290,7 @@ export async function downloadSongs(list: unknown): Promise<DownloadOutcome> {
 
 export async function openAlbum(mid: string, source?: string): Promise<void> {
   const reqId = ++_reqSeq;
-  search.detail = { kind: 'album', id: mid, name: '专辑', source, loading: true, songs: [], error: '' };
+  search.detail = { kind: 'album', id: mid, name: '', source, loading: true, songs: [], error: '' };
   const d = search.detail;
   search.selected.clear();
   try {
@@ -290,18 +298,18 @@ export async function openAlbum(mid: string, source?: string): Promise<void> {
     if (reqId !== _reqSeq) return;
     d.songs = normalizeSongs(songs);
     d.loading = false;
-    if (!d.songs.length) d.error = '专辑暂无歌曲';
+    if (!d.songs.length) d.error = t('search.albumNoSongs');
   } catch (e) {
     if (reqId !== _reqSeq) return;
     d.loading = false;
-    d.error = errText(e, '加载专辑失败');
+    d.error = errText(e, t('search.albumLoadFailed'));
   }
 }
 
 export async function openSinger(mid: string, name?: string, source?: string): Promise<void> {
   const reqId = ++_reqSeq;
   search.detail = {
-    kind: 'singer', id: mid, name: name || '歌手', source: source || 'qq',
+    kind: 'singer', id: mid, name: name || '', source: source || 'qq',
     loading: true, songs: [], albums: [], error: '',
   };
   search.singerTab = 'songs';
@@ -326,19 +334,19 @@ async function loadSingerDetail(reqId: number): Promise<void> {
       const songs = await call<unknown>('getSingerSongs', d.id, 50);
       if (reqId !== _reqSeq) return;
       d.songs = normalizeSongs(songs);
-      if (!d.songs.length) d.error = '暂无歌曲';
+      if (!d.songs.length) d.error = t('search.emptySongs');
     } else {
       const r = await call<SingerAlbumsResult>('getSingerAlbums', d.id, d.source, 1, 99);
       if (reqId !== _reqSeq) return;
       const albums = Array.isArray(r && r.albums) ? (r.albums as SearchAlbum[]) : [];
       d.albums = albums;
-      if (!albums.length) d.error = '暂无专辑';
+      if (!albums.length) d.error = t('search.emptyAlbums');
     }
     d.loading = false;
   } catch (e) {
     if (reqId !== _reqSeq) return;
     d.loading = false;
-    d.error = errText(e, '加载失败');
+    d.error = errText(e, t('search.loadFailed'));
   }
 }
 

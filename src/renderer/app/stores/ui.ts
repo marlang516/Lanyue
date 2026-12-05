@@ -9,18 +9,33 @@ import { reactive } from 'vue';
 import { callSafe } from '../core/bridge';
 import { getPref, setPref } from '../core/prefs';
 import { toast } from '../core/toast';
-import { restoreLanguage, loadLanguage, i18n } from '../core/i18n';
+import { restoreLanguage, loadLanguage, i18n, t } from '../core/i18n';
 import type { CommandItem, NavItem, ThemeMode } from './types';
 
-/** 导航契约：id 与视图注册表一一对应，顺序即图标轨顺序 */
-export const NAV_ITEMS: readonly NavItem[] = Object.freeze([
-  { id: 'home', label: '发现', icon: 'home' },
-  { id: 'search', label: '搜索', icon: 'search' },
-  { id: 'library', label: '曲库', icon: 'library' },
-  { id: 'recent', label: '最近', icon: 'clock' },
-  { id: 'download', label: '下载', icon: 'download' },
-  { id: 'playlist', label: '歌单', icon: 'playlist' },
-]);
+/**
+ * 导航契约：id 与视图注册表一一对应，顺序即图标轨顺序。
+ *
+ * label 存的是 i18n **键**，不是文案本身：文案必须在读取的那一刻才取，
+ * 否则模块加载时求值一次，切语言后侧边栏还是旧文案（标题栏与窗口标题同病）。
+ * 下面的 NAV_ITEMS 把 label 换成 getter，结构与字段名一字未动，
+ * NavRail 继续读 it.label 即可。
+ */
+const NAV_SEED: readonly { id: string; label: string; icon: string }[] = [
+  { id: 'home', label: 'nav.home', icon: 'home' },
+  { id: 'search', label: 'nav.search', icon: 'search' },
+  { id: 'library', label: 'nav.library', icon: 'library' },
+  { id: 'recent', label: 'nav.recentShort', icon: 'clock' },
+  { id: 'download', label: 'nav.downloadShort', icon: 'download' },
+  { id: 'playlist', label: 'nav.playlist', icon: 'playlist' },
+];
+
+/** 导航项：label 是 getter，每次读取都按当前语言取文案 */
+export const NAV_ITEMS: readonly NavItem[] = Object.freeze(
+  NAV_SEED.map((it) => Object.defineProperty({ ...it }, 'label', {
+    get: () => t(it.label),
+    enumerable: true,
+  }) as NavItem),
+);
 
 /** 外壳状态 */
 interface UiState {
@@ -105,7 +120,7 @@ export async function openDownloadDir(): Promise<void> {
     target = typeof fallback === 'string' ? fallback.trim() : '';
   }
   if (!target) {
-    toast.warn('尚未设置保存目录');
+    toast.warn(t('toast.dlNoSaveDir'));
     return;
   }
   await callSafe('openFolder', [target], null);
@@ -114,17 +129,34 @@ export async function openDownloadDir(): Promise<void> {
 /**
  * 命令面板数据源。
  * run 里只做「当前外壳就能完成」的动作；业务命令由各视图后续注册。
+ *
+ * title / keys 都是 getter（切语言后跟着变）。keys 是**检索用**的别名索引，
+ * 不渲染到界面上；别名本身是语言相关的数据（中文界面按「首页」「队列」搜，
+ * 英文界面按 home / queue 搜），所以进语言包（cmd.keys.*），代码里不留中文。
  */
+function command(
+  id: string,
+  title: () => string,
+  sub: string,
+  keys: () => string,
+  run: () => void,
+): CommandItem {
+  const item = { id, sub, run } as CommandItem;
+  Object.defineProperty(item, 'title', { get: title, enumerable: true });
+  Object.defineProperty(item, 'keys', { get: keys, enumerable: true });
+  return item;
+}
+
 export const COMMANDS: readonly CommandItem[] = Object.freeze([
-  { id: 'go-home', title: '前往：发现', sub: 'Discover', keys: 'home discover 首页 发现', run: () => setView('home') },
-  { id: 'go-search', title: '前往：搜索', sub: 'Search', keys: 'search 搜索', run: () => setView('search') },
-  { id: 'go-library', title: '前往：曲库', sub: 'Library', keys: 'library 曲库 本地', run: () => setView('library') },
-  { id: 'go-recent', title: '前往：最近播放', sub: 'Recent', keys: 'recent 最近 历史', run: () => setView('recent') },
-  { id: 'go-download', title: '前往：下载管理', sub: 'Downloads', keys: 'download 下载 队列', run: () => setView('download') },
-  { id: 'go-playlist', title: '前往：歌单', sub: 'Playlists', keys: 'playlist 歌单 收藏', run: () => setView('playlist') },
-  { id: 'go-settings', title: '前往：设置', sub: 'Settings', keys: 'settings 设置 偏好', run: () => setView('settings') },
-  { id: 'toggle-theme', title: '切换主题：浅色 / 深色', sub: 'Theme', keys: 'theme 主题 深色 浅色 dark light', run: () => toggleTheme() },
-  { id: 'open-download-dir', title: '打开下载目录', sub: 'Folder', keys: 'folder 打开 目录 下载', run: () => { void openDownloadDir(); } },
+  command('go-home', () => t('common.goTo', { name: t('nav.home') }), 'Discover', () => t('cmd.keys.goHome'), () => setView('home')),
+  command('go-search', () => t('common.goTo', { name: t('nav.search') }), 'Search', () => t('cmd.keys.goSearch'), () => setView('search')),
+  command('go-library', () => t('common.goTo', { name: t('nav.library') }), 'Library', () => t('cmd.keys.goLibrary'), () => setView('library')),
+  command('go-recent', () => t('common.goTo', { name: t('nav.recent') }), 'Recent', () => t('cmd.keys.goRecent'), () => setView('recent')),
+  command('go-download', () => t('common.goTo', { name: t('nav.download') }), 'Downloads', () => t('cmd.keys.goDownload'), () => setView('download')),
+  command('go-playlist', () => t('common.goTo', { name: t('nav.playlist') }), 'Playlists', () => t('cmd.keys.goPlaylist'), () => setView('playlist')),
+  command('go-settings', () => t('common.goTo', { name: t('settings.title') }), 'Settings', () => t('cmd.keys.goSettings'), () => setView('settings')),
+  command('toggle-theme', () => t('common.toggleTheme'), 'Theme', () => t('cmd.keys.toggleTheme'), () => toggleTheme()),
+  command('open-download-dir', () => t('nav.openDownloadDir'), 'Folder', () => t('cmd.keys.openDownloadDir'), () => { void openDownloadDir(); }),
 ]);
 
 export function matchCommands(keyword: unknown): CommandItem[] {

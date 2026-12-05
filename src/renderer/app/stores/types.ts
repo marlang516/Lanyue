@@ -27,14 +27,26 @@ export type DiscoverSectionKind = 'list' | 'grid';
 /** 分区原始数据不是歌曲时，先展开再进列表 */
 export type DiscoverSectionExpand = 'playlist' | 'singer';
 
-/** 分区展示配置（界面结构，不是业务数据） */
+/**
+ * 分区展示配置（界面结构，不是业务数据）。
+ *
+ * 标题只给 **i18n 词条键**，不写死文案：注册表是模块级常量，
+ * 写死的文案在切到 English 时纹丝不动（词条齐了、调用点没接上，
+ * 是这套代码里最贵的一类 bug）。标题在展示时经 t() 现取。
+ */
 export interface DiscoverSectionMeta {
   sec: string;
-  title: string;
+  /** 标题的 i18n 词条键；展示时经 t() 求值 */
+  titleKey: string;
   kind: DiscoverSectionKind;
   /** 歌单 / 歌手分区要先展开成歌曲；缺省表示接口直接返回歌曲 */
   expand?: DiscoverSectionExpand;
   showSource?: boolean;
+}
+
+/** 求值后的分区：title 是当前语言下的文案 */
+export interface DiscoverSection extends Omit<DiscoverSectionMeta, 'titleKey'> {
+  title: string;
 }
 
 /** 平台 → 分区注册表 */

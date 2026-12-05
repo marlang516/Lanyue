@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { discoverPlaylistOf } from '../../core/discoverFeed';
 import type { DiscoverPlaylistRef } from '../../core/discoverFeed';
 import { songKey } from '../../core/song';
+import { t } from '../../core/i18n';
 import type { Song } from '../../core/song';
 import Icon from '../common/Icon.vue';
 
@@ -53,7 +54,7 @@ function breakCover(song: Song): void {
 
 function mark(title: string): string {
   const text = title.trim();
-  if (!text || text === '未命名') return '乐';
+  if (!text || text === t('pl.merge.unnamed')) return '乐';
   return Array.from(text)[0] || '乐';
 }
 
@@ -62,10 +63,17 @@ function rankNo(index: number): string {
 }
 
 function playLabel(song: Song): string {
-  const state = isOn(song) ? '正在播放' : '播放';
-  const who = song.artist || '未知歌手';
+  const on = isOn(song);
+  const who = song.artist || t('home.unknownArtist');
   const from = fromOf(song);
-  return from ? `${state} ${song.title}，${who}，来自${from}` : `${state} ${song.title}，${who}`;
+  if (on) {
+    return from
+      ? t('home.playingLabelFrom', { title: song.title, artist: who, from })
+      : t('home.playingLabel', { title: song.title, artist: who });
+  }
+  return from
+    ? t('home.playLabelFrom', { title: song.title, artist: who, from })
+    : t('home.playLabel', { title: song.title, artist: who });
 }
 
 function playlistOf(song: Song): DiscoverPlaylistRef | null {
@@ -73,7 +81,9 @@ function playlistOf(song: Song): DiscoverPlaylistRef | null {
 }
 
 function openPlaylistLabel(playlist: DiscoverPlaylistRef): string {
-  return playlist.name ? `查看完整歌单「${playlist.name}」` : '查看完整歌单';
+  return playlist.name
+    ? t('home.viewFullPlaylist', { name: playlist.name })
+    : t('home.viewFullPlaylistShort');
 }
 
 function openLabel(song: Song): string {
@@ -124,8 +134,8 @@ function openFirst(): void {
       <div class="hero-copy">
         <div class="rank-lg">NO. {{ rankNo(1) }}</div>
         <h3 :title="first.title">{{ first.title }}</h3>
-        <p class="sub" :title="`${first.artist || '未知歌手'}${first.album ? ' · ' + first.album : ''}`">
-          {{ first.artist || '未知歌手' }}<template v-if="first.album"> · {{ first.album }}</template>
+        <p class="sub" :title="`${first.artist || t('home.unknownArtist')}${first.album ? ' · ' + first.album : ''}`">
+          {{ first.artist || t('home.unknownArtist') }}<template v-if="first.album"> · {{ first.album }}</template>
         </p>
         <button
           v-if="firstPlaylist"
@@ -135,11 +145,11 @@ function openFirst(): void {
           :title="openPlaylistLabel(firstPlaylist)"
           @click="openFirst"
         >
-          <span class="origin-tx">{{ firstPlaylist.name ? `来自「${firstPlaylist.name}」` : '查看完整歌单' }}</span>
+          <span class="origin-tx">{{ firstPlaylist.name ? t('home.fromPlaylist', { name: firstPlaylist.name }) : t('home.viewFullPlaylistShort') }}</span>
           <Icon name="chevron-right" :size="12" />
         </button>
-        <p v-else-if="fromOf(first)" class="origin" :title="`来自「${fromOf(first)}」`">来自「{{ fromOf(first) }}」</p>
-        <span class="play-now">{{ isOn(first) ? '正在播放' : '播放' }}</span>
+        <p v-else-if="fromOf(first)" class="origin" :title="t('home.fromPlaylist', { name: fromOf(first) })">{{ t('home.fromPlaylist', { name: fromOf(first) }) }}</p>
+        <span class="play-now">{{ isOn(first) ? t('home.nowPlaying') : t('aggregate.play') }}</span>
       </div>
     </div>
 
@@ -171,7 +181,7 @@ function openFirst(): void {
         </span>
         <span class="tx">
           <b :title="s.title">{{ s.title }}</b>
-          <span>{{ s.artist || '未知歌手' }}</span>
+          <span>{{ s.artist || t('home.unknownArtist') }}</span>
         </span>
         <button
           v-if="playlistOf(s)"
@@ -181,7 +191,7 @@ function openFirst(): void {
           :title="openLabel(s)"
           @click="openFrom(s)"
         >
-          <span>{{ playlistOf(s)?.name || '完整歌单' }}</span>
+          <span>{{ playlistOf(s)?.name || t('home.fullPlaylist') }}</span>
           <Icon name="chevron-right" :size="12" />
         </button>
         <span v-else-if="fromOf(s)" class="src" :title="fromOf(s)">{{ fromOf(s) }}</span>

@@ -7,6 +7,7 @@
  */
 import { reactive } from 'vue';
 import { getPref, setPref } from './prefs';
+import { t } from './translate';
 
 const MAX_RECENT = 50;
 const PREF_KEY = 'recentlyPlayed';
@@ -69,7 +70,7 @@ export function addRecent(song: RecentSongInput | null | undefined): void {
     id: song.id as RecentEntry['id'],
     // 与原实现一致：字段有值就原样落库（调用方通常已过 normalizeSong）
     title: song.title as string,
-    artist: (song.artist as string) || '未知艺术家',
+    artist: (song.artist as string) || t('pl.row.unknownArtist'),
     album: (song.album as string) || '',
     source: (song.source as string) || '',
     filePath: (song.filePath as string) || '',

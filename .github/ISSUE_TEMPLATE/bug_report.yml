@@ -1,0 +1,64 @@
+name: Bug 报告
+description: 应用报错、行为不符预期、下载或播放失败
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 描述你**看到的现象**，而不是"用不了"。例如"点下载后一直停在'等待中'"。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开应用开始写，每步一行。
+      placeholder: |
+        1. 打开「搜索」
+        2. 搜「XXX」
+        3. 选第一首 → 点下载
+        4. 队列里那一行一直显示「等待中」
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本号
+      description: 设置 → 关于 里显示的版本号。
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: 涉及哪个音源
+      description: 与音源无关就选最后一项。
+      options:
+        - 网易云音乐
+        - QQ音乐
+        - 哔哩哔哩
+        - 酷狗音乐
+        - 酷我音乐
+        - 咪咕音乐
+        - 汽水音乐
+        - 5sing
+        - Audiomack
+        - 与音源无关（界面 / 播放器 / 设置 / 下载队列等）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 设置 → 导出诊断包 产出的日志（已自动脱敏）。导出失败就留空，并在复现步骤里写明卡在哪一步。
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 这是我在当前版本上第一次遇到的问题（不是旧版本就有的）
+        - label: 我没有贴出 Cookie、令牌、邮箱、手机号等个人凭据

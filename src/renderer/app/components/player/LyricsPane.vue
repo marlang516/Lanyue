@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { lyrics, setOffset } from '../../stores/lyrics';
 import { player, seekTo } from '../../stores/player';
 import Icon from '../common/Icon.vue';
+import { t } from '../../core/i18n';
 import {
   builtLyricLine,
   displayWords,
@@ -68,6 +69,8 @@ let lyricTrack: Parameters<typeof builtLyricLine>[0] = null;
 
 let raf = 0;
 let stageWait = 0;
+/** 逐帧循环是否在跑（暂停时不占帧） */
+let framesOn = false;
 let lastStagePaint = -1;
 let snapGen = 0;
 let coverGen = 0;
@@ -285,12 +288,47 @@ function publish(now: number, retarget: boolean): void {
   paintWords(playSeconds, held ? frame.value : next, !!projected.seeked);
 }
 
+/**
+ * 逐帧循环按需起停：
+ *   · 正在出声 —— 逐字光带要走
+ *   · 舞台投射 —— 主窗口要跟着桌面窗重画
+ * 两者都不成立时（暂停 + 不投射）画面是静止的，就不该占着帧空转。
+ * 暂停时进度仍会变（seek），那一下由 watch 补一次 publish。
+ */
+function needsFrames(): boolean {
+  return player.playing || stagePlan.value.projecting;
+}
+
+function startFrames(): void {
+  if (!alive || framesOn) return;
+  if (document.visibilityState === 'hidden') return;
+  framesOn = true;
+  raf = requestAnimationFrame(loop);
+}
+
+function stopFrames(): void {
+  framesOn = false;
+  if (raf) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  if (stageWait) {
+    window.clearTimeout(stageWait);
+    stageWait = 0;
+  }
+}
+
 function loop(now: number): void {
+  raf = 0;
   if (!alive) return;
   const plan = stagePlan.value;
   if (document.visibilityState !== 'hidden' && shouldPaintMainStage(lastStagePaint, now, plan)) {
     lastStagePaint = now;
     publish(now, false);
+  }
+  if (!needsFrames()) {
+    framesOn = false;
+    return;
   }
   if (plan.tier === 'cheap') {
     stageWait = window.setTimeout(() => {
@@ -300,6 +338,14 @@ function loop(now: number): void {
     return;
   }
   raf = requestAnimationFrame(loop);
+}
+
+function onVisibility(): void {
+  if (document.visibilityState === 'hidden') {
+    stopFrames();
+    return;
+  }
+  if (needsFrames()) startFrames();
 }
 
 watch(
@@ -378,8 +424,20 @@ watch(
 
 onMounted(() => {
   motionMq.addEventListener('change', onMotionMq);
+  document.addEventListener('visibilitychange', onVisibility);
   publish(performance.now(), true);
-  raf = requestAnimationFrame(loop);
+  startFrames();
+});
+
+/** 播放状态或投射状态变了：决定要不要继续占帧 */
+watch([() => player.playing, () => stagePlan.value.projecting], () => {
+  if (needsFrames()) startFrames();
+  else stopFrames();
+});
+
+/** 暂停时没有逐帧循环，进度变了（seek）也要把歌词跟上 */
+watch(() => player.progress, () => {
+  if (!framesOn) publish(performance.now(), false);
 });
 
 const lyricStageStyle = computed(() => {
@@ -394,8 +452,8 @@ const lyricStageStyle = computed(() => {
 onBeforeUnmount(() => {
   alive = false;
   coverGen += 1;
-  cancelAnimationFrame(raf);
-  window.clearTimeout(stageWait);
+  stopFrames();
+  document.removeEventListener('visibilitychange', onVisibility);
   if (ro) ro.disconnect();
   motionMq.removeEventListener('change', onMotionMq);
   // 关掉全屏页只是藏起。光带程序留在模块里，下次打开不再编译。
@@ -406,13 +464,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="lp">
     <div class="lp-head">
-      <span class="ttl">歌词</span>
+      <span class="ttl">{{ t('player.lyricsTitle') }}</span>
       <div class="offset" v-if="lyrics.items.length">
-        <button class="ly-icon-btn" title="歌词提前 0.5 秒" aria-label="歌词提前 0.5 秒" @click="nudge(500)">
+        <button class="ly-icon-btn" :title="t('player.lyricsNudgeEarlier')" :aria-label="t('player.lyricsNudgeEarlier')" @click="nudge(500)">
           <Icon name="chevron-left" :size="12" />
         </button>
-        <span class="val" :title="'点击字跳到该字；偏移 ' + offsetLabel">{{ offsetLabel }}</span>
-        <button class="ly-icon-btn" title="歌词延后 0.5 秒" aria-label="歌词延后 0.5 秒" @click="nudge(-500)">
+        <span class="val" :title="t('player.lyricsOffsetHint', { offset: offsetLabel })">{{ offsetLabel }}</span>
+        <button class="ly-icon-btn" :title="t('player.lyricsNudgeLater')" :aria-label="t('player.lyricsNudgeLater')" @click="nudge(-500)">
           <Icon name="chevron-right" :size="12" />
         </button>
       </div>
@@ -427,13 +485,13 @@ onBeforeUnmount(() => {
     <div v-else-if="lyrics.error" class="state">
       <Icon name="quote" :size="26" />
       <b>{{ lyrics.error }}</b>
-      <p>{{ player.current ? '可在设置中开启在线歌词，或为本地文件放置同名 .lrc' : '还没有播放歌曲' }}</p>
+      <p>{{ player.current ? t('player.lyricsEnableHint') : t('player.noSongYet') }}</p>
     </div>
 
     <div v-else-if="!lyrics.items.length" class="state">
       <Icon name="quote" :size="26" />
-      <b>暂无歌词</b>
-      <p>播放一首歌后自动加载</p>
+      <b>{{ t('player.lyricsEmpty') }}</b>
+      <p>{{ t('player.lyricsAutoLoad') }}</p>
     </div>
 
     <div

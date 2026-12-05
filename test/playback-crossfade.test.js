@@ -446,9 +446,13 @@ test('生产播放器只在 audibleVolume 一处写元素音量，交叉不走�
 test('设置页露出交叉档位，prefs 键进白名单', async () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
   const settings = read('../src/renderer/app/stores/settings.ts');
-  assert.match(view, /无缝交叉/);
-  assert.match(view, /不会启用两首歌重叠淡入淡出/);
-  assert.doesNotMatch(view, /自动连播也会在当前曲结束前交叉/);
+  // 这两条断言跟着界面文案走：文案进了语言包，断言就得盯键而不是盯中文字面量，
+  // 否则中文文案一旦改字（或换成别的语言），测试会以一个跟功能无关的理由红。
+  assert.match(view, /settings\.playback\.crossfade'/);
+  assert.match(view, /settings\.playback\.crossfadeHint/);
+  // 「自动连播也会在当前曲结束前交叉」这句旧文案不得复活 ——
+  // 现在文案住在语言包里，所以要盯语言包，而不是盯视图源码。
+  assert.doesNotMatch(read('../src/renderer/app/core/lang/zh.json'), /自动连播也会在当前曲结束前交叉/);
   assert.match(view, /CROSSFADE_STEPS/);
   assert.match(view, /changeCrossfade/);
   assert.match(settings, /setCrossfadeMs/);

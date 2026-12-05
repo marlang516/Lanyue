@@ -1,7 +1,7 @@
 # Bees House Rules — Lanyue (揽乐)
 
 ## 项目概要
-Electron 多平台音乐下载器，8 个音源（网易云/QQ/B站/酷狗/酷我/咪咕/汽水/5sing）。
+Electron 多平台音乐下载器，9 个音源（网易云/QQ/B站/酷狗/酷我/咪咕/汽水/5sing/Audiomack）。
 技术栈：Electron + Vite + 原生 ES Module 渲染层 + node:sqlite。
 
 ## 铁律

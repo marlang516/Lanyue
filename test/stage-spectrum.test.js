@@ -282,9 +282,10 @@ test('偏好默认关，设置里的开关写进同一套播放设置', () => {
     settings.indexOf("settings.tab === 'playback'"),
     settings.indexOf("settings.tab === 'download'"),
   );
-  const dustAt = playback.indexOf('封面微尘');
-  const spectrumAt = playback.indexOf('舞台频谱');
-  const speedAt = playback.indexOf('播放速度');
+  // 顺序按 i18n 键断：文案在语言包里，界面上的先后由模板里的调用顺序决定。
+  const dustAt = playback.indexOf('settings.playback.coverDust');
+  const spectrumAt = playback.indexOf('settings.playback.stageSpectrum');
+  const speedAt = playback.indexOf('settings.playback.speed');
   assert.ok(dustAt > 0 && spectrumAt > dustAt && speedAt > spectrumAt, '开关挨着封面微尘');
   assert.match(playback, /changeSpectrumAtmosphere\(false\)/);
   assert.match(playback, /changeSpectrumAtmosphere\(true\)/);

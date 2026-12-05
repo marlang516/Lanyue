@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { NAV_ITEMS, setView } from '../stores/ui';
+import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
 
 const props = defineProps({ id: { type: String, required: true } });
@@ -11,10 +12,10 @@ const meta = computed(() => NAV_ITEMS.find((n) => n.id === props.id) || { label:
   <div class="ph ly-card">
     <div class="ico"><Icon :name="meta.icon" :size="30" /></div>
     <h2>{{ meta.label }}</h2>
-    <p>该视图正在按新设计重构中，功能入口与旧版保持一致。</p>
+    <p>{{ t('common.viewRebuilding') }}</p>
     <div class="acts">
-      <button class="ly-btn ly-btn-primary" @click="setView('home')">回到发现</button>
-      <button class="ly-btn" @click="setView('search')">去搜索</button>
+      <button class="ly-btn ly-btn-primary" @click="setView('home')">{{ t('common.backHome') }}</button>
+      <button class="ly-btn" @click="setView('search')">{{ t('common.goSearch') }}</button>
     </div>
   </div>
 </template>

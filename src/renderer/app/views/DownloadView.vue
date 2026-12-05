@@ -11,26 +11,33 @@ import { callSafe } from '../core/bridge';
 import { confirmDialog } from '../core/dialog';
 import { fmtSize, fmtDuration, platformName, timeAgo } from '../core/format';
 import { toast } from '../core/toast';
+import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
 
 const tab = ref('queue');
 const historyKeyword = ref('');
 
-/** 队列/历史状态徽标：缺失状态回退为原值展示 */
-const STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: '等待中', cls: '' },
-  downloading: { label: '下载中', cls: 'ly-tag-accent' },
-  done: { label: '已完成', cls: 'ly-tag-ok' },
-  error: { label: '失败', cls: 'ly-tag-danger' },
-};
+/**
+ * 队列/历史状态徽标：缺失状态回退为原值展示。
+ *
+ * 用 computed 而不是模块级常量：模块级常量在加载时只求值一次，
+ * 文案写死中文的话，语言切到 English 后徽标还是中文。
+ */
+const STATUS = computed<Record<string, { label: string; cls: string }>>(() => ({
+  pending: { label: t('download.statusPending'), cls: '' },
+  downloading: { label: t('download.filterActive'), cls: 'ly-tag-accent' },
+  done: { label: t('download.filterDone'), cls: 'ly-tag-ok' },
+  error: { label: t('download.filterError'), cls: 'ly-tag-danger' },
+}));
 
-const HIST_SORTS = [
-  { id: 'recent', label: '最近完成' },
-  { id: 'oldest', label: '最早完成' },
-  { id: 'title', label: '歌名' },
-  { id: 'artist', label: '歌手' },
-  { id: 'size', label: '大小' },
-];
+/** 历史排序下拉的选项：同理，取词要跟着语言走 */
+const HIST_SORTS = computed(() => ([
+  { id: 'recent', label: t('download.sortRecent') },
+  { id: 'oldest', label: t('download.sortOldest') },
+  { id: 'title', label: t('download.sortTitle') },
+  { id: 'artist', label: t('search.singer') },
+  { id: 'size', label: t('download.sortSize') },
+]));
 
 const histPages = computed(() => Math.max(1, Math.ceil(downloads.history.total / downloads.history.limit)));
 
@@ -39,9 +46,9 @@ onMounted(async () => {
   await Promise.all([loadHistory(1), loadHistoryStats()]);
 });
 
-function switchTab(t: string) {
-  tab.value = t;
-  if (t === 'history') loadHistory(1);
+function switchTab(id: string) {
+  tab.value = id;
+  if (id === 'history') loadHistory(1);
 }
 
 function prog(q: DownloadTask) {
@@ -57,11 +64,16 @@ function speedOf(q: DownloadTask) {
 function etaOf(q: DownloadTask) {
   const p = downloads.progress[q.taskId];
   if (!p || !Number.isFinite(p.etaSec)) return '';
-  return `剩余 ${fmtDuration(p.etaSec)}`;
+  return t('download.remaining', { time: fmtDuration(p.etaSec) });
 }
 
 async function onClearAll() {
-  const ok = await confirmDialog({ title: '清空下载队列', body: '正在下载的任务会被取消，确定继续？', danger: true, okText: '清空' });
+  const ok = await confirmDialog({
+    title: t('download.clearQueueTitle'),
+    body: t('download.clearQueueBody'),
+    danger: true,
+    okText: t('home.clear'),
+  });
   if (!ok) return;
   await clearAll();
 }
@@ -71,16 +83,21 @@ async function onClearFinished() {
 }
 
 async function onClearHistory() {
-  const ok = await confirmDialog({ title: '清空下载历史', body: '只删除历史记录，不会删除磁盘上的音乐文件。', danger: true, okText: '清空历史' });
+  const ok = await confirmDialog({
+    title: t('download.clearHistoryTitle'),
+    body: t('download.clearHistoryBody'),
+    danger: true,
+    okText: t('download.clearHistory'),
+  });
   if (!ok) return;
   await clearHistory();
 }
 
 async function onRemoveDead() {
   const n = (downloads.history.deadEntries || []).length;
-  if (!n) return toast.info('没有失联记录');
+  if (!n) return toast.info(t('toast.noDeadEntries'));
   await removeDeadEntries();
-  toast.success(`已清理 ${n} 条失联记录`);
+  toast.success(t('toast.deadEntriesCleared', { count: n }));
 }
 
 function searchHistory() {
@@ -106,8 +123,8 @@ async function redownload(item: DownloadHistoryItem) {
     id: item.id, source: item.source, title: item.title, artist: item.artist,
     album: item.album, duration: item.duration, cover: item.cover, forceRedownload: true,
   }], null);
-  if (r && r.queued) toast.success('已重新加入下载队列');
-  else toast.warn((r && (r.error || '该任务已在队列中')) || '加入失败');
+  if (r && r.queued) toast.success(t('toast.requeuedForDownload'));
+  else toast.warn((r && (r.error || t('toast.alreadyQueued'))) || t('toast.addToQueueFailedShort'));
 }
 
 /** 封面加载失败时移除自身（与原内联 handler 等价，额外容忍 target 为空） */
@@ -120,33 +137,36 @@ function dropBrokenImg(e: Event): void {
   <div class="dv">
     <section class="head ly-card">
       <div class="htx">
-        <h2>下载管理</h2>
+        <h2>{{ t('nav.download') }}</h2>
         <p>
-          {{ queueStats.total }} 个任务 · 下载中 {{ queueStats.downloading }} · 等待 {{ queueStats.pending }}
-          <template v-if="queueStats.error"> · 失败 {{ queueStats.error }}</template>
+          {{ t('download.stats', {
+            total: queueStats.total,
+            downloading: queueStats.downloading,
+            pending: queueStats.pending,
+          }) }}<template v-if="queueStats.error"> · {{ t('download.statsFailed', { error: queueStats.error }) }}</template>
         </p>
       </div>
 
       <div class="tabs ly-seg">
-        <button :class="{ on: tab === 'queue' }" @click="switchTab('queue')">队列</button>
-        <button :class="{ on: tab === 'history' }" @click="switchTab('history')">历史</button>
+        <button :class="{ on: tab === 'queue' }" @click="switchTab('queue')">{{ t('download.tabQueue') }}</button>
+        <button :class="{ on: tab === 'history' }" @click="switchTab('history')">{{ t('download.tabHistory') }}</button>
       </div>
 
       <div class="acts">
         <template v-if="tab === 'queue'">
           <button class="ly-btn" @click="togglePauseQueue">
             <Icon :name="downloads.paused ? 'play' : 'pause'" :size="13" />
-            {{ downloads.paused ? '继续' : '暂停' }}
+            {{ downloads.paused ? t('download.resume') : t('download.pause') }}
           </button>
-          <button class="ly-btn" @click="onClearFinished">清空已完成</button>
-          <button class="ly-btn ly-btn-danger" @click="onClearAll">清空队列</button>
+          <button class="ly-btn" @click="onClearFinished">{{ t('download.clearDone') }}</button>
+          <button class="ly-btn ly-btn-danger" @click="onClearAll">{{ t('download.clearQueue') }}</button>
         </template>
         <template v-else>
-          <button class="ly-btn" @click="loadHistory(1); loadHistoryStats()">刷新</button>
+          <button class="ly-btn" @click="loadHistory(1); loadHistoryStats()">{{ t('aggregate.refresh') }}</button>
           <button class="ly-btn" :disabled="!(downloads.history.deadEntries || []).length" @click="onRemoveDead">
-            清理失联
+            {{ t('download.cleanDead') }}
           </button>
-          <button class="ly-btn ly-btn-danger" @click="onClearHistory">清空历史</button>
+          <button class="ly-btn ly-btn-danger" @click="onClearHistory">{{ t('download.clearHistory') }}</button>
         </template>
       </div>
     </section>
@@ -155,8 +175,8 @@ function dropBrokenImg(e: Event): void {
     <section v-if="tab === 'queue'" class="body ly-card">
       <div v-if="!downloads.queue.length" class="ly-empty">
         <Icon name="download" />
-        <b>下载队列为空</b>
-        <p>在搜索、歌单或发现页点「下载」即可加入队列</p>
+        <b>{{ t('download.queueEmpty') }}</b>
+        <p>{{ t('download.queueEmptyHint') }}</p>
       </div>
 
       <div v-else class="qlist">
@@ -168,7 +188,7 @@ function dropBrokenImg(e: Event): void {
 
           <div class="qmeta">
             <div class="qt">
-              <span class="title">{{ q.title || q.fileName || '未命名' }}</span>
+              <span class="title">{{ q.title || q.fileName || t('pl.merge.unnamed') }}</span>
               <span class="ly-tag" :class="STATUS[q.status]?.cls">{{ STATUS[q.status]?.label || q.status }}</span>
             </div>
             <div class="qa">{{ q.artist || '' }}<template v-if="q.album"> · {{ q.album }}</template> · {{ platformName(q.source) }}</div>
@@ -180,30 +200,30 @@ function dropBrokenImg(e: Event): void {
               <span v-if="etaOf(q)" class="pmeta">{{ etaOf(q) }}</span>
             </div>
             <div v-else-if="q.status === 'done'" class="qdone">
-              <span class="pmeta">已保存 {{ q.savePath || q.filePath || '到下载目录' }}</span>
+              <span class="pmeta">{{ t('download.savedTo', { path: q.savePath || q.filePath || t('download.downloadDir') }) }}</span>
             </div>
-            <div v-else-if="q.status === 'error'" class="qerr">{{ q.error || '下载失败' }}</div>
+            <div v-else-if="q.status === 'error'" class="qerr">{{ q.error || t('download.failed') }}</div>
           </div>
 
           <div class="qact">
             <template v-if="q.status === 'pending'">
-              <button class="ly-icon-btn" title="置顶" aria-label="置顶" @click="moveQueueItem(q.taskId, 'top')"><Icon name="upload" :size="14" /></button>
-              <button class="ly-icon-btn" title="上移" aria-label="上移" @click="moveQueueItem(q.taskId, 'up')"><Icon name="chevron-down" :size="14" class="flip" /></button>
-              <button class="ly-icon-btn" title="下移" aria-label="下移" @click="moveQueueItem(q.taskId, 'down')"><Icon name="chevron-down" :size="14" /></button>
+              <button class="ly-icon-btn" :title="t('download.moveTop')" :aria-label="t('download.moveTop')" @click="moveQueueItem(q.taskId, 'top')"><Icon name="upload" :size="14" /></button>
+              <button class="ly-icon-btn" :title="t('download.moveUp')" :aria-label="t('download.moveUp')" @click="moveQueueItem(q.taskId, 'up')"><Icon name="chevron-down" :size="14" class="flip" /></button>
+              <button class="ly-icon-btn" :title="t('download.moveDown')" :aria-label="t('download.moveDown')" @click="moveQueueItem(q.taskId, 'down')"><Icon name="chevron-down" :size="14" /></button>
             </template>
             <button
               v-if="q.status === 'pending' || q.status === 'downloading'"
-              class="ly-icon-btn" title="取消" aria-label="取消" @click="cancelDownload(q.taskId)"
+              class="ly-icon-btn" :title="t('local.cancel')" :aria-label="t('local.cancel')" @click="cancelDownload(q.taskId)"
             ><Icon name="x" :size="14" /></button>
             <button
               v-if="q.status === 'error'"
-              class="ly-icon-btn" title="重试" aria-label="重试" @click="retryDownload(q.taskId)"
+              class="ly-icon-btn" :title="t('download.retry')" :aria-label="t('download.retry')" @click="retryDownload(q.taskId)"
             ><Icon name="refresh" :size="14" /></button>
             <button
               v-if="q.status === 'done'"
-              class="ly-icon-btn" title="打开文件位置" aria-label="打开文件位置" @click="openHistoryItem({ savePath: q.savePath || q.filePath })"
+              class="ly-icon-btn" :title="t('download.openLocation')" :aria-label="t('download.openLocation')" @click="openHistoryItem({ savePath: q.savePath || q.filePath })"
             ><Icon name="folder" :size="14" /></button>
-            <button class="ly-icon-btn danger" title="移除" aria-label="移除" @click="removeQueueItem(q.taskId)">
+            <button class="ly-icon-btn danger" :title="t('download.remove')" :aria-label="t('download.remove')" @click="removeQueueItem(q.taskId)">
               <Icon name="trash" :size="14" />
             </button>
           </div>
@@ -216,14 +236,14 @@ function dropBrokenImg(e: Event): void {
       <div class="htools">
         <form class="ly-search hkw" @submit.prevent="searchHistory">
           <Icon name="search" :size="16" />
-          <input v-model="historyKeyword" placeholder="搜索历史歌名、歌手、专辑…" aria-label="搜索历史" />
+          <input v-model="historyKeyword" :placeholder="t('download.historySearchPlaceholder')" :aria-label="t('download.historySearchLabel')" />
         </form>
-        <select class="ly-input st" :value="downloads.history.status" aria-label="状态" @change="onHistoryStatusChange">
-          <option value="all">全部状态</option>
-          <option value="done">已完成</option>
-          <option value="error">失败</option>
+        <select class="ly-input st" :value="downloads.history.status" :aria-label="t('download.historyStatusLabel')" @change="onHistoryStatusChange">
+          <option value="all">{{ t('download.historyStatusAll') }}</option>
+          <option value="done">{{ t('download.filterDone') }}</option>
+          <option value="error">{{ t('download.filterError') }}</option>
         </select>
-        <select class="ly-input so" :value="downloads.history.sort" aria-label="排序" @change="onHistorySortChange">
+        <select class="ly-input so" :value="downloads.history.sort" :aria-label="t('download.historySortLabel')" @change="onHistorySortChange">
           <option v-for="o in HIST_SORTS" :key="o.id" :value="o.id">{{ o.label }}</option>
         </select>
       </div>
@@ -235,13 +255,13 @@ function dropBrokenImg(e: Event): void {
 
         <div v-else-if="downloads.history.error" class="ly-empty">
           <Icon name="warning" /><b>{{ downloads.history.error }}</b>
-          <button class="ly-btn ly-btn-sm" @click="loadHistory(1)">重试</button>
+          <button class="ly-btn ly-btn-sm" @click="loadHistory(1)">{{ t('download.retry') }}</button>
         </div>
 
         <div v-else-if="!downloads.history.items.length" class="ly-empty">
           <Icon name="clock" />
-          <b>暂无下载历史</b>
-          <p>成功或失败的下载都会记录在这里</p>
+          <b>{{ t('download.historyEmpty') }}</b>
+          <p>{{ t('download.historyEmptyHint') }}</p>
         </div>
 
         <div v-else class="hlist">
@@ -252,22 +272,22 @@ function dropBrokenImg(e: Event): void {
             </div>
             <div class="hmeta">
               <div class="ht">
-                <span class="title">{{ h.title || '未命名' }}</span>
+                <span class="title">{{ h.title || t('pl.merge.unnamed') }}</span>
                 <span class="ly-tag" :class="STATUS[h.status || '']?.cls">{{ STATUS[h.status || '']?.label || h.status }}</span>
-                <span v-if="h.missing" class="ly-tag ly-tag-warn">文件已失联</span>
+                <span v-if="h.missing" class="ly-tag ly-tag-warn">{{ t('download.fileMissing') }}</span>
               </div>
-              <div class="ha">{{ h.artist || '未知歌手' }} · {{ platformName(h.source) }}<template v-if="h.album"> · {{ h.album }}</template></div>
+              <div class="ha">{{ h.artist || t('download.unknownArtist') }} · {{ platformName(h.source) }}<template v-if="h.album"> · {{ h.album }}</template></div>
             </div>
             <span class="hsize ly-num">{{ h.size ? fmtSize(h.size) : '—' }}</span>
             <span class="htime">{{ h.finishedAt ? timeAgo(h.finishedAt) : '—' }}</span>
             <div class="hact">
-              <button class="ly-icon-btn" title="打开文件位置" aria-label="打开文件位置" :disabled="!h.savePath" @click="openHistoryItem(h)">
+              <button class="ly-icon-btn" :title="t('download.openLocation')" :aria-label="t('download.openLocation')" :disabled="!h.savePath" @click="openHistoryItem(h)">
                 <Icon name="folder" :size="14" />
               </button>
-              <button class="ly-icon-btn" title="重新下载" aria-label="重新下载" @click="redownload(h)">
+              <button class="ly-icon-btn" :title="t('toast.redownloadBtn')" :aria-label="t('toast.redownloadBtn')" @click="redownload(h)">
                 <Icon name="download" :size="14" />
               </button>
-              <button class="ly-icon-btn danger" title="删除记录" aria-label="删除记录" @click="removeHistoryEntry(h)">
+              <button class="ly-icon-btn danger" :title="t('download.deleteRecord')" :aria-label="t('download.deleteRecord')" @click="removeHistoryEntry(h)">
                 <Icon name="trash" :size="14" />
               </button>
             </div>
@@ -276,9 +296,13 @@ function dropBrokenImg(e: Event): void {
       </div>
 
       <footer class="pager">
-        <button class="ly-btn ly-btn-sm" :disabled="downloads.history.page <= 1" @click="historyPrev">上一页</button>
-        <span class="ly-num">{{ downloads.history.page }} / {{ histPages }} 页 · 共 {{ downloads.history.total }} 条</span>
-        <button class="ly-btn ly-btn-sm" :disabled="downloads.history.page >= histPages" @click="historyNext">下一页</button>
+        <button class="ly-btn ly-btn-sm" :disabled="downloads.history.page <= 1" @click="historyPrev">{{ t('history.prevPage') }}</button>
+        <span class="ly-num">{{ t('download.pager', {
+          page: downloads.history.page,
+          pages: histPages,
+          total: downloads.history.total,
+        }) }}</span>
+        <button class="ly-btn ly-btn-sm" :disabled="downloads.history.page >= histPages" @click="historyNext">{{ t('history.nextPage') }}</button>
       </footer>
     </section>
   </div>

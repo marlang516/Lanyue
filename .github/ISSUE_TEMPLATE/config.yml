@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 安全问题（不要开公开 issue）
+    url: https://github.com/marlang516/Lanyue/blob/main/SECURITY.md
+    about: 私下披露流程见 SECURITY.md。公开 issue 里的漏洞细节等于把漏洞送人。
+  - name: 💬 使用问题（不是 bug）
+    url: https://github.com/marlang516/Lanyue/discussions
+    about: 怎么用、怎么配置、界面在哪一屏。

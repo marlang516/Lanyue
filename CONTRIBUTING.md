@@ -63,7 +63,7 @@ npm install          # 首次
 npm run dev          # 开发模式（含 DevTools）
 
 npm run lint         # ESLint：src/ + test/ + scripts/ci-doctor.cjs
-npm test             # node:test，全部离线（约 350 文件 / 3.4k 用例，约 55s；以 # tests 实跑为准）
+npm test             # node:test，全部离线（约 220 文件 / 2.3k 用例，约 55s；以 # tests 实跑为准）
 npm run test:coverage# 带覆盖率
 npm run bench        # 性能基准（有基线对比）
 npm run verify       # 全链路闸门（七项串联，唯一权威）：
@@ -88,7 +88,7 @@ npm run verify       # 全链路闸门（七项串联，唯一权威）：
 
 ## 三、测试怎么写
 
-- 框架是 `node:test`，零测试依赖。文件放 `test/*.test.js`（`npm test` 的 glob 只收这一层）
+- 框架是 `node:test`，零测试依赖。文件放 `test/*.test.js`（`npm test` 的 glob 收顶层与子目录，隔离区 `test/quarantine/` 不收）
 - **不触网**：单测必须可离线跑。需要网络的逻辑靠依赖注入（`deps` 对象）替换
 - 渲染层模块**不在单测里 import**（依赖 `window`/`document` 会炸链），改用：
   ① 纯函数抽到独立模块再测；② 静态断言源码文本；③ 把源码读出来 `new Function` 求值

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import {
   library, filteredSongs, formats, libraryStats, selectedCount, SORT_OPTIONS,
   initLibrary, scanLibrary, chooseDirectory, toggleSelect, toggleSelectAll,
@@ -9,10 +9,14 @@ import type { LocalSong } from '../stores/types';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
 import { fmtSize, timeAgo } from '../core/format';
 import { toast } from '../core/toast';
+import { t } from '../core/i18n';
 import LocalSongTable from '../components/data/LocalSongTable.vue';
 import Icon from '../components/common/Icon.vue';
 
 onMounted(initLibrary);
+
+/** 排序项的文案跟着语言走，模板里读这一份。 */
+const sortOptions = computed(() => SORT_OPTIONS.value);
 
 function onPlay(i: number) {
   const list = filteredSongs.value;
@@ -21,7 +25,7 @@ function onPlay(i: number) {
 
 function onQueue(song: LocalSong) {
   const n = appendToQueue([song]);
-  toast.success(`已加入队列 ${n} 首`);
+  toast.success(t('toast.localQueuedOne', { n }));
 }
 
 /** 下拉框取值：事件目标按 HTMLSelectElement 收窄，非表单元素直接忽略 */
@@ -53,57 +57,57 @@ function exitBatch() {
       <div class="line">
         <div class="dir">
           <span class="dico"><Icon name="folder" :size="16" /></span>
-          <span class="dpath" :title="library.dirPath">{{ library.dirPath || '尚未选择曲库目录' }}</span>
+          <span class="dpath" :title="library.dirPath">{{ library.dirPath || t('local.noDirSelected') }}</span>
         </div>
-        <button class="ly-btn" @click="chooseDirectory">选择目录</button>
+        <button class="ly-btn" @click="chooseDirectory">{{ t('local.chooseDir') }}</button>
         <button class="ly-btn ly-btn-primary" :disabled="library.scanning || !library.dirPath" @click="scanLibrary()">
           <Icon name="refresh" :size="14" :class="{ spin: library.scanning }" />
-          {{ library.scanning ? '扫描中…' : '扫描' }}
+          {{ library.scanning ? t('local.scanning') : t('local.scan') }}
         </button>
       </div>
 
       <div class="line">
         <div class="ly-search kw">
           <Icon name="search" :size="16" />
-          <input v-model="library.keyword" placeholder="过滤歌名、歌手、专辑…" aria-label="过滤曲库" />
+          <input v-model="library.keyword" :placeholder="t('local.filterPh')" :aria-label="t('local.filterAria')" />
         </div>
 
-        <select class="ly-input fmt" :value="library.format" aria-label="格式" @change="onFormatChange">
-          <option value="all">全部格式</option>
+        <select class="ly-input fmt" :value="library.format" :aria-label="t('local.formatLabel')" @change="onFormatChange">
+          <option value="all">{{ t('local.formatAll') }}</option>
           <option v-for="f in formats" :key="f" :value="f">{{ f.toUpperCase() }}</option>
         </select>
 
-        <select class="ly-input qual" :value="library.quality" aria-label="音质" @change="onQualityChange">
-          <option value="all">全部音质</option>
-          <option value="high">高品质及以上</option>
-          <option value="lossless">无损</option>
+        <select class="ly-input qual" :value="library.quality" :aria-label="t('local.qualityLabel')" @change="onQualityChange">
+          <option value="all">{{ t('local.qualityAll') }}</option>
+          <option value="high">{{ t('local.qualityHighPlus') }}</option>
+          <option value="lossless">{{ t('local.qualityLossless') }}</option>
         </select>
 
-        <select class="ly-input sort" :value="library.sort" aria-label="排序" @change="onSortChange">
-          <option v-for="o in SORT_OPTIONS" :key="o.id" :value="o.id">{{ o.label }}</option>
+        <select class="ly-input sort" :value="library.sort" :aria-label="t('local.sortLabel')" @change="onSortChange">
+          <option v-for="o in sortOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
         </select>
 
         <button class="ly-btn" :class="{ 'ly-btn-primary': library.batchMode }" :aria-pressed="library.batchMode" @click="library.batchMode = !library.batchMode; library.selected.clear()">
-          <Icon name="check" :size="14" /> 选择
+          <Icon name="check" :size="14" /> {{ t('local.select') }}
         </button>
       </div>
 
       <div class="stats">
-        <div class="st"><b>{{ libraryStats.count }}</b><span>曲目</span></div>
-        <div class="st"><b>{{ formats.length }}</b><span>格式</span></div>
-        <div class="st"><b>{{ fmtSize(libraryStats.size) }}</b><span>占用空间</span></div>
-        <div class="st"><b>{{ library.lastScan ? timeAgo(library.lastScan) : '—' }}</b><span>最近扫描</span></div>
+        <div class="st"><b>{{ libraryStats.count }}</b><span>{{ t('local.statTracks') }}</span></div>
+        <div class="st"><b>{{ formats.length }}</b><span>{{ t('local.formatLabel') }}</span></div>
+        <div class="st"><b>{{ fmtSize(libraryStats.size) }}</b><span>{{ t('local.statSize') }}</span></div>
+        <div class="st"><b>{{ library.lastScan ? timeAgo(library.lastScan) : '—' }}</b><span>{{ t('local.statLastScan') }}</span></div>
       </div>
     </section>
 
     <section class="body ly-card">
       <header class="bh">
         <div>
-          <h2>本地曲库</h2>
-          <p>{{ filteredSongs.length }} / {{ library.songs.length }} 首<template v-if="player.current && player.current.filePath"> · 正在播放「{{ player.current.title }}」</template></p>
+          <h2>{{ t('library.tabFiles') }}</h2>
+          <p>{{ t('local.countOf', { shown: filteredSongs.length, total: library.songs.length }) }}<template v-if="player.current && player.current.filePath"> · {{ t('local.nowPlaying', { title: player.current.title }) }}</template></p>
         </div>
-        <button class="ly-btn ly-btn-sm" title="重新读取索引" @click="initLibrary">
-          <Icon name="refresh" :size="13" /> 刷新
+        <button class="ly-btn ly-btn-sm" :title="t('local.reloadIndexTip')" @click="initLibrary">
+          <Icon name="refresh" :size="13" /> {{ t('aggregate.refresh') }}
         </button>
       </header>
 
@@ -115,7 +119,7 @@ function exitBatch() {
         <div v-else-if="library.error" class="ly-empty">
           <Icon name="warning" />
           <b>{{ library.error }}</b>
-          <button class="ly-btn ly-btn-sm" @click="scanLibrary()">重试</button>
+          <button class="ly-btn ly-btn-sm" @click="scanLibrary()">{{ t('local.retry') }}</button>
         </div>
 
         <LocalSongTable
@@ -127,10 +131,10 @@ function exitBatch() {
       </div>
 
       <footer v-if="library.batchMode" class="batch">
-        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= filteredSongs.length" @change="toggleSelectAll" /> 全选</label>
-        <span class="ly-num">已选 {{ selectedCount }} 首</span>
-        <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="addSelectedToQueue">加入播放队列</button>
-        <button class="ly-btn ly-btn-ghost" @click="exitBatch">退出选择</button>
+        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= filteredSongs.length" @change="toggleSelectAll" /> {{ t('local.selectAll') }}</label>
+        <span class="ly-num">{{ t('local.selected', { count: selectedCount }) }}</span>
+        <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="addSelectedToQueue">{{ t('pl.row.enqueue') }}</button>
+        <button class="ly-btn ly-btn-ghost" @click="exitBatch">{{ t('local.exitSelect') }}</button>
       </footer>
     </section>
   </div>

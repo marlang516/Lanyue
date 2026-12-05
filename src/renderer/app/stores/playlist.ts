@@ -11,6 +11,7 @@ import { normalizeSong, songKey } from '../core/song';
 import type { Song, SongLike } from '../core/song';
 import { toast, errText } from '../core/toast';
 import { promptDialog, confirmDialog } from '../core/dialog';
+import { t } from '../core/i18n';
 import { downloadSongs } from './search';
 import type { MutationResult, SavePlaylistResult, UserPlaylist } from './types';
 
@@ -89,7 +90,7 @@ export async function loadPlaylists(): Promise<void> {
       playlists.activeId = playlists.lists[0]?.id || FAVORITES_ID;
     }
   } catch (e) {
-    playlists.error = errText(e, '读取歌单失败');
+    playlists.error = errText(e, t('pl.readFailed'));
   } finally {
     playlists.loading = false;
   }
@@ -113,70 +114,70 @@ export function selectPlaylist(id: string): void {
 
 export async function createPlaylist(): Promise<void> {
   const name = await promptDialog({
-    title: '新建歌单', inputLabel: '歌单名称', placeholder: '例如：深夜爵士', okText: '创建',
+    title: t('pl.newTitle'), inputLabel: t('pl.nameLabel'), placeholder: t('pl.namePlaceholder'), okText: t('pl.create'),
   });
   if (!name || !name.trim()) return;
   const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [{ name: name.trim() }], null);
   if (r && r.success) {
-    toast.success('歌单已创建');
+    toast.success(t('toast.plCreated'));
     await loadPlaylists();
     if (r.playlist) selectPlaylist(r.playlist.id);
   } else {
-    toast.error((r && r.error) || '创建失败');
+    toast.error((r && r.error) || t('pl.createFailed'));
   }
 }
 
 export async function renamePlaylist(pl: UserPlaylist | null | undefined): Promise<void> {
   if (!pl || pl.system) return;
   const name = await promptDialog({
-    title: '重命名歌单', inputLabel: '歌单名称', value: pl.name, okText: '保存',
+    title: t('pl.renameTitle'), inputLabel: t('pl.nameLabel'), value: pl.name, okText: t('settings.accounts.save'),
   });
   if (!name || !name.trim() || name === pl.name) return;
   const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [{ ...pl, name: name.trim() }], null);
   if (r && r.success) {
-    toast.success('已重命名');
+    toast.success(t('pl.renamed'));
     await loadPlaylists();
   } else {
-    toast.error((r && r.error) || '重命名失败');
+    toast.error((r && r.error) || t('pl.renameFailed'));
   }
 }
 
 export async function removePlaylist(pl: UserPlaylist | null | undefined): Promise<void> {
   if (!pl || pl.system) return;
   const ok = await confirmDialog({
-    title: '删除歌单', body: `「${pl.name}」会移入回收站，30 天内可恢复。`, danger: true, okText: '删除',
+    title: t('pl.deleteTitle'), body: t('pl.deleteBody', { name: pl.name }), danger: true, okText: t('pl.card.delete'),
   });
   if (!ok) return;
   const r = await callSafe<MutationResult | null>('deleteUserPlaylist', [pl.id], null);
   if (r && r.success) {
-    toast.success('已移入回收站');
+    toast.success(t('pl.movedToTrash'));
     await loadPlaylists();
   } else {
-    toast.error((r && r.error) || '删除失败');
+    toast.error((r && r.error) || t('toast.deleteFailedShort'));
   }
 }
 
 export async function restorePlaylist(item: UserPlaylist): Promise<void> {
   const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [item], null);
   if (r && r.success) {
-    toast.success('歌单已恢复');
+    toast.success(t('pl.restored'));
     await Promise.all([loadPlaylists(), loadTrash()]);
   } else {
-    toast.error((r && r.error) || '恢复失败');
+    toast.error((r && r.error) || t('toast.plRestoreFailedShort'));
   }
 }
 
 export async function purgePlaylist(item: UserPlaylist): Promise<void> {
   const ok = await confirmDialog({
-    title: '彻底删除', body: `「${item.name}」将从回收站永久删除，无法恢复。`, danger: true, okText: '彻底删除',
+    title: t('pl.trash.purge'), body: t('pl.purgeBody', { name: item.name }), danger: true, okText: t('pl.trash.purge'),
   });
   if (!ok) return;
   const r = await callSafe<MutationResult | null>('deleteUserPlaylist', [item.id], null);
   if (r && r.success) {
-    toast.success('已彻底删除');
+    toast.success(t('pl.purged'));
     await loadTrash();
   } else {
-    toast.error((r && r.error) || '删除失败');
+    toast.error((r && r.error) || t('toast.deleteFailedShort'));
   }
 }
 
@@ -185,26 +186,26 @@ export async function addSongTo(playlistId: string, song: unknown): Promise<bool
   if (!s) return false;
   const r = await callSafe<SavePlaylistResult | null>('addToUserPlaylist', [playlistId, s], null);
   if (r && r.success) {
-    if (r.skipped) toast.info('已在歌单中');
-    else toast.success('已加入歌单');
+    if (r.skipped) toast.info(t('pl.alreadyIn'));
+    else toast.success(t('pl.added'));
     await loadPlaylists();
     return true;
   }
-  toast.error((r && r.error) || '加入失败');
+  toast.error((r && r.error) || t('pl.addFailed'));
   return false;
 }
 
 export async function addSongToPlaylist(song: unknown): Promise<boolean> {
   const targets = playlists.lists.filter((p) => !p.system);
   if (!targets.length) {
-    toast.warn('还没有自建歌单，先新建一个');
+    toast.warn(t('pl.needCreate'));
     return false;
   }
   if (targets.length === 1) return addSongTo(targets[0].id, song);
   // 多个歌单：用选择式提示（prompt 输入名称最直接，避免再造一个弹层）
   const name = await promptDialog({
-    title: '加入歌单', inputLabel: `选择歌单（${targets.map((p) => p.name).join(' / ')}）`,
-    placeholder: targets[0].name, okText: '加入',
+    title: t('pl.addTitle'), inputLabel: t('pl.chooseLabel', { names: targets.map((p) => p.name).join(' / ') }),
+    placeholder: targets[0].name, okText: t('pl.add'),
   });
   if (!name) return false;
   const target = targets.find((p) => p.name === name.trim()) || targets[0];
@@ -218,7 +219,7 @@ export async function removeSongFrom(playlistId: string, song: unknown): Promise
   if (r && r.success) {
     await loadPlaylists();
   } else {
-    toast.error((r && r.error) || '移除失败');
+    toast.error((r && r.error) || t('toast.plRemoveFailedShort'));
   }
 }
 
@@ -233,7 +234,7 @@ export async function removeSelected(): Promise<void> {
   playlists.selected.clear();
   playlists.batchMode = false;
   await loadPlaylists();
-  toast.success(`已从歌单移除 ${songs.length} 首`);
+  toast.success(t('pl.removedCount', { n: songs.length }));
 }
 
 export async function toggleFavorite(song: unknown): Promise<void> {
@@ -242,9 +243,9 @@ export async function toggleFavorite(song: unknown): Promise<void> {
   const r = await callSafe<MutationResult | null>('toggleFavorite', [s.source, s.id, s], null);
   if (r && r.success) {
     await loadPlaylists();
-    toast.success(r.favorited ? '已收藏' : '已取消收藏');
+    toast.success(r.favorited ? t('pl.favorited') : t('pl.unfavorited'));
   } else {
-    toast.error((r && r.error) || '操作失败');
+    toast.error((r && r.error) || t('pl.opFailed'));
   }
 }
 
@@ -269,7 +270,7 @@ export function toggleSelectAll(): void {
 
 export async function downloadActive(): Promise<void> {
   const list = activeSongs.value;
-  if (!list.length) { toast.warn('歌单为空'); return; }
+  if (!list.length) { toast.warn(t('toast.playlistEmpty')); return; }
   await downloadSongs(list);
 }
 
@@ -285,16 +286,16 @@ export async function dedupeActive(): Promise<void> {
     if (seen.has(k)) dups.push(s);
     else seen.add(k);
   }
-  if (!dups.length) { toast.info('没有发现重复歌曲'); return; }
+  if (!dups.length) { toast.info(t('pl.noDupFound')); return; }
   const ok = await confirmDialog({
-    title: '去除重复歌曲', body: `发现 ${dups.length} 首重复，是否保留每首歌的第一条？`, okText: '去除',
+    title: t('pl.dedupeTitle'), body: t('pl.dedupeBody', { n: dups.length }), okText: t('pl.dedupeOk'),
   });
   if (!ok) return;
   for (const s of dups) {
     await callSafe('removeFromUserPlaylist', [pl.id, s.id, s.source], null);
   }
   await loadPlaylists();
-  toast.success(`已去除 ${dups.length} 首重复`);
+  toast.success(t('pl.dedupedCount', { n: dups.length }));
 }
 
 /** 导出当前歌单为 M3U 文本并复制到剪贴板 */
@@ -309,8 +310,8 @@ export async function exportActiveM3U(): Promise<void> {
   const text = lines.join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    toast.success(`已复制 ${activeSongs.value.length} 首的 M3U 清单`);
+    toast.success(t('pl.copiedM3U', { n: activeSongs.value.length }));
   } catch (_e) {
-    toast.error('复制失败');
+    toast.error(t('pl.copyFailed'));
   }
 }

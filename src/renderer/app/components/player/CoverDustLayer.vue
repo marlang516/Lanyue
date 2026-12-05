@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { player } from '../../stores/player';
 import { lyrics } from '../../stores/lyrics';
 import { activeLineIndex, lyricDisplaySeconds } from '../../core/lyricMotion.js';
@@ -76,20 +76,47 @@ function draw(rhythm: number): void {
   paintCoverDust(ctx, field, cssW, cssH, rhythm);
 }
 
+/**
+ * 逐帧循环只在「真的要画」的时候占着：
+ *   · 计划不可见（开关关掉/投射没开）—— 画了没人看
+ *   · 窗口不可见 —— 后台窗口不该烧 CPU
+ * 其余情况一律停帧，靠 watch 把状态变化接回来。
+ */
+function stopLoop(): void {
+  if (raf) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  if (wait) {
+    window.clearTimeout(wait);
+    wait = 0;
+  }
+}
+
+function startLoop(): void {
+  if (!alive || raf || wait) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!planNow().visible) return;
+  raf = requestAnimationFrame(loop);
+}
+
 function loop(now: number): void {
+  raf = 0;
   if (!alive) return;
   const plan = planNow();
-  if (plan.visible) {
-    if (field.motes.length !== plan.count) {
-      field = createCoverDust(plan.count, props.surface === 'fullscreen' ? 5 : 3);
-    }
-    if (shouldPaintCoverDust(last, now, plan)) {
-      const dt = last < 0 ? plan.frameMs : now - last;
-      last = now;
-      const rhythm = rhythmNow();
-      stepCoverDust(field, now, rhythm, dt, plan.animate);
-      draw(rhythm);
-    }
+  if (!plan.visible) {
+    stopLoop();
+    return;
+  }
+  if (field.motes.length !== plan.count) {
+    field = createCoverDust(plan.count, props.surface === 'fullscreen' ? 5 : 3);
+  }
+  if (shouldPaintCoverDust(last, now, plan)) {
+    const dt = last < 0 ? plan.frameMs : now - last;
+    last = now;
+    const rhythm = rhythmNow();
+    stepCoverDust(field, now, rhythm, dt, plan.animate);
+    draw(rhythm);
   }
   if (plan.tier === 'cheap') {
     wait = window.setTimeout(() => {
@@ -101,15 +128,33 @@ function loop(now: number): void {
   raf = requestAnimationFrame(loop);
 }
 
+function onVisibility(): void {
+  if (document.visibilityState === 'hidden') {
+    stopLoop();
+    return;
+  }
+  startLoop();
+}
+
 onMounted(() => {
   motionMq.addEventListener('change', onMotion);
-  raf = requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', onVisibility);
+  startLoop();
 });
+
+/** 开关、投射、减弱动效变了就重算一次计划：该画就接着画，不该画就停 */
+watch(
+  [() => player.coverParticles, () => player.desktopStage, reduced, () => props.surface],
+  () => {
+    if (planNow().visible) startLoop();
+    else stopLoop();
+  },
+);
 
 onBeforeUnmount(() => {
   alive = false;
-  cancelAnimationFrame(raf);
-  window.clearTimeout(wait);
+  stopLoop();
+  document.removeEventListener('visibilitychange', onVisibility);
   motionMq.removeEventListener('change', onMotion);
 });
 </script>

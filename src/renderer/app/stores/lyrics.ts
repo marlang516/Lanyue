@@ -9,6 +9,7 @@ import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { callSafe } from '../core/bridge';
 import { getPref, setPref } from '../core/prefs';
+import { t } from '../core/translate';
 import type { SongLike } from '../core/song';
 import type {
   DesktopLyricLine,
@@ -197,13 +198,13 @@ export async function loadFor(song: SongLike | null | undefined): Promise<void> 
     if (lyrics.loadedKey !== key) return;   // 期间已切歌
     const items = linesFromLyricResult(raw);
     if (!items.length) {
-      lyrics.error = lyrics.error || '暂无歌词';
+      lyrics.error = lyrics.error || t('player.lyricsEmpty');
     } else {
       lyrics.error = '';
       lyrics.items = items;
     }
   } catch (e) {
-    if (lyrics.loadedKey === key) lyrics.error = errorMessage(e) || '歌词加载失败';
+    if (lyrics.loadedKey === key) lyrics.error = errorMessage(e) || t('player.lyricsLoadFailed');
   } finally {
     if (lyrics.loadedKey === key) lyrics.loading = false;
   }

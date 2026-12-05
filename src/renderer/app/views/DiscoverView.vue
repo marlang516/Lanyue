@@ -13,6 +13,7 @@ import {
   shouldPaintMainStage, stepLyricPerformance,
 } from '../core/lyricMotion.js';
 import { platformName } from '../core/format';
+import { t } from '../core/i18n';
 import DiscoverRankList from '../components/data/DiscoverRankList.vue';
 import PlaylistPeek from '../components/data/PlaylistPeek.vue';
 import CoverDustLayer from '../components/player/CoverDustLayer.vue';
@@ -43,16 +44,25 @@ let raf = 0;
 let stageWait = 0;
 let lastStagePaint = -1;
 let alive = true;
+/** 循环是否还活着：没有动画要跑时就不占帧。 */
+let looping = false;
 
 const songKeyNow = computed(() => (
   player.current ? `${player.current.id}:${player.current.source}` : ''
 ));
 /** 切歌后 loadedKey 还没对齐时，不把上一首的句子画在这首的封面上。 */
 const lyricsMatch = computed(() => !!songKeyNow.value && lyrics.loadedKey === songKeyNow.value);
+/** 没有歌、没有歌词或已暂停时，舞台没有要动的东西，循环就该停。 */
+const stageActive = computed(() => (
+  !!player.current && !!player.playing && lyricsMatch.value && lyrics.items.length > 0
+));
 const stageLabel = computed(() => {
   const song = player.current;
-  if (!song) return '打开全屏歌词';
-  return `打开全屏歌词：${song.title}，${song.artist || '未知歌手'}`;
+  if (!song) return t('home.openFullscreenLyrics');
+  return t('home.openFullscreenLyricsWith', {
+    title: song.title,
+    artist: song.artist || t('home.unknownArtist'),
+  });
 });
 
 function setLines(next: LyricWindow): void {
@@ -105,10 +115,37 @@ function publishLines(now: number): void {
   setLines({ prev, cur, next });
 }
 
+/** 停掉循环。没有动画要跑、页面不可见、组件卸载时都走这里。 */
+function stopLoop(): void {
+  looping = false;
+  if (raf) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  if (stageWait) {
+    window.clearTimeout(stageWait);
+    stageWait = 0;
+  }
+}
+
+/** 需要时才起循环：卸载、页面不可见、没有内容都不起。 */
+function startLoop(): void {
+  if (!alive || looping) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!stageActive.value) return;
+  looping = true;
+  raf = requestAnimationFrame(loop);
+}
+
 function loop(now: number): void {
-  if (!alive) return;
+  raf = 0;
+  if (!alive || !looping) return;
+  if (document.visibilityState === 'hidden' || !stageActive.value) {
+    stopLoop();
+    return;
+  }
   const plan = stagePlan.value;
-  if (document.visibilityState !== 'hidden' && shouldPaintMainStage(lastStagePaint, now, plan)) {
+  if (shouldPaintMainStage(lastStagePaint, now, plan)) {
     lastStagePaint = now;
     publishLines(now);
   }
@@ -116,7 +153,7 @@ function loop(now: number): void {
   if (plan.tier === 'cheap') {
     stageWait = window.setTimeout(() => {
       stageWait = 0;
-      if (alive) raf = requestAnimationFrame(loop);
+      if (alive && looping) raf = requestAnimationFrame(loop);
     }, plan.frameMs);
     return;
   }
@@ -130,15 +167,28 @@ watch(
 );
 watch(() => player.current?.cover, () => { coverGone.value = false; });
 
+/** 有没有东西要动：变了就起/停循环，空闲时不占帧。 */
+watch(stageActive, (on) => {
+  if (on) startLoop();
+  else stopLoop();
+});
+
+/** 窗口不可见（最小化 / 隐藏）时停循环，回到前台再起。 */
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') stopLoop();
+  else startLoop();
+}
+
 onMounted(() => {
   initDiscover();
-  raf = requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  startLoop();
 });
 
 onBeforeUnmount(() => {
   alive = false;
-  cancelAnimationFrame(raf);
-  window.clearTimeout(stageWait);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  stopLoop();
 });
 
 function onPlay(i: number) {
@@ -175,7 +225,7 @@ function openStage(): void {
     <div class="cols">
       <!-- 平台内容 -->
       <section class="feed ly-card">
-        <div class="plat-tabs" role="tablist" aria-label="平台">
+        <div class="plat-tabs" role="tablist" :aria-label="t('home.platforms')">
           <button
             v-for="id in discoverPlatformIds" :key="id"
             type="button"
@@ -196,17 +246,17 @@ function openStage(): void {
           >
             {{ s.title }}
           </button>
-          <button class="chip ghost" title="刷新" aria-label="刷新" @click="reloadActive">
+          <button class="chip ghost" :title="t('aggregate.refresh')" :aria-label="t('aggregate.refresh')" @click="reloadActive">
             <Icon name="refresh" :size="13" />
           </button>
         </div>
 
         <header class="sec-head">
           <div class="sec-title">
-            <h2>{{ sec ? sec.title : '推荐' }}</h2>
-            <p>{{ platformName(discover.activePlat) }} · {{ st.data.length }} 首</p>
+            <h2>{{ sec ? sec.title : t('home.recommend') }}</h2>
+            <p>{{ platformName(discover.activePlat) }} · {{ t('home.trackCount', { n: st.data.length }) }}</p>
           </div>
-          <span v-if="!st.loading && st.data.length" class="ly-tag ly-tag-accent">前 {{ st.data.length }} 首</span>
+          <span v-if="!st.loading && st.data.length" class="ly-tag ly-tag-accent">{{ t('home.topCount', { n: st.data.length }) }}</span>
         </header>
 
         <div class="sec-body">
@@ -229,7 +279,7 @@ function openStage(): void {
           <div v-else-if="st.error" class="ly-empty">
             <Icon name="warning" />
             <b>{{ st.error }}</b>
-            <button class="ly-btn ly-btn-sm" @click="reloadActive">重试</button>
+            <button class="ly-btn ly-btn-sm" @click="reloadActive">{{ t('home.retry') }}</button>
           </div>
 
           <DiscoverRankList
@@ -278,7 +328,7 @@ function openStage(): void {
           >
             <div class="meta">
               <b>{{ player.current.title }}</b>
-              <span>{{ player.current.artist || '未知歌手' }}</span>
+              <span>{{ player.current.artist || t('home.unknownArtist') }}</span>
             </div>
             <div class="lyrics" aria-hidden="true">
               <template v-if="lyricsMatch && lyrics.items.length">
@@ -291,7 +341,7 @@ function openStage(): void {
                 <i class="ly-skeleton"></i>
                 <i class="ly-skeleton"></i>
               </span>
-              <span v-else class="none">{{ lyrics.error || '暂无歌词' }}</span>
+              <span v-else class="none">{{ lyrics.error || t('home.noLyrics') }}</span>
             </div>
           </div>
         </button>
@@ -300,8 +350,8 @@ function openStage(): void {
           <div class="veil"></div>
           <div class="stage-body">
             <div class="idle-copy">
-              <b>未在播放</b>
-              <span>从左侧列表点一首开始</span>
+              <b>{{ t('home.idleTitle') }}</b>
+              <span>{{ t('home.idleHint') }}</span>
             </div>
           </div>
         </div>

@@ -9,10 +9,10 @@ const APP = ['src', 'renderer', 'app'];
 
 test('search history controls use keyboard-activatable clicks and cannot submit the form', () => {
   const src = read(...APP, 'views', 'SearchView.vue');
-  assert.match(src, /<button[^>]*type="submit"[^>]*>搜索<\/button>/);
+  assert.match(src, /<button[^>]*type="submit"[^>]*>\{\{ t\('nav\.search'\) \}\}/);
   assert.match(src, /class="ly-btn ly-btn-sm ly-btn-ghost" type="button" @click="clearSearchHistory"/);
   assert.match(src, /class="hbtn" type="button" @click="pickHistory\(h\)"/);
-  assert.match(src, /class="hdel" type="button" aria-label="移除" @click="removeSearchHistoryItem\(h\)"/);
+  assert.match(src, /class="hdel" type="button" :aria-label="t\('search\.removeHistory'\)" @click="removeSearchHistoryItem\(h\)"/);
   assert.doesNotMatch(src, /@mousedown\.prevent="(?:pickHistory|removeHistoryItem)/);
   assert.match(src, /@focusout="hideHistorySoon"/);
 });
@@ -59,13 +59,13 @@ test('song playback and queue actions have native keyboard semantics without nes
 
   const queue = read(...APP, 'components', 'player', 'PlayQueueDrawer.vue');
   assert.match(queue, /<button[^>]*class="qplay"[^>]*type="button"[^>]*aria-label=/);
-  assert.match(queue, /class="ly-icon-btn danger"[^>]*aria-label="移除"[^>]*@click="removeAt/);
+  assert.match(queue, /class="ly-icon-btn danger"[^>]*aria-label="t\('player\.queue\.remove'\)"[^>]*@click="removeAt/);
   assert.doesNotMatch(queue, /class="qitem"[^>]*@click="playAt/);
 });
 
 test('selected settings and playlist deletion have accessible names and state', () => {
   const playlist = read(...APP, 'views', 'PlaylistView.vue');
-  assert.match(playlist, /ly-btn-danger"[^>]*:aria-label="`删除歌单 \$\{activePlaylist\.name\}`"/);
+  assert.match(playlist, /ly-btn-danger"[^>]*:aria-label="t\('pl\.deleteLabel', \{ name: activePlaylist\.name \}\)"/);
 
   const settings = read(...APP, 'views', 'SettingsView.vue');
   assert.match(settings, /:aria-pressed="ui\.theme === 'light'"/);

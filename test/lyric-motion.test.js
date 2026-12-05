@@ -249,7 +249,7 @@ test('接线：全屏歌词走这份判定，桌面同步不另写二分，光�
   assert.match(PANE, /visibilityState/);
   assert.match(PANE, /prefers-reduced-motion: reduce/);
   assert.match(PANE, /aria-current/);
-  assert.match(PANE, /暂无歌词/);
+  assert.match(PANE, /player\.lyricsEmpty/);
   assert.match(PANE, /seekWord/);
   assert.doesNotMatch(PANE, /splitToWords/);
 

@@ -262,7 +262,7 @@ test('光点跟着响度轻轻浮动，歌词带上更淡，也不做频谱', as
   const prefs = read('src/main/ipc/prefs.js');
   assert.match(player, /coverParticles:\s*false/);
   assert.match(player, /COVER_PARTICLES_PREF_KEY/);
-  assert.match(settings, /封面微尘/);
+  assert.match(settings, /settings\.playback\.coverDust/);
   assert.match(settings, /changeCoverParticles\(false\)/);
   assert.match(settings, /changeCoverParticles\(true\)/);
   assert.match(prefs, /'coverParticles'/);

@@ -71,7 +71,7 @@ export interface PlayableResolverDeps {
   invoke: PlayableInvoke;
   /** 本地路径 → file URL；缺省用共享层的 fileUrlFromPath */
   localFileUrl?: (filePath: string) => string;
-  /** 失败文案翻译；缺省用 playerSourceBadge 里的中文兜底表 */
+  /** 失败文案翻译；缺省走 playerSourceBadge 的取词（语言包优先，中文表兜底） */
   translate?: (key: string) => string;
 }
 

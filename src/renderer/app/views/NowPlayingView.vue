@@ -7,6 +7,7 @@ import { useModalAccessibility } from '../composables/useModalAccessibility';
 import { fmtDuration, pct } from '../core/format';
 import { downloadSongs } from '../stores/search';
 import { toast } from '../core/toast';
+import { t } from '../core/i18n';
 import LyricsPane from '../components/player/LyricsPane.vue';
 import CoverDustLayer from '../components/player/CoverDustLayer.vue';
 import SpectrumAtmosphereLayer from '../components/player/SpectrumAtmosphereLayer.vue';
@@ -71,7 +72,7 @@ function onVolume(e: Event) {
 async function onDownload() {
   if (!player.current) return;
   const n = await downloadSongs([player.current]);
-  if (n) toast.success('已加入下载队列');
+  if (n) toast.success(t('toast.downloadQueued'));
 }
 </script>
 
@@ -80,7 +81,7 @@ async function onDownload() {
     <Transition name="np">
       <div
         v-if="player.fullscreen" ref="nowEl" class="now" role="dialog" aria-modal="true"
-        aria-label="正在播放" tabindex="-1" @click="onRootClick"
+        :aria-label="t('player.nowPlaying')" tabindex="-1" @click="onRootClick"
       >
         <div class="bg" :style="player.current?.cover ? { backgroundImage: `url(${player.current.cover})` } : {}"></div>
         <div class="veil"></div>
@@ -88,11 +89,11 @@ async function onDownload() {
         <SpectrumAtmosphereLayer v-if="player.spectrumAtmosphere" surface="fullscreen" />
 
         <header class="hd ly-drag">
-          <button class="ly-icon-btn" title="收起" aria-label="收起播放页" @click="close">
+          <button class="ly-icon-btn" :title="t('player.collapse')" :aria-label="t('player.collapsePage')" @click="close">
             <Icon name="chevron-down" />
           </button>
-          <span class="hd-title">正在播放</span>
-          <button class="ly-icon-btn" title="下载本曲" aria-label="下载本曲" :disabled="!player.current" @click="onDownload">
+          <span class="hd-title">{{ t('player.nowPlaying') }}</span>
+          <button class="ly-icon-btn" :title="t('player.downloadCurrent')" :aria-label="t('player.downloadCurrent')" :disabled="!player.current" @click="onDownload">
             <Icon name="download" />
           </button>
         </header>
@@ -108,7 +109,7 @@ async function onDownload() {
           <div class="scrub">
             <span class="time">{{ fmtDuration(player.progress) }}</span>
             <div
-              class="track" role="slider" aria-label="播放进度" tabindex="0"
+              class="track" role="slider" :aria-label="t('player.progressAria')" tabindex="0"
               :aria-valuenow="Math.min(Math.round(player.progress), Math.round(player.duration))"
               aria-valuemin="0" :aria-valuemax="Math.round(player.duration)"
               :aria-valuetext="`${fmtDuration(player.progress)} / ${fmtDuration(player.duration)}`"
@@ -123,25 +124,25 @@ async function onDownload() {
           <div class="row">
             <div class="left-stub"></div>
             <div class="btns">
-              <button class="ly-icon-btn" title="播放模式" aria-label="播放模式" @click="cycleMode">
+              <button class="ly-icon-btn" :title="t('player.playMode')" :aria-label="t('player.playMode')" @click="cycleMode">
                 <Icon name="repeat" :size="17" />
               </button>
-              <button class="ly-icon-btn" title="上一首" aria-label="上一首" @click="prev">
+              <button class="ly-icon-btn" :title="t('player.prevSong')" :aria-label="t('player.prevSong')" @click="prev">
                 <Icon name="prev" :size="17" />
               </button>
-              <button class="pp" :aria-label="player.playing ? '暂停' : '播放'" @click="togglePlay">
+              <button class="pp" :aria-label="player.playing ? t('player.pause') : t('player.play')" @click="togglePlay">
                 <Icon :name="player.playing ? 'pause' : 'play'" :size="20" />
               </button>
-              <button class="ly-icon-btn" title="下一首" aria-label="下一首" @click="next()">
+              <button class="ly-icon-btn" :title="t('player.nextSong')" :aria-label="t('player.nextSong')" @click="next()">
                 <Icon name="next" :size="17" />
               </button>
-              <button class="ly-icon-btn" title="播放队列" aria-label="播放队列" @click="player.queueOpen = true">
+              <button class="ly-icon-btn" :title="t('player.playQueue')" :aria-label="t('player.playQueue')" @click="player.queueOpen = true">
                 <Icon name="queue" :size="17" />
               </button>
             </div>
             <div class="vol">
               <Icon name="volume" :size="16" />
-              <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" aria-label="音量" @input="onVolume" />
+              <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" :aria-label="t('player.volume')" @input="onVolume" />
             </div>
           </div>
         </footer>

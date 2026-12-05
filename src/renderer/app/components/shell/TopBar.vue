@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { ui, toggleTheme, togglePalette, openSearch, openDownloadDir } from '../../stores/ui';
 import Icon from '../common/Icon.vue';
+import { t } from '../../core/i18n';
 import WindowControls from './WindowControls.vue';
 
 const kw = ref('');
@@ -29,26 +30,26 @@ defineExpose({ focusSearch });
       <input
         ref="searchEl"
         v-model="kw"
-        placeholder="聚合搜索 8 个平台 · 粘贴链接识别…"
-        aria-label="聚合搜索"
+        :placeholder="t('shell.searchPlaceholder')"
+        :aria-label="t('shell.searchLabel')"
         @keydown.enter.prevent="onEnter"
       />
       <kbd>Ctrl K</kbd>
     </form>
 
     <div class="actions">
-      <button class="ly-icon-btn" title="打开下载目录" aria-label="打开下载目录" @click="openDownloadDir">
+      <button class="ly-icon-btn" :title="t('nav.openDownloadDir')" :aria-label="t('nav.openDownloadDir')" @click="openDownloadDir">
         <Icon name="folder" />
       </button>
       <button
         class="ly-icon-btn"
-        :title="ui.theme === 'dark' ? '切换浅色' : '切换深色'"
-        :aria-label="ui.theme === 'dark' ? '切换浅色' : '切换深色'"
+        :title="ui.theme === 'dark' ? t('shell.themeLight') : t('shell.themeDark')"
+        :aria-label="ui.theme === 'dark' ? t('shell.themeLight') : t('shell.themeDark')"
         @click="toggleTheme()"
       >
         <Icon :name="ui.theme === 'dark' ? 'sun' : 'moon'" />
       </button>
-      <button class="ly-icon-btn" title="命令面板" aria-label="命令面板" @click="togglePalette(true)">
+      <button class="ly-icon-btn" :title="t('shell.commandPalette')" :aria-label="t('shell.commandPalette')" @click="togglePalette(true)">
         <Icon name="command" />
       </button>
       <WindowControls />

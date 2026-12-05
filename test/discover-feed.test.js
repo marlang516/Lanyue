@@ -303,9 +303,9 @@ test('发现页用榜单列表而不是歌单卡片，热门电台不出现，�
   assert.match(store, /getPlaylistSongs/);
   assert.match(store, /getSingerSongs/);
   assert.match(store, /expandDiscoverFeed/);
-  assert.match(view, /未在播放/);
+  assert.match(view, /home\.idleTitle/);
   assert.match(view, /class="wash"/);
-  assert.match(view, /打开全屏歌词/);
+  assert.match(view, /home\.openFullscreenLyrics/);
 });
 
 test('点歌仍从当前榜播放，带来源身份的歌另开那一个完整歌单', () => {
@@ -338,8 +338,8 @@ test('点歌仍从当前榜播放，带来源身份的歌另开那一个完整�
 
   assert.match(peek, /call\('getPlaylistSongs', source, id, 300\)/);
   assert.match(peek, /loadSeq/);
-  assert.match(peek, />重试</);
-  assert.match(peek, /aria-label="关闭"/);
+  assert.match(peek, /t\('pl\.retry'\)/);
+  assert.match(peek, /:aria-label="t\('home\.close'\)"/);
   assert.match(peek, /@mousedown\.self="emit\('close'\)"/);
 
   assert.match(store, /\.map\(\(ref\) => \(\{ \.\.\.ref, kind: expand \}\)\)/);

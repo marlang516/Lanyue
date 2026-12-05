@@ -9,6 +9,7 @@ import type { ComputedRef } from 'vue';
 import { call, callSafe } from '../core/bridge';
 import { getPref, setPref } from '../core/prefs';
 import { toast, errText } from '../core/toast';
+import { t } from '../core/i18n';
 import { confirmDialog } from '../core/dialog';
 import { appendToQueue } from './player';
 import type {
@@ -106,14 +107,16 @@ function sortLocal(arr: LocalSong[], mode: string): LocalSong[] {
   }
 }
 
-export const SORT_OPTIONS: readonly { id: string; label: string }[] = Object.freeze([
-  { id: 'mtime-desc', label: '最近添加' },
-  { id: 'mtime-asc', label: '最久添加' },
-  { id: 'title', label: '歌名' },
-  { id: 'artist', label: '歌手' },
-  { id: 'album', label: '专辑' },
-  { id: 'duration', label: '时长' },
-  { id: 'bitrate', label: '码率' },
+/** 排序选项。label 走 t()，必须用 computed 包住 —— 模块级常量在加载时只求值一次，
+ *  切语言后不会重算，界面就还停在旧语言。 */
+export const SORT_OPTIONS: ComputedRef<readonly { id: string; label: string }[]> = computed(() => [
+  { id: 'mtime-desc', label: t('local.sortMtimeDesc') },
+  { id: 'mtime-asc', label: t('local.sortMtimeAsc') },
+  { id: 'title', label: t('local.sortTitle') },
+  { id: 'artist', label: t('search.singer') },
+  { id: 'album', label: t('search.album') },
+  { id: 'duration', label: t('local.sortDuration') },
+  { id: 'bitrate', label: t('local.sortBitrate') },
 ]);
 
 export async function initLibrary(): Promise<void> {
@@ -128,7 +131,7 @@ export async function initLibrary(): Promise<void> {
     library.dirPath = (index && index.dirPath) || dir || '';
     library.lastScan = Number(index && index.lastScan) || 0;
   } catch (e) {
-    library.error = errText(e, '读取曲库索引失败');
+    library.error = errText(e, t('local.indexReadFailed'));
   } finally {
     library.loading = false;
   }
@@ -150,13 +153,13 @@ export async function scanLibrary(dir: string = library.dirPath, silent = false)
       library.dirPath = dir;
       const relinked = r && r.relinked;
       if (!silent) {
-        let msg = `扫描完成：${library.songs.length} 首`;
-        if (relinked && relinked.fixed) msg += `，修复 ${relinked.fixed} 条失联引用`;
+        let msg = t('toast.localScanComplete', { count: library.songs.length });
+        if (relinked && relinked.fixed) msg += t('toast.localRelinkNote', { n: relinked.fixed });
         toast.success(msg);
       }
     }
   } catch (e) {
-    library.error = errText(e, '扫描失败');
+    library.error = errText(e, t('local.scanFailed'));
   } finally {
     library.scanning = false;
   }
@@ -196,17 +199,17 @@ export function selectedSongs(): LocalSong[] {
 
 export function addSelectedToQueue(): void {
   const list = selectedSongs();
-  if (!list.length) { toast.warn('先勾选歌曲'); return; }
+  if (!list.length) { toast.warn(t('toast.localNeedSelect')); return; }
   const n = appendToQueue(list);
-  toast.success(`已加入播放队列 ${n} 首`);
+  toast.success(t('toast.localQueuedBatch', { n }));
 }
 
 export async function deleteSong(song: LocalSong): Promise<void> {
   const ok = await confirmDialog({
-    title: '移到回收站',
-    body: `确定把「${song.title}」移到回收站吗？`,
+    title: t('local.moveToTrash'),
+    body: t('local.confirmMoveToTrash', { title: song.title }),
     danger: true,
-    okText: '移到回收站',
+    okText: t('local.moveToTrash'),
   });
   if (!ok) return;
   const fail: DeleteFileResult = { success: false };
@@ -214,9 +217,9 @@ export async function deleteSong(song: LocalSong): Promise<void> {
   if (r && r.success) {
     library.songs = library.songs.filter((s) => s.filePath !== song.filePath);
     library.selected.delete(song.filePath as string);
-    toast.success('已移到回收站');
+    toast.success(t('toast.localTrashed'));
   } else {
-    toast.error((r && r.error) || '删除失败');
+    toast.error((r && r.error) || t('toast.deleteFailedShort'));
   }
 }
 

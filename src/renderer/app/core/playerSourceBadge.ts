@@ -9,9 +9,13 @@
  *
  * 不取流、不匹配候选、不排健康度。那些仍在主进程那侧的取流服务里。
  * 失败句子与 sourceError 的键一一对应（测试对照 sourceErrorText，避免两套口径）。
- * 不 import 语言包：本文件会被 node 测试和 core/wire.ts 直接加载。
- * 缺省中文与 zh.json 对齐，测试钉住。
+ * 取词走 core/translate.ts 的晚绑定入口（应用启动时装上 core/i18n 的 t）：
+ * core/i18n.ts 用 JSON import 读语言包，node --test 走不了那条路，
+ * 而本文件会被 node 测试和 core/wire.ts 直接加载。
+ * 下面那张中文表是**兜底**：语言包取不到词时用它（node 单测就是这么跑的）。
+ * 表里的字面量必须与 zh.json 逐字一致，测试钉住。
  */
+import { t } from './translate';
 
 /** 失败句子的中文兜底表（缺省翻译用） */
 const ZH: Record<string, string> = {
@@ -25,10 +29,21 @@ const ZH: Record<string, string> = {
   'toast.srcCookie': '该平台的登录状态已过期，请重新登录',
   'toast.srcVipSoda': '汽水平台该曲需会员，本源无免费音源',
   'toast.srcOnlySoda': '汽水平台该曲只有试听片段，无法整曲播放',
+  'toast.streamProxyFailed': '流代理失败',
+  'toast.playError': '播放异常',
 };
 
-/** 翻译函数：词典命中给句子，否则回键名 */
+/** 反查表：已知中文句 → 语言包键。平台/上游给的中文兜底句也要跟着语言走。 */
+const KEY_BY_ZH: Record<string, string> = {};
+for (const [key, sentence] of Object.entries(ZH)) KEY_BY_ZH[sentence] = key;
+
+/**
+ * 翻译函数：先问语言包（晚绑定），问不到再退回上面那张中文表；
+ * 两边都问不到就回键名。
+ */
 function defaultT(key: string): string {
+  const translated = t(key);
+  if (translated && translated !== key) return translated;
   return Object.prototype.hasOwnProperty.call(ZH, key) ? ZH[key] : key;
 }
 
@@ -128,19 +143,28 @@ export interface PlayFailureResult {
 export function humanPlayFailure(
   result: PlayFailureResult | null | undefined,
   source?: unknown,
-  t?: (key: string) => string,
+  translate?: (key: string) => string,
 ): string {
-  const translate = typeof t === 'function' ? t : defaultT;
+  const pick = typeof translate === 'function' ? translate : defaultT;
   const rawErr = result && result.error != null ? String(result.error).trim() : '';
   const rawCode = result && typeof result.code === 'string' ? result.code.trim() : '';
   const code = rawCode || (isErrorCode(rawErr) ? rawErr : '');
   const key = failureKey(code, source);
   if (key) {
-    const mapped = translate(key);
+    const mapped = pick(key);
     if (mapped && !isErrorCode(mapped) && !String(mapped).startsWith('toast.')) return mapped;
   }
-  if (rawErr && !isErrorCode(rawErr) && hasHan(rawErr)) return rawErr;
-  const fallback = translate('toast.noSource');
+  if (rawErr && !isErrorCode(rawErr) && hasHan(rawErr)) {
+    // 已知的中文兜底句（取流失败、换源超时…）按语言包翻；
+    // 平台自己给的中文原样保留。
+    const knownKey = KEY_BY_ZH[rawErr];
+    if (knownKey) {
+      const mapped = pick(knownKey);
+      if (mapped && !isErrorCode(mapped) && !String(mapped).startsWith('toast.')) return mapped;
+    }
+    return rawErr;
+  }
+  const fallback = pick('toast.noSource');
   return fallback && !String(fallback).startsWith('toast.') ? fallback : ZH['toast.noSource'];
 }
 
@@ -162,7 +186,13 @@ export function switchSourceOptions(playingSource: unknown): SwitchSourceOptions
 
 /** 一键换源最多等多久。再久徽章会停在 disabled，用户也看不到原因。 */
 export const SWITCH_SOURCE_DEADLINE_MS = 10000;
-/** 到期时播放条上的句子，与 toast.noSource 一致。 */
+/**
+ * 到期时播放条上的句子，与 toast.noSource 一致。
+ *
+ * 这是模块级常量，所以留的是中文兜底字面量（node 单测也按它比对）；
+ * 它流到播放条前会经 humanPlayFailure 反查回 toast.noSource，
+ * 跟着界面语言走。
+ */
 export const SWITCH_TIMEOUT_ERROR = '暂无法获取音源，请稍后重试';
 
 let deadlineOverrideMs = 0;
