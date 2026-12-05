@@ -198,6 +198,19 @@ test('活音质/播放键一枚不少：删幽灵不等于清库', () => {
   }
 });
 
+test('播放设置页与快捷音质控件共用 player.quality 状态', () => {
+  const view = read('src/renderer/app/views/SettingsView.vue');
+  for (const quality of ['standard', 'hq', 'lossless']) {
+    assert.match(view, new RegExp(`player\\.quality === '${quality}'`),
+      `${quality} 的设置按钮必须反映播放器当前档位`);
+  }
+  assert.doesNotMatch(view, /settings\.playQuality/,
+    '独立的 settings.playQuality 会在播放条或搜索页改音质后显示旧值');
+  const store = read('src/renderer/app/stores/settings.ts');
+  assert.doesNotMatch(store, /playQuality/,
+    '设置 store 不应再维护播放器已有的音质状态副本');
+});
+
 test('导入侧真行为：老备份里的幽灵键不再被装回，正常键照旧通过', () => {
   const legacy = { theme: 'neon', autoPlay: true, showLyrics: true, downloadQuality: 'hq', miniPlayerAlwaysOnTop: true };
   const { kept, droppedDirs } = cloudSync.pickImportablePrefs(legacy);
