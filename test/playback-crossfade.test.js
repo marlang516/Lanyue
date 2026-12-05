@@ -434,13 +434,14 @@ test('前置条件守卫：音频池仍是零 DOM 依赖（不得为 crossfade �
 });
 
 test('生产播放器只在 audibleVolume 一处写元素音量，交叉不走旧引擎', () => {
-  const src = stripComments(read('../src/renderer/app/stores/player.ts'));
-  const writes = src.match(/(?<!player)\.volume\s*=/g) || [];
+  const playerSrc = stripComments(read('../src/renderer/app/stores/player.ts'));
+  const elementSrc = stripComments(read('../src/renderer/app/stores/player/elements.ts'));
+  const writes = (playerSrc + elementSrc).match(/(?<!player)\.volume\s*=/g) || [];
   assert.equal(writes.length, 1, 'audio.volume 只能有一个写手：用户音量 × 交叉增益');
-  assert.match(src, /audibleVolume\(/);
-  assert.match(src, /decideCrossfade\(/);
-  assert.doesNotMatch(src, /playback\/engine/);
-  assert.doesNotMatch(src, /crossfadeTo\(/);
+  assert.match(elementSrc, /audibleVolume\(/);
+  assert.match(playerSrc, /decideCrossfade\(/);
+  assert.doesNotMatch(playerSrc, /playback\/engine/);
+  assert.doesNotMatch(playerSrc, /crossfadeTo\(/);
 });
 
 test('设置页露出交叉档位，prefs 键进白名单', async () => {

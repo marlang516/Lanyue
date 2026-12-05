@@ -16,19 +16,20 @@
  * 竞态：切歌后旧请求的结果必须丢弃（_reqSeq），否则慢源会盖掉快源。
  * 唯一 audio 所有者：本模块，视图只读 state。
  */
-import { reactive, computed, watch } from 'vue';
+import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { createSkipPrep, neighborIndex, prepKey } from '../core/skipPrep';
 import {
   CROSSFADE_PREF_KEY,
   HANDOFF_PREF_KEY,
-  audibleVolume,
-  createCrossfadeController,
   decideCrossfade,
   decideTrackTransition,
   normalizeCrossfadeMs,
 } from '../core/crossfade';
-import { createAudibleSlots, createPlayableResolver } from '../core/wire';
+import { createElementPool } from './player/elements';
+import { createOutputSync } from './player/output';
+import { createCrossfadeRuntime } from './player/fade';
+import { createPlaybackResolver } from './player/resolve';
 import {
   awaitWithin,
   playingSourceId,
@@ -36,32 +37,18 @@ import {
   switchSourceDeadlineMs,
   switchSourceOptions,
 } from '../core/playerSourceBadge';
-import { call, callSafe, on } from '../core/bridge';
+import { call, callSafe } from '../core/bridge';
 import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
-import { pickHeartbeatSongs, slimHeartbeatSong } from '../core/heartbeatPick';
-import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
-import { toast } from '../core/toast';
 import { t } from '../core/translate';
-import { lyrics as lyricsState, loadFor as loadLyricsFor, forDesktop, activeLineIndex } from './lyrics';
-import {
-  lyricDisplaySeconds,
-  shouldAttachDesktopLyrics,
-  stepLyricPerformance,
-} from '../core/lyricMotion.js';
+import { lyrics as lyricsState, loadFor as loadLyricsFor } from './lyrics';
+import { createPlayerQueue } from './player/queue';
 import { COVER_PARTICLES_PREF_KEY } from '../core/coverParticles.js';
-import {
-  DESKTOP_SPECTRUM_SAMPLE_MS,
-  SPECTRUM_ATMOSPHERE_PREF_KEY,
-  mixFrequencyChunks,
-  shapeBands,
-} from '../core/spectrumAtmosphere.js';
+import { SPECTRUM_ATMOSPHERE_PREF_KEY } from '../core/spectrumAtmosphere.js';
 import type {
-  DesktopLyricLine,
   PlayMode,
-  PlayQueueSnapshot,
 } from './types';
 
 /** 播放器状态 */
@@ -146,18 +133,8 @@ export const currentKey: ComputedRef<string> = computed(() => (player.current ? 
 let activeEl: HTMLAudioElement | null = null;
 let _reqSeq = 0;
 /** 同时只保留「正在听 + 下一首 + 上一首」，多出来的元素回收再复用。 */
-const POOL = 3;
-let created = 0;
-const owners = new Map<string, HTMLAudioElement>();
-const keyOfEl = new WeakMap<HTMLAudioElement, string>();
-const urlOf = new WeakMap<HTMLAudioElement, string>();
-const spares: HTMLAudioElement[] = [];
 
 /** 每个元素的交叉增益。实际音量 = 用户音量 × 增益，只在 applyAudibleVolume 落地。 */
-const gains = new WeakMap<HTMLAudioElement, number>();
-const elByGainId = new Map<string, HTMLAudioElement>();
-const idOfEl = new WeakMap<HTMLAudioElement, string>();
-let gainSeq = 0;
 
 interface CrossfadeSession {
   fromEl: HTMLAudioElement;
@@ -180,74 +157,40 @@ let coldSeal = false;
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 let openingEl: HTMLAudioElement | null = null;
 
-interface CrossfadeClock {
-  now: number;
-  manual?: boolean;
-  /** 仅测试注入交叉路径；生产页面不设置。 */
-  allowFade?: boolean;
-}
-
-function readCrossfadeClock(): CrossfadeClock | null {
-  const clock = (globalThis as { __LY_CROSSFADE_CLOCK__?: CrossfadeClock }).__LY_CROSSFADE_CLOCK__;
-  if (!clock || typeof clock !== 'object') return null;
-  return clock;
-}
-
-function playbackUsesCrossfade(): boolean {
-  const clock = readCrossfadeClock();
-  return !!(clock && clock.allowFade);
-}
-
 function elementId(el: HTMLAudioElement): string {
-  let id = idOfEl.get(el);
-  if (!id) {
-    gainSeq += 1;
-    id = 'a' + gainSeq;
-    idOfEl.set(el, id);
-  }
-  elByGainId.set(id, el);
-  return id;
+  return pool.elementId(el);
 }
 
 function gainOf(el: HTMLAudioElement): number {
-  const g = gains.get(el);
-  if (g === undefined) return el === activeEl ? 1 : 0;
-  return g;
+  return pool.gainOf(el);
 }
-
-/** 全文件唯一的 audio.volume 写点。交叉层和交接层只改增益。 */
 function applyAudibleVolume(el: HTMLAudioElement | null): void {
-  if (!el) return;
-  el.volume = audibleVolume(player.volume, gainOf(el));
+  pool.applyAudibleVolume(el);
 }
 
-/** 隐藏预热与单源交接走 audioPool，经 wire 接进来。 */
-const audibleSlots = createAudibleSlots({
-  applyOutput: (el, gain) => {
-    gains.set(el, gain);
-    applyAudibleVolume(el);
-  },
+const pool = createElementPool({
+  volume: () => player.volume,
+  rate: () => player.rate,
+  isActive: (el) => el === activeEl,
+  isOpening: (el) => el === openingEl,
+  isFading: (el) => !!(xfade && (el === xfade.fromEl || el === xfade.toEl)),
+  isIncoming: (el) => !!(xfade && el === xfade.toEl),
+  bind: (el) => bindAudio(el),
 });
 
-interface PlayableHit {
-  fileUrl?: string;
-  error?: string;
-  source?: string;
-  matchedSong?: { source?: string; id?: string } | null;
-  degradedLocal?: boolean;
-  fromAltMemory?: boolean;
-}
 
-const resolvePlayable = createPlayableResolver({
+const {
+  resolvePlayable,
+  notePlaySource,
+  publishNotedSource,
+} = createPlaybackResolver({
   invoke: (method, ...args) => (call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args),
-}) as (song: Song, quality: string, options?: { allowToggleSource?: boolean; avoidSource?: string } | null) => Promise<PlayableHit>;
+  quality: () => player.quality,
+  setPlaySource: (id) => { player.playSource = id; },
+});
 
 function parkElement(el: HTMLAudioElement | null): void {
-  if (!el) return;
-  try { el.pause(); } catch { /* 已经停了 */ }
-  el.muted = true;
-  gains.set(el, 0);
-  applyAudibleVolume(el);
+  pool.park(el);
 }
 
 function remainingMsOf(el: HTMLAudioElement): number | null {
@@ -258,7 +201,7 @@ function remainingMsOf(el: HTMLAudioElement): number | null {
 }
 
 function indexOfElement(el: HTMLAudioElement): number {
-  const key = keyOfEl.get(el);
+  const key = pool.ownerKey(el);
   if (!key) return -1;
   return player.queue.findIndex((s) => prepKey(s, player.quality) === key);
 }
@@ -277,7 +220,7 @@ function commitCrossfadeSong(song: Song, index: number, el: HTMLAudioElement | n
   publishNotedSource(song);
   void loadLyricsFor(song);
   addRecent(song);
-  _lastSyncedKey = '';
+  outputSync.forgetSong();
   syncOutputs(true);
   // 按住即将成为当前的这首，避免预取表把它当成「不再是邻居」拆掉。
   armNeighbors(song);
@@ -285,10 +228,10 @@ function commitCrossfadeSong(song: Song, index: number, el: HTMLAudioElement | n
 
 function handoffPrimary(id: string): void {
   if (!xfade) return;
-  const el = elByGainId.get(id) || xfade.toEl;
+  const el = pool.byId(id) || xfade.toEl;
   activeEl = el;
   el.muted = false;
-  gains.set(el, 1);
+  pool.setGain(el, 1);
   applyAudibleVolume(el);
   el.playbackRate = player.rate;
   if (!xfade.metaSwapped) {
@@ -302,7 +245,7 @@ function handoffPrimary(id: string): void {
 
 function releaseFaded(id: string): void {
   const session = xfade;
-  const el = elByGainId.get(id);
+  const el = pool.byId(id);
   xfade = null;
   if (el && el !== activeEl) parkElement(el);
   armNeighbors(null);
@@ -318,7 +261,7 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
   const session = xfade;
   if (!session) return;
   xfade = null;
-  try { xfCtrl.abort('collapse'); } catch { /* 编排器不在交叉中 */ }
+  fade.abort('collapse');
   const keepEl = keep === 'to' ? session.toEl : keep === 'from' ? session.fromEl : null;
   for (const el of [session.fromEl, session.toEl]) {
     if (el && el !== keepEl) parkElement(el);
@@ -328,7 +271,7 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
     return;
   }
   keepEl.muted = false;
-  gains.set(keepEl, 1);
+  pool.setGain(keepEl, 1);
   applyAudibleVolume(keepEl);
   keepEl.playbackRate = player.rate;
   activeEl = keepEl;
@@ -340,7 +283,7 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
       player.current = session.fromSong;
       if (idx >= 0) player.queueIdx = idx;
       player.progress = keepEl.currentTime || 0;
-      _lastSyncedKey = '';
+      outputSync.forgetSong();
       syncOutputs(true);
     } else if (idx >= 0) {
       player.queueIdx = idx;
@@ -360,16 +303,11 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
   player.playing = true;
 }
 
-const xfCtrl = createCrossfadeController({
-  now: () => {
-    const clock = readCrossfadeClock();
-    if (clock && Number.isFinite(clock.now)) return clock.now;
-    return typeof performance !== 'undefined' ? performance.now() : Date.now();
-  },
-  setGain: (id: string, g: number) => {
-    const el = elByGainId.get(id);
+const fade = createCrossfadeRuntime({
+  setGain: (id, gain) => {
+    const el = pool.byId(id);
     if (!el) return;
-    gains.set(el, g);
+    pool.setGain(el, gain);
     applyAudibleVolume(el);
   },
   onMetadataSwap: () => {
@@ -377,43 +315,15 @@ const xfCtrl = createCrossfadeController({
     xfade.metaSwapped = true;
     commitCrossfadeSong(xfade.toSong, xfade.toIndex, xfade.toEl);
   },
-  onPrimaryChange: (id: string) => { handoffPrimary(id); },
-  onRelease: (id: string) => { releaseFaded(id); },
+  onPrimaryChange: (id) => { handoffPrimary(id); },
+  onRelease: (id) => { releaseFaded(id); },
 });
 
-function installCrossfadeClock(): void {
-  const clock = readCrossfadeClock();
-  if (clock && clock.manual) {
-    xfCtrl.setTick(() => 0);
-    return;
-  }
-  const raf = globalThis.requestAnimationFrame;
-  const caf = globalThis.cancelAnimationFrame;
-  if (typeof raf === 'function' && typeof caf === 'function') {
-    xfCtrl.setTick((step: () => void) => {
-      const handle = raf(() => { step(); });
-      return { cancel: () => caf(handle) };
-    });
-  }
-}
-installCrossfadeClock();
-
-/** 测试用手动时钟推进一帧。生产走 requestAnimationFrame，不会来调它。 */
 export function pumpCrossfade(nowMs?: number): void {
-  const clock = readCrossfadeClock();
-  if (clock && Number.isFinite(nowMs)) clock.now = Number(nowMs);
-  xfCtrl.step(Number.isFinite(nowMs) ? Number(nowMs) : undefined);
+  fade.step(nowMs);
 }
 
-function createBoundAudio(): HTMLAudioElement {
-  created += 1;
-  const a = new Audio();
-  audibleSlots.attach(elementId(a), a);
-  a.preload = 'auto';
-  a.muted = true;
-  gains.set(a, 0);
-  applyAudibleVolume(a);
-  a.playbackRate = player.rate;
+function bindAudio(a: HTMLAudioElement): void {
   // 备用元素也会 play/pause（用来逼 Chromium 真的去缓冲）。
   // 不是当前元素的事件一律丢掉，否则预热会把界面打成「已暂停」。
   a.addEventListener('timeupdate', () => {
@@ -427,7 +337,7 @@ function createBoundAudio(): HTMLAudioElement {
     }
     if (a !== activeEl) return;
     // 切歌失败时 current 已换成新歌，元素仍是上一首。进度不能再跟那首走。
-    const owned = keyOfEl.get(a) ?? null;
+    const owned = pool.ownerKey(a) ?? null;
     const curKey = player.current ? prepKey(player.current, player.quality) : null;
     if (owned !== curKey) return;
     player.progress = a.currentTime || 0;
@@ -474,7 +384,10 @@ function createBoundAudio(): HTMLAudioElement {
     player.playing = false;
   });
   bindMediaHandlers();
-  return a;
+}
+
+function createBoundAudio(): HTMLAudioElement {
+  return pool.createBare();
 }
 
 function ensureActive(): HTMLAudioElement {
@@ -482,91 +395,26 @@ function ensureActive(): HTMLAudioElement {
   return activeEl;
 }
 
-function bindOwner(el: HTMLAudioElement, key: string): void {
-  const prev = keyOfEl.get(el);
-  if (prev && prev !== key) owners.delete(prev);
-  owners.set(key, el);
-  keyOfEl.set(el, key);
-}
 
 function releaseElement(key: string): void {
-  const el = owners.get(key);
-  // 正在听的那首只从预取表摘掉，元素和已缓冲的字节留着，切回来不用再取流。
-  if (!el || el === activeEl) return;
-  // 交叉的两路还在响，预取表收口不能把它们的 src 拆掉。
-  if (xfade && (el === xfade.fromEl || el === xfade.toEl)) return;
-  owners.delete(key);
-  keyOfEl.delete(el);
-  urlOf.delete(el);
-  el.pause();
-  el.muted = true;
-  gains.set(el, 0);
-  applyAudibleVolume(el);
-  el.removeAttribute('src');
-  el.src = '';
-  try { el.load(); } catch { /* 释放备用元素失败不影响当前这首 */ }
-  if (!spares.includes(el)) spares.push(el);
+  pool.release(key);
 }
 
 function elementFor(key: string): HTMLAudioElement {
-  const existing = owners.get(key);
-  if (existing) return existing;
-  let el = spares.pop();
-  if (!el && created >= POOL) {
-    for (const [k, candidate] of owners) {
-      if (candidate === activeEl) continue;
-      if (xfade && (candidate === xfade.fromEl || candidate === xfade.toEl)) continue;
-      owners.delete(k);
-      keyOfEl.delete(candidate);
-      urlOf.delete(candidate);
-      candidate.pause();
-      el = candidate;
-      break;
-    }
-  }
-  if (!el) el = createBoundAudio();
-  bindOwner(el, key);
-  return el;
+  return pool.elementFor(key);
 }
 
 /**
  * Chromium 把 preload=auto 当提示，经常要点了 play 才真正拉字节。
  * 备用元素静音 play 再立刻 pause：缓冲留下来，当前这首不会被盖掉。
  */
-function prime(el: HTMLAudioElement): void {
-  if (el === activeEl) return;
-  audibleSlots.hiddenWarmup(elementId(el), undefined, {
-    stayHidden: () => el !== activeEl && el !== openingEl && !(xfade && el === xfade.toEl),
-  });
-}
 
 function attachUrl(el: HTMLAudioElement, key: string | null, fileUrl: string, primeIt: boolean): void {
-  if (key) bindOwner(el, key);
-  if (urlOf.get(el) === fileUrl && el.src) return;
-  urlOf.set(el, fileUrl);
-  const warming = primeIt && el !== activeEl;
-  if (warming) {
-    el.muted = true;
-    gains.set(el, 0);
-    applyAudibleVolume(el);
-  } else if (el === activeEl) {
-    el.muted = false;
-    if (gains.get(el) === undefined) gains.set(el, 1);
-    applyAudibleVolume(el);
-  }
-  el.preload = 'auto';
-  el.src = fileUrl;
-  try { el.load(); } catch { /* 个别环境对尚未就绪的元素 load 会抛 */ }
-  if (warming) prime(el);
+  pool.attachUrl(el, key, fileUrl, primeIt);
 }
 
 function bufferedElement(song: Song, quality: string): HTMLAudioElement | null {
-  const key = prepKey(song, quality);
-  if (!key) return null;
-  const el = owners.get(key);
-  if (!el || !el.src || el.error) return null;
-  if (!urlOf.get(el)) return null;
-  return el;
+  return pool.buffered(song, quality);
 }
 
 async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
@@ -580,7 +428,7 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
     } catch { /* 还没有 metadata，play() 会从头开始 */ }
   }
   el.muted = false;
-  gains.set(el, 1);
+  pool.setGain(el, 1);
   applyAudibleVolume(el);
   el.playbackRate = player.rate;
   if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
@@ -597,7 +445,7 @@ function beginHandoff(
   openingEl = toEl;
   handoffSeal = true;
   try {
-    const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
+    const result = pool.handoff(elementId(fromEl), elementId(toEl), {
       prepare: (el) => {
         el.playbackRate = player.rate;
         try {
@@ -622,33 +470,6 @@ function beginHandoff(
     openingEl = null;
     handoffSeal = false;
   }
-}
-
-/** 预取键 → 这次解析实际出声的平台。预取时只记账，成为当前曲才写上播放条。 */
-const sourceByKey = new Map<string, string>();
-
-function rememberMatched(song: Song, matched: { source?: unknown; id?: unknown } | null | undefined): void {
-  if (!matched || matched.source == null || matched.id == null) return;
-  if (String(matched.source).trim() === '' || String(matched.id).trim() === '') return;
-  song._altSource = { source: String(matched.source), id: String(matched.id) };
-}
-
-function notePlaySource(
-  song: Song,
-  resolved: { source?: string; fileUrl?: string; degradedLocal?: boolean; error?: string; matchedSong?: { source?: unknown; id?: unknown } | null } | null,
-  publish: boolean,
-): void {
-  const id = playingSourceId(song, resolved);
-  const key = prepKey(song, player.quality);
-  if (key && id) sourceByKey.set(key, id);
-  if (resolved) rememberMatched(song, resolved.matchedSong);
-  if (publish && id) player.playSource = id;
-}
-
-function publishNotedSource(song: Song): void {
-  const key = prepKey(song, player.quality);
-  const noted = key ? sourceByKey.get(key) : '';
-  player.playSource = noted || playingSourceId(song, song.filePath ? { fileUrl: 'file:' } : null);
 }
 
 const prep = createSkipPrep({
@@ -677,261 +498,41 @@ function armNeighbors(hold: Song | null): void {
   });
 }
 
-function fmtClock(s: number): string {
-  const v = Math.max(0, Math.floor(Number(s) || 0));
-  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
-}
+const outputSync = createOutputSync(player, {
+  togglePlay: () => togglePlay(),
+  next: () => next(),
+  prev: () => prev(),
+  seekTo: (seconds) => seekTo(seconds),
+  spectrum: {
+    elements: () => [activeEl, xfade ? xfade.fromEl : null, xfade ? xfade.toEl : null],
+    gainOf: (el) => gainOf(el),
+    elementId: (el) => elementId(el),
+    copyFrequency: (id, bins) => pool.copyFrequency(id, bins),
+  },
+});
 
-/* ── 外部窗口 / 系统集成同步 ─────────────────────────────── */
-
-let _lastSyncAt = 0;
-let _lastSyncedKey = '';
-/**
- * 与任何 songKey 都不同（无歌时的键是空串）。
- * 窗口刚打开时用它清游标，下一次同步一定会带上标题、封面和整份歌词。
- */
-const OUTPUT_UNSYNCED = '\u0000';
-
-function currentLineText(): string {
-  // 与全屏 / 发现页舞台同一套：偏移 + 光带提前量。
-  const idx = activeLineIndex(
-    lyricsState.items,
-    lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
-  );
-  return idx >= 0 ? (lyricsState.items[idx]?.text || '') : '';
-}
-
-function updateMediaSession(song: Song | null, changed: boolean): void {
-  if (!('mediaSession' in navigator)) return;
-  if (changed) {
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: song?.title || t('player.playing'),
-        artist: song?.artist || '',
-        album: song?.album || '',
-        artwork: song?.cover ? [{ src: song.cover }] : [],
-      });
-    } catch (_e) { /* 部分环境不支持 artwork */ }
-  }
-  try {
-    navigator.mediaSession.playbackState = player.playing ? 'playing' : (song ? 'paused' : 'none');
-  } catch (_e) { /* 部分环境不允许写 playbackState */ }
-}
-
-let _mediaHandlersBound = false;
-function bindMediaHandlers(): void {
-  if (_mediaHandlersBound || !('mediaSession' in navigator)) return;
-  _mediaHandlersBound = true;
-  const set = (action: MediaSessionAction, fn: MediaSessionActionHandler): void => {
-    try { navigator.mediaSession.setActionHandler(action, fn); } catch (_e) { /* 动作不支持 */ }
-  };
-  set('play', () => togglePlay());
-  set('pause', () => togglePlay());
-  set('nexttrack', () => next());
-  set('previoustrack', () => prev());
-  set('seekto', (d) => {
-    if (d && d.seekTime != null && Number.isFinite(d.seekTime)) seekTo(d.seekTime);
-  });
-}
-
-/** 迷你播放器载荷（changed 时才附加元信息） */
-interface MiniPlayerPayload {
-  playing: boolean;
-  progress: number;
-  lyric: string;
-  time: string;
-  title?: string;
-  artist?: string;
-  cover?: string;
-  quality?: string;
-}
-
-/** 桌面歌词载荷（changed 时才附加整份歌词；舞台投射多带封面和播放态） */
-interface DesktopLyricPayload {
-  currentTime: number;
-  lyrics?: DesktopLyricLine[];
-  title?: string;
-  artist?: string;
-  cover?: string;
-  stage?: boolean;
-  playing?: boolean;
-  rate?: number;
-  /** 封面微尘开关。不附带歌词正文。 */
-  coverParticles?: boolean;
-  /** 舞台频谱开关。频域柱另走抽样，不附带歌词正文。 */
-  spectrumAtmosphere?: boolean;
-}
-
-/** 播放态推进一步歌词轨。暂停不建行。 */
-function stepLyricTrackNow(nowMs?: number): void {
-  const now = Number.isFinite(nowMs)
-    ? Number(nowMs)
-    : (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const items = lyricsState.items;
-  stepLyricPerformance({
-    sourceKey: lyricsState.loadedKey,
-    playing: player.playing,
-    items,
-    duration: player.duration > 0 ? player.duration : undefined,
-    nowMs: now,
-    focusIndex: activeLineIndex(items, lyricDisplaySeconds(player.progress, lyricsState.offsetMs)),
-    reason: player.playing ? 'show' : 'pause',
-  });
-}
-
-let lyricPerfLoop = false;
-
-/** 全屏页和舞台不在时也分帧建行。暂停只停住，不重做整轨。 */
-function ensureLyricPerformanceLoop(): void {
-  const raf = globalThis.requestAnimationFrame;
-  if (lyricPerfLoop || typeof raf !== 'function') return;
-  lyricPerfLoop = true;
-  const tick = (now: number): void => {
-    if (!lyricPerfLoop) return;
-    stepLyricTrackNow(now);
-    raf(tick);
-  };
-  raf(tick);
-}
-
-/**
- * 托盘 / 迷你播放器 / 桌面歌词三处同步。
- * 每帧只推播放态与进度；元信息与整份歌词只在换歌或歌词就绪时推。
- */
 function syncOutputs(force = false): void {
-  stepLyricTrackNow();
-  const now = Date.now();
-  if (!force && now - _lastSyncAt < 300) return;
-  _lastSyncAt = now;
-
-  const song = player.current;
-  const key = song ? songKey(song) : '';
-  const changed = key !== _lastSyncedKey;
-
-  void callSafe('trayUpdatePlayState', [{
-    isPlaying: player.playing,
-    title: song?.title || '',
-    artist: song?.artist || '',
-  }], null);
-
-  const payload: MiniPlayerPayload = {
-    playing: player.playing,
-    progress: player.duration ? (player.progress / player.duration) * 100 : 0,
-    lyric: currentLineText(),
-    time: `${fmtClock(player.progress)} / ${fmtClock(player.duration)}`,
-  };
-  if (changed) {
-    payload.title = song ? song.title : t('player.playing');
-    payload.artist = song ? (song.artist || t('pl.row.unknownArtist')) : '—';
-    payload.cover = song?.cover || '';
-    payload.quality = player.quality;
-  }
-  void callSafe('syncMiniPlayer', [payload], null);
-
-  const dl: DesktopLyricPayload = {
-    // 桌面窗自己的 locate / 逐字高亮吃这个秒数。
-    // 与全屏、发现页舞台共用 lyricDisplaySeconds（用户偏移 + 光带提前量），
-    // 不然改偏移或开舞台投桌面时三处会对不上句。
-    currentTime: lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
-    stage: player.desktopStage,
-    coverParticles: player.coverParticles,
-    spectrumAtmosphere: player.spectrumAtmosphere,
-  };
-  // 舞台那一份要封面和播放态。歌词正文仍只在换歌时附上。
-  if (player.desktopStage) {
-    dl.cover = song?.cover || '';
-    dl.artist = song?.artist || '';
-    dl.title = song?.title || '';
-    dl.playing = player.playing;
-    dl.rate = Number(player.rate) || 1;
-  }
-  // 暂停和恢复同一首都不重发整轨，桌面窗口留着已经建好的行。
-  if (shouldAttachDesktopLyrics(changed, player.playing)) {
-    dl.lyrics = forDesktop();
-    dl.title = song?.title || '';
-  }
-  void callSafe('syncDesktopLyric', [dl], null);
-
-  if (changed) _lastSyncedKey = key;
-  updateMediaSession(song, changed);
+  outputSync.syncOutputs(force);
 }
 
-/**
- * 桌面歌词 / 迷你播放器刚打开时要全量状态。
- * 只推进度时透明窗口看起来像按钮没反应。
- */
 export function forceSyncOutputs(): void {
-  _lastSyncedKey = OUTPUT_UNSYNCED;
-  syncOutputs(true);
+  outputSync.forceSyncOutputs();
 }
 
-/** 把播放舞台铺到现有的桌面歌词窗上。关掉时主窗口恢复全价绘制。 */
 export function setDesktopStage(on: boolean): void {
-  const next = !!on;
-  player.desktopStage = next;
-  syncSpectrumFeed();
-  if (next) {
-    void callSafe('openDesktopLyric', ['stage'], null).then(() => forceSyncOutputs());
-    return;
-  }
-  void callSafe('openDesktopLyric', ['off'], null);
+  outputSync.setDesktopStage(on);
 }
 
-/** 打开桌面歌词条。若舞台正在投射，先收回便宜档，再把同一扇窗收成歌词条。 */
 export function openDesktopLyricWindow(): void {
-  player.desktopStage = false;
-  syncSpectrumFeed();
-  void callSafe('openDesktopLyric', ['lyric'], null).then(() => forceSyncOutputs());
+  outputSync.openDesktopLyricWindow();
 }
 
-let _outputSyncReady = false;
-
-/**
- * 订阅一次：窗口打开后的全量回推，以及迷你播放器上的上一首 / 下一首 / 播放。
- * 主进程在页面 load 完成时才来要状态，订晚了首帧就只剩进度。
- */
 export function initOutputSync(): void {
-  if (_outputSyncReady) return;
-  _outputSyncReady = true;
-  ensureLyricPerformanceLoop();
-  on('onSyncDesktopLyric', (data?: { closed?: boolean }) => {
-    if (data && data.closed) {
-      player.desktopStage = false;
-      syncSpectrumFeed();
-      return;
-    }
-    forceSyncOutputs();
-  });
-  on('onSyncMiniPlayer', () => forceSyncOutputs());
-  on('onMiniNext', () => next());
-  on('onMiniPrev', () => prev());
-  on('onMiniTogglePlay', () => togglePlay());
+  outputSync.initOutputSync();
 }
 
-// 歌词异步到达：强制重推整份歌词给桌面歌词窗口
-watch(() => lyricsState.items, () => {
-  _lastSyncedKey = '';
-  syncOutputs(true);
-});
-
-// 播放态变化立即同步（不等 timeupdate）
-watch(() => player.playing, () => {
-  syncOutputs(true);
-  syncSpectrumFeed();
-});
-watch(() => player.coverParticles, () => {
-  if (_outputSyncReady) syncOutputs(true);
-});
-watch(() => player.spectrumAtmosphere, () => {
-  if (_outputSyncReady) syncOutputs(true);
-  syncSpectrumFeed();
-});
-
-/** 设置队列与当前项，不开始播放。已经在播时顺手预取新的邻居。 */
-export function setQueue(list: unknown, index = 0): void {
-  player.queue = (Array.isArray(list) ? list : []).map(normalizeSong).filter((s): s is Song => s !== null);
-  player.queueIdx = Math.max(0, Math.min(index, player.queue.length - 1));
-  if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
+function bindMediaHandlers(): void {
+  outputSync.bindMediaHandlers();
 }
 
 /**
@@ -970,7 +571,7 @@ function beginCrossfade(
   try {
     if (toEl.currentTime !== 0) toEl.currentTime = 0;
   } catch { /* 还没有 metadata，play() 会从头开始 */ }
-  gains.set(toEl, 0);
+  pool.setGain(toEl, 0);
   applyAudibleVolume(toEl);
   const pending = toEl.play();
   if (pending && typeof pending.then === 'function') {
@@ -981,7 +582,7 @@ function beginCrossfade(
       void playSong(song, { index, forceHard: true });
     });
   }
-  xfCtrl.start({
+  fade.start({
     fromId,
     toId,
     fadeOutMs,
@@ -1010,7 +611,7 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
     if (decision.mode !== 'handoff') return false;
     return beginHandoff(fromEl, incoming, song, index);
   }
-  if (!playbackUsesCrossfade()) return false;
+  if (!fade.usesFade()) return false;
   const decision = decideCrossfade({
     fadeMs: player.crossfadeMs,
     enabled: player.crossfadeMs > 0,
@@ -1054,7 +655,7 @@ function maybeAutoCrossfade(el: HTMLAudioElement): void {
     beginHandoff(el, incoming, song, idx);
     return;
   }
-  if (!playbackUsesCrossfade()) return;
+  if (!fade.usesFade()) return;
   const decision = decideCrossfade({
     fadeMs: player.crossfadeMs,
     enabled: true,
@@ -1195,11 +796,11 @@ async function activateOnSpare(
 ): Promise<boolean> {
   openingEl = el;
   try {
-    if (urlOf.get(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
+    if (pool.url(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
     // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
     // 被后来请求顶掉的这一路也不会在释放前漏出声音。
     el.muted = true;
-    gains.set(el, 0);
+    pool.setGain(el, 0);
     applyAudibleVolume(el);
     el.playbackRate = player.rate;
     try {
@@ -1207,7 +808,7 @@ async function activateOnSpare(
     } catch { /* 还没有 metadata，play() 会从头开始 */ }
     await el.play();
     if (reqId !== _reqSeq) {
-      const spareKey = keyOfEl.get(el);
+      const spareKey = pool.ownerKey(el);
       if (spareKey) releaseElement(spareKey);
       return false;
     }
@@ -1215,13 +816,13 @@ async function activateOnSpare(
     activeEl = el;
     if (prev && prev !== el) parkElement(prev);
     el.muted = false;
-    gains.set(el, 1);
+    pool.setGain(el, 1);
     applyAudibleVolume(el);
     if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
     player.playing = true;
     return true;
   } catch (e) {
-    const spareKey = keyOfEl.get(el);
+    const spareKey = pool.ownerKey(el);
     if (spareKey) releaseElement(spareKey);
     if (!isBenignPlayError(e)) throw e;
     return false;
@@ -1286,7 +887,7 @@ async function playPreparedOrCold(
       return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId);
     }
     el = (freshKey && bufferedElement(s, quality)) || ensureActive();
-    if (urlOf.get(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
+    if (pool.url(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
   }
 
   if (reqId !== _reqSeq) return false;
@@ -1365,73 +966,10 @@ export function setCrossfadeMs(ms: number, persist = true): number {
   return n;
 }
 
-/** 正在出声的槽上抄一帧频域。只读 audioPool 里那只 analyser。交叉时按增益混合。 */
-const spectrumBins = new Uint8Array(128);
-
 export function copySoundingFrequency(): Uint8Array | null {
-  if (!player.playing) return null;
-  const parts: { id: string; weight: number }[] = [];
-  const consider = (el: HTMLAudioElement | null): void => {
-    if (!el || el.paused || !el.src || el.muted) return;
-    const weight = gainOf(el);
-    if (!(weight > 0)) return;
-    const id = elementId(el);
-    if (parts.some((part) => part.id === id)) return;
-    parts.push({ id, weight });
-  };
-  consider(activeEl);
-  if (xfade) {
-    consider(xfade.fromEl);
-    consider(xfade.toEl);
-  }
-  if (!parts.length) return null;
-  if (parts.length === 1) {
-    spectrumBins.fill(0);
-    return audibleSlots.copyFrequency(parts[0].id, spectrumBins) ? spectrumBins : null;
-  }
-  const chunks: { bytes: Uint8Array; weight: number }[] = [];
-  const tmp = new Uint8Array(spectrumBins.length);
-  for (let i = 0; i < parts.length; i++) {
-    tmp.fill(0);
-    if (!audibleSlots.copyFrequency(parts[i].id, tmp)) continue;
-    chunks.push({ bytes: tmp.slice(), weight: parts[i].weight });
-  }
-  if (!mixFrequencyChunks(chunks, spectrumBins)) return null;
-  return spectrumBins;
+  return outputSync.copySoundingFrequency();
 }
 
-let spectrumTimer: ReturnType<typeof setInterval> | null = null;
-
-function stopSpectrumFeed(): void {
-  if (spectrumTimer != null) {
-    clearInterval(spectrumTimer);
-    spectrumTimer = null;
-  }
-}
-
-/** 舞台投到桌面时，把正在出声的频谱柱抽样送过去。只带柱，不带歌词。 */
-function syncSpectrumFeed(): void {
-  const live = player.spectrumAtmosphere && player.playing && player.desktopStage;
-  if (!live) {
-    stopSpectrumFeed();
-    return;
-  }
-  if (spectrumTimer != null) return;
-  const tick = (): void => {
-    if (!player.spectrumAtmosphere || !player.playing || !player.desktopStage) {
-      stopSpectrumFeed();
-      return;
-    }
-    const raw = copySoundingFrequency();
-    const spectrum = raw ? shapeBands(raw, 16) : [];
-    void callSafe('syncDesktopLyric', [{ spectrum }], null);
-  };
-  if (typeof setInterval !== 'function') return;
-  tick();
-  spectrumTimer = setInterval(tick, DESKTOP_SPECTRUM_SAMPLE_MS);
-}
-
-/** 封面微尘。默认关。不改交叉档位，也不重做歌词轨。 */
 export function setCoverParticles(on: boolean, persist = true): boolean {
   const next = on === true;
   player.coverParticles = next;
@@ -1485,288 +1023,87 @@ export function setQuality(q: string | null | undefined, persist = true): void {
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
 }
 
-export function cycleMode(): PlayMode {
-  if (xfade) collapseCrossfade(xfade.metaSwapped ? 'to' : 'from');
-  const order: PlayMode[] = ['order', 'list-loop', 'single', 'shuffle'];
-  const i = order.indexOf(player.mode);
-  player.mode = order[(i + 1) % order.length];
-  if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
-  return player.mode;
-}
-
-function pickIndex(dir: number): number {
-  const n = player.queue.length;
-  if (!n) return -1;
-  if (player.mode === 'shuffle') {
-    if (n === 1) return 0;
-    let i = player.queueIdx;
-    while (i === player.queueIdx) i = Math.floor(Math.random() * n);
-    return i;
-  }
-  if (player.mode === 'single') return player.queueIdx;
-  const nextIdx = player.queueIdx + dir;
-  if (nextIdx < 0) return player.mode === 'list-loop' ? n - 1 : 0;
-  if (nextIdx >= n) return player.mode === 'list-loop' ? 0 : n - 1;
-  return nextIdx;
-}
-
-/**
- * 心动模式（队列播完后的续播）
- *
- * 口径与旧层一致：
- *  - 只追加、不替换；开关默认关（设置 → 播放 → 心动模式）
- *  - 生成失败 / 没开关 / 没有新歌 → 返回 0，调用方维持「播完即停」
- *  - 追加前按 source:id 去重，避免同一首在队列里出现两次
- *  - 60s 冷却：手动连续触发（例如切歌到底）不会反复打网关
- *
- * 「哪些歌能进队列」的判据在 core/heartbeatPick.ts（纯函数，单测直接跑）；
- * 本段只做「读开关 → 调 IPC → 追加 → 提示」这条副作用链。
- */
-
-/** 心动模式偏好键。默认关，主进程不读它，只有渲染层读 */
-const HEARTBEAT_PREF_KEY = 'heartbeatEnabled';
-/** 一次续播最多追加多少首。契约里 limit 的合法区间是 30~60 */
-const HEARTBEAT_LIMIT = 30;
-/** 冷却窗口：手动连着触发不再反复打网关 */
-const HEARTBEAT_COOLDOWN_MS = 60_000;
-
-/** 续播进行中，避免并发同时打网关 */
-let heartbeatBusy = false;
-/** 上次真正打网关的时刻 */
-let heartbeatLastAt = 0;
-
-/** 主进程 generate-heartbeat 的回包：{ ok, songs } */
-interface HeartbeatReply {
-  ok?: unknown;
-  songs?: unknown;
-}
-
-/**
- * 队列自然播完时调用：满足条件就追加一批歌并返回实际追加数量。
- * @returns 实际追加的数量（0 = 没追加，调用方照常停止）
- */
-export async function refillPlayQueue(): Promise<number> {
-  if (heartbeatBusy) return 0;
-  if (Date.now() - heartbeatLastAt < HEARTBEAT_COOLDOWN_MS) return 0;
-
-  heartbeatBusy = true;
-  try {
-    const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
-    if (!enabled) return 0;
-
-    const current = player.current || player.queue[player.queueIdx] || null;
-    const exclude = player.queue
-      .slice(-500)
-      .map((s) => slimHeartbeatSong(s))
-      .filter((s): s is HeartbeatSongSlim => s !== null);
-
-    const reply = await callSafe<HeartbeatReply | null, null>('generateHeartbeat', [{
-      // 契约里 currentSong 是嵌套 shape，null 会被判成类型不符 —— 缺就整个不带
-      currentSong: slimHeartbeatSong(current) ?? undefined,
-      exclude,
-      limit: HEARTBEAT_LIMIT,
-    }], null);
-
-    if (!reply || reply.ok !== true || !Array.isArray(reply.songs) || !reply.songs.length) {
-      heartbeatLastAt = Date.now();
-      return 0;
-    }
-
-    const fresh = pickHeartbeatSongs(player.queue, reply.songs as HeartbeatSongLike[], HEARTBEAT_LIMIT);
-    if (!fresh.length) {
-      heartbeatLastAt = Date.now();
-      return 0;
-    }
-
-    // 只追加：队列结构变化由 watch 落盘，界面与徽标跟着 reactive 走
-    const added = appendToQueue(fresh);
-    heartbeatLastAt = Date.now();
-    if (added > 0) void showHeartbeatToast(added);
-    return added;
-  } catch (e) {
-    // 生成失败不是致命错误：维持「播完即停」，不打断播放
-    console.warn('[heartbeat] 追加失败:', e);
-    heartbeatLastAt = Date.now();
-    return 0;
-  } finally {
-    heartbeatBusy = false;
-  }
-}
-
-/**
- * 追加成功的提示。
- *
- * 取词模块带着语言包 JSON，node 的 ESM 加载器不收没有 import attribute 的
- * JSON import —— 静态引入会把语言包拖进本 store 的模块图，让它在 node 里
- * 没法被测。这里按需取词：生产（Vite）走动态分包；node 侧取不到词就跳过
- * 提示，不影响续播本身。
- */
-async function showHeartbeatToast(n: number): Promise<void> {
-  try {
-    const { t } = await import('../core/i18n');
-    toast.info(t('heartbeat.added', { n }), 3000);
-  } catch {
-    // 取词失败不打断续播
-  }
-}
-
-/**
- * 队列真的走空之后的收口。
- *
- * 心动模式续到了歌就把播放指针移到新增的第一首并接着播；
- * 没有新歌（或开关没开）就照旧停下 —— 播完即停。
- */
-async function continueAfterQueueEnd(): Promise<void> {
-  const before = player.queue.length;
-  const added = await refillPlayQueue();
-  if (added <= 0) {
-    player.playing = false;
-    return;
-  }
-  const first = before;
-  if (first < 0 || first >= player.queue.length) {
-    player.playing = false;
-    return;
-  }
-  player.queueIdx = first;
-  void playSong(player.queue[first], { index: first });
-}
-
-/** 测试用：清掉续播的冷却与并发标记（切冷却窗口用） */
-export function _resetHeartbeatState(): void {
-  heartbeatBusy = false;
-  heartbeatLastAt = 0;
-}
-
-/** @param auto true=播完自动推进（single 模式重播本曲） */
-export function next(auto = false): void {
-  // 交叉期间出走元素的 ended 会再进这里。那一次必须吞掉，否则会连跳两首。
-  if (xfade && auto) return;
-  if (xfade && !auto) {
+const queueApi = createPlayerQueue(player, {
+  activeElement: () => activeEl,
+  armNeighbors: (song) => armNeighbors(song),
+  invalidatePrep: () => prep.invalidate(),
+  settleCrossfade: () => {
+    if (xfade) collapseCrossfade(xfade.metaSwapped ? 'to' : 'from');
+  },
+  abortCrossfade: () => {
+    if (xfade) collapseCrossfade('none');
+  },
+  manualSkipCrossfade: () => {
+    if (!xfade) return null;
     const stand = xfade.toIndex;
     collapseCrossfade('none');
-    player.queueIdx = stand;
-  }
-  // 单曲循环播完：同一条已经打开的流回到开头，不再取一次 URL。
-  if (player.mode === 'single' && auto && activeEl && activeEl.src && !activeEl.error) {
+    return stand;
+  },
+  autoAdvanceBlocked: () => !!xfade,
+  replayActive: () => {
+    if (!(player.mode === 'single' && activeEl && activeEl.src && !activeEl.error)) return false;
     player.progress = 0;
     try { activeEl.currentTime = 0; } catch { /* metadata 未到时从头 play 即可 */ }
-    gains.set(activeEl, 1);
+    pool.setGain(activeEl, 1);
     activeEl.muted = false;
     applyAudibleVolume(activeEl);
     activeEl.play().catch((e) => {
       if (!isBenignPlayError(e)) player.error = t('player.errorPlayFailed');
     });
-    return;
-  }
-  const idx = pickIndex(1);
-  if (idx < 0) { player.playing = false; return; }
-  if (idx === player.queueIdx && player.mode !== 'single') {
-    // 顺序模式播到最后一首：队列真的走空了，心动模式可能续一批歌再接着播。
-    // 循环/随机模式下队列没走空（下一首还在队列里），不在这里续。
-    if (player.mode === 'order' && player.queueIdx === player.queue.length - 1) {
-      void continueAfterQueueEnd();
-      return;
-    }
-    player.playing = false;
-    return;
-  }
-  void playSong(player.queue[idx], { index: idx });
+    return true;
+  },
+  playAt: (index) => {
+    const song = player.queue[index];
+    if (!song) return;
+    void playSong(song, { index });
+  },
+  noteRestored: (song) => {
+    publishNotedSource(song);
+    void loadLyricsFor(song);
+  },
+});
+
+export function setQueue(list: unknown, index = 0): void {
+  queueApi.setQueue(list, index);
+}
+
+export function cycleMode(): PlayMode {
+  return queueApi.cycleMode();
+}
+
+export function refillPlayQueue(): Promise<number> {
+  return queueApi.refillPlayQueue();
+}
+
+export function _resetHeartbeatState(): void {
+  queueApi.resetHeartbeatState();
+}
+
+export function next(auto = false): void {
+  queueApi.next(auto);
 }
 
 export function prev(): void {
-  if (xfade) {
-    const stand = xfade.toIndex;
-    collapseCrossfade('none');
-    player.queueIdx = stand;
-  }
-  const idx = pickIndex(-1);
-  if (idx < 0) return;
-  void playSong(player.queue[idx], { index: idx });
+  queueApi.prev();
 }
 
 export function removeFromQueue(index: number): void {
-  if (xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep);
-  }
-  if (index < 0 || index >= player.queue.length) return;
-  const wasCurrent = index === player.queueIdx;
-  player.queue.splice(index, 1);
-  if (!player.queue.length) {
-    player.queueIdx = -1;
-    player.current = null;
-    player.playSource = '';
-    prep.invalidate();
-    return;
-  }
-  if (index < player.queueIdx) player.queueIdx -= 1;
-  else if (wasCurrent) player.queueIdx = Math.min(index, player.queue.length - 1);
-  if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
+  queueApi.removeFromQueue(index);
 }
 
 export function clearQueue(): void {
-  if (xfade) collapseCrossfade('none');
-  player.queue.splice(0);
-  player.queueIdx = -1;
-  prep.invalidate();
+  queueApi.clearQueue();
 }
 
-/** 把歌曲追加到队列（不打断当前播放） */
 export function appendToQueue(songs: unknown): number {
-  const list = (Array.isArray(songs) ? songs : [songs])
-    .map(normalizeSong)
-    .filter((s): s is Song => s !== null);
-  if (!list.length) return 0;
-  player.queue.push(...list);
-  if (player.queueIdx < 0) player.queueIdx = 0;
-  if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
-  return list.length;
+  return queueApi.appendToQueue(songs);
 }
 
-/** 队列持久化：主进程 save-play-queue / load-play-queue */
-export async function persistQueue(): Promise<void> {
-  await callSafe('savePlayQueue', [{
-    queue: player.queue.map((s) => {
-      const alt = s._altSource;
-      const altOk = alt && typeof alt === 'object'
-        && (alt as { source?: unknown }).source != null
-        && (alt as { id?: unknown }).id != null;
-      return {
-        id: s.id, source: s.source, title: s.title, artist: s.artist,
-        album: s.album, duration: s.duration, cover: s.cover,
-        ...(s.filePath ? { filePath: s.filePath } : {}),
-        ...(altOk ? {
-          _altSource: {
-            source: String((alt as { source?: unknown }).source),
-            id: String((alt as { id?: unknown }).id),
-          },
-        } : {}),
-      };
-    }),
-    playIdx: player.queueIdx,
-  }], null);
+export function persistQueue(): Promise<void> {
+  return queueApi.persistQueue();
 }
 
-/** 启动恢复播放队列（不自动播放，只还原队列与当前项） */
-export async function restoreQueue(): Promise<void> {
-  const r = await callSafe<PlayQueueSnapshot | null>('loadPlayQueue', [], null);
-  const list: unknown[] = r && Array.isArray(r.queue) ? r.queue : [];
-  if (!list.length) return;
-  player.queue = list.map(normalizeSong).filter((s): s is Song => s !== null);
-  player.queueIdx = Math.min(
-    Math.max(0, Number(r && r.playIdx) || 0),
-    Math.max(0, player.queue.length - 1),
-  );
-  const cur = player.queue[player.queueIdx];
-  if (cur) {
-    player.current = cur;
-    publishNotedSource(cur);
-    player.duration = (Number(cur.duration) || 0) / 1000;
-    player.progress = 0;
-    void loadLyricsFor(cur);
-  }
+export function restoreQueue(): Promise<void> {
+  return queueApi.restoreQueue();
 }
 
-// 队列结构变化时落盘（主进程内部 500ms 防抖）
-watch(() => [player.queue.length, player.queueIdx], () => { void persistQueue(); });
