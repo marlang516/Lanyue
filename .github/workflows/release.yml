@@ -36,7 +36,11 @@ on:
         required: true
 
 permissions:
-  contents: write   # 需要创建 Release 与上传资产
+  # workflow 级只给读：写权限只在真正需要它的 draft-release job 上单独声明。
+  # 顶层写权限的真实代价：quality / build 两个 job 都跑 `npm ci`，任一依赖的
+  # postinstall 脚本拿到写 token 就能推 tag、改 Release —— 这条链路与代码质量无关，
+  # 却是发版流水线里最不该被授予的能力。
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -50,7 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - id: check
         name: 版本必须三方一致（tag / package.json / package-lock.json）
@@ -105,16 +109,41 @@ jobs:
     runs-on: windows-latest
     needs: verify-version
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
       - name: ESLint
         run: npm run lint
-      - name: npm audit (production)
-        run: npm run audit:deps
+      # 类型检查与 ci.yml 同名步骤一致（顺序也一致：lint → typecheck → typecheck:renderer → audit）。
+      # 发版漏掉这两步意味着「CI 拦住了、发版放过去了」这类漂移能直接进产物。
+      - name: Typecheck (JSDoc)
+        run: npm run typecheck
+      - name: Typecheck (Renderer)
+        run: npm run typecheck:renderer
+      - name: 依赖漏洞审计（显式豁免清单）
+        # 与 ci.yml 同名步骤逐行相同（口径必须一致）：registry 不可达时降级为
+        # warning 放行，真有漏洞仍按原退出码红灯 —— 否则一次镜像抖动就能把发版堵死。
+        #
+        # 这段是 bash 语法（`set +e` / `[ "$status" -ne 0 ]` / `$?`），必须显式声明
+        # shell：job 在 windows-latest 上，默认 shell 是 PowerShell，会被解析成
+        # `if (...)` 而直接 ParserError —— 红得与代码无关。
+        shell: bash
+        run: |
+          set +e
+          out=$(npm run audit:deps 2>&1)
+          status=$?
+          set -e
+          echo "$out"
+          if [ "$status" -ne 0 ] && echo "$out" | grep -qiE \
+            'audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
+            echo "::warning::npm audit 端点不可用（registry 未实现 audit 端点或网络故障），本次跳过；漏洞扫描需在官方 registry 下重跑"
+            exit 0
+          fi
+          exit "$status"
+
       - name: Dead deps check
         run: npm run check:dead-deps
       # 「server 从未启动」豁免理由的机器复核（ADR-20261017-01 方案 A，2026-10-17）
@@ -147,7 +176,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           for ($i = 1; $i -le 3; $i++) {
-            $out = node --test --test-concurrency=2 "test/*.test.js" 2>&1
+            $out = node --test --test-concurrency=2 "test/*.test.js" "test/!(quarantine)/**/*.test.js" 2>&1
             $code = $LASTEXITCODE
             $out | Out-File -FilePath "attempt-$i.tap.txt" -Encoding utf8
             Set-Content -Path "attempt-$i.exit" -Value $code -Encoding ascii
@@ -175,8 +204,8 @@ jobs:
     outputs:
       version: ${{ needs.verify-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -201,7 +230,7 @@ jobs:
             Select-Object FullName, Length |
             Format-Table -AutoSize | Out-String | Write-Output
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-assets-${{ github.sha }}
           path: |
@@ -222,9 +251,9 @@ jobs:
       # 必须 checkout：下一个步骤读的是 CHANGELOG.md，而这个 job 此前只下载产物、
       # 没有源码目录 —— `[ -f CHANGELOG.md ]` 恒为假，抽取分支从来没机会执行，
       # Release notes 每次都落到兜底文案（1.0.36 首跑即如此）。
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets-${{ github.sha }}
           path: assets
@@ -267,7 +296,7 @@ jobs:
           cat notes.md
 
       - name: 创建草稿 Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ needs.build.outputs.version }}
           name: 揽乐 v${{ needs.build.outputs.version }}

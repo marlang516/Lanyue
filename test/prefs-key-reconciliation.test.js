@@ -243,3 +243,38 @@ test('零新 IPC：pref 读写仍只走既有四个通道，新档位不另开�
   assert.ok(/api\.setPref\(cfg\.key, val\)/.test(settings),
     '设置页改走通用写入口（新档位不该另开一条跨进程路）');
 });
+
+// ── 5. 读侧白名单与写侧白名单的分工（2026-12 安全加固）──────
+// 白名单原来只有一张：set-pref 的写侧。读侧（get-pref）曾经是
+// `(_, key) => prefs.get(key)` —— 任意键都能读。于是「写不进来的键照样读得走」，
+// 凭证键 aiMusicApiKey 更是被解回明文递给渲染层。
+// 现在两张表各管一头：写侧管「谁能改」，读侧管「谁能看」。
+
+test('Base URL 不在 set-pref 白名单里：它只能经 ai-provider-save 写入', () => {
+  assert.ok(!ALLOWED_PREF_KEYS.has('aiProviderBaseUrl'),
+    'aiProviderBaseUrl 仍在写侧白名单：渲染层能改基址 = 能把计费 Key 送到任意公网主机');
+  const { PREF_KEYS } = require('../src/api/aiProviders');
+  assert.equal(PREF_KEYS.baseUrl, 'aiProviderBaseUrl', '登记表里的键名漂移了，两处就对不上');
+});
+
+test('读白名单 ⊆ 写白名单：读得到的键也必须写得进去（否则是死旋钮）', () => {
+  const { READABLE_PREF_KEYS } = require('../src/main/ipc/prefs');
+  const missing = [...READABLE_PREF_KEYS].filter((k) => !ALLOWED_PREF_KEYS.has(k)).sort();
+  assert.deepEqual(missing, [], '这些键读得到却写不进去: ' + missing.join(', '));
+});
+
+test('读侧白名单独立于写侧：写白名单里的键不一定都该被读到', () => {
+  const { READABLE_PREF_KEYS } = require('../src/main/ipc/prefs');
+  // 这两个键是主进程内部维护的（导入流程经 set 写），渲染层各有专用通道
+  // （get-search-history / get-download-templates），通用读通道不必给它们开口子。
+  for (const k of ['searchHistory', 'downloadTemplates']) {
+    assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 应仍在写侧白名单里`);
+    assert.ok(!READABLE_PREF_KEYS.has(k), `${k} 不该出现在通用读通道上`);
+  }
+});
+
+test('凭证键仍在写侧白名单里（导入白名单两侧排除它的口径依赖这一点）', () => {
+  for (const k of prefs.SECRET_KEYS) {
+    assert.ok(ALLOWED_PREF_KEYS.has(k), `${k} 若不在写白名单里，导入侧的排除口径就断了`);
+  }
+});

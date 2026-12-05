@@ -23,7 +23,7 @@
  *      0 = 全绿（含 flaky 重跑通过）；1 = 有失败/超时/未执行；2 = 脚本自身用法/环境错误。
  *
  * 用法：
- *   node scripts/test-stable.cjs
+ *   npm run test:stable
  *   node scripts/test-stable.cjs --concurrency=6
  *   node scripts/test-stable.cjs --concurrency 2 --file-timeout=300 --timeout=1200
  *   node scripts/test-stable.cjs --filter history --verbose
@@ -127,13 +127,34 @@ function printHelp() {
   console.log(lines.join('\n'));
 }
 
-/** 列出 test/*.test.js（与 package.json 的 glob 一致）。 */
+/**
+ * 隔离区目录名：test/quarantine/ 下的用例不进默认门禁（见 test/quarantine/README.md）。
+ * 与 package.json 的 glob 同口径 —— 这里是手写实现，glob 那边改了这里必须一起改。
+ */
+const QUARANTINE_DIR = 'quarantine';
+
+/**
+ * 列出 test/ 下的 *.test.js —— 递归（含子目录），排除 test/quarantine/。
+ *
+ * 与 package.json 的 glob 同口径：顶层 test/*.test.js，加上除 test/quarantine/ 以外的所有子目录。
+ * 以前这里只扫 test/ 顶层，子目录（test/platforms/ 等）从来没进过门禁 ——
+ * 跑批脚本看到的是「全绿」，实际上一批用例从没跑过。
+ */
 function listTestFiles(filter) {
-  const all = fs
-    .readdirSync(TEST_DIR, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith('.test.js'))
-    .map((d) => path.join(TEST_DIR, d.name))
-    .sort();
+  const all = [];
+  const walk = (dir) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        if (d.name === QUARANTINE_DIR) continue; // 隔离区：默认门禁看不见
+        walk(full);
+        continue;
+      }
+      if (d.isFile() && d.name.endsWith('.test.js')) all.push(full);
+    }
+  };
+  walk(TEST_DIR);
+  all.sort();
   if (!filter) return all;
   return all.filter((f) => path.basename(f).includes(filter));
 }

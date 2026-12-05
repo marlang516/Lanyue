@@ -29,6 +29,66 @@ const { migratePrefs } = require('./dataMigration');
 // get 时透明解回明文，解密不可用（换机导入的备份）按未配置处理
 const SECRET_KEYS = new Set(['aiMusicApiKey']);
 
+/**
+ * 某个键是不是凭证键。
+ *
+ * 读侧（IPC）拿这个判据决定「给不给值」：凭证键永不复原明文，只回布尔。
+ *
+ * @param {string} key
+ * @returns {boolean}
+ */
+function isSecretKey(key) {
+  return SECRET_KEYS.has(String(key));
+}
+
+/**
+ * 凭证值算不算「配过了」。两种形态都认（见 src/api/aiProviders.js 的 readKeyMap）：
+ *   1. 一根裸串（旧格式：一把 Key）
+ *   2. 一个 {槽位: 值} 的 JSON 映射（现在：一把 Key 分给各厂商）
+ * 空串 / 空映射 / 坏 JSON 一律算**未配置** —— 宁可说"没配"，
+ * 也不把一整串坏数据当成"配过了"。
+ *
+ * @param {string} plain 解密后的明文
+ * @returns {boolean}
+ */
+function _secretHasValue(plain) {
+  const s = typeof plain === 'string' ? plain.trim() : '';
+  if (!s) return false;
+  if (s.startsWith('{')) {
+    let obj;
+    try { obj = JSON.parse(s); } catch (_e) { return false; }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    return Object.values(obj).some((v) => typeof v === 'string' && v.trim());
+  }
+  return true;
+}
+
+/**
+ * 凭证键是否已配置 —— **只回布尔，永不回明文**。
+ *
+ * 为什么需要它：prefs.get 对 SECRET_KEYS 是透明解密回明文的（主进程出网要那根 Key），
+ * 但界面侧只需要知道"配过没有"，与 src/api/aiProviders.js 的 providerConfig 同一口径
+ * （Key 本体不过界，见 src/main/ipc/ai-provider.js 的头注）。
+ * 解不开（换机导入的密文）按未配置处理。
+ *
+ * @param {string} key
+ * @returns {boolean}
+ */
+function hasSecret(key) {
+  if (!isSecretKey(key)) return false;
+  const data = _load();
+  const stored = data[key];
+  if (typeof stored !== 'string') return false;
+  let plain;
+  try {
+    plain = secret.decrypt(stored);
+  } catch (e) {
+    logger.warn('prefs: 凭证键解密失败:', e.message);
+    return false;
+  }
+  return _secretHasValue(plain);
+}
+
 let _userDataPath = null;
 let _cache = null;        // 内存缓存，避免每次都读盘
 let _writeTimer = null;   // 防抖写入
@@ -162,4 +222,4 @@ function destroy() {
   _userDataPath = null;
 }
 
-module.exports = { init, get, set, getAll: _load, flush, destroy, SECRET_KEYS };
+module.exports = { init, get, set, getAll: _load, flush, destroy, SECRET_KEYS, isSecretKey, hasSecret };

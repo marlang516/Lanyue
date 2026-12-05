@@ -1,7 +1,11 @@
 # test/quarantine — 隔离用例区
 
-本目录**不匹配** `test/*.test.js`，因此不会进入默认测试门禁
-（`node --test "test/*.test.js"` 与 `node scripts/test-stable.cjs` 都看不见这里）。
+本目录被门禁 glob **显式排除**（`"test/*.test.js" "test/!(quarantine)/**/*.test.js"`），
+因此不会进入默认测试门禁（`npm test` 与 `node scripts/test-stable.cjs` 都看不见这里）。
+
+> 口径变化（2026-12-04）：门禁 glob 改成覆盖 `test/` 全部子目录后，排除动作从「碰巧不匹配」
+> 变成「写死的 `!(quarantine)` 排除」。这条排除由 `test/scripts-hygiene.test.js` 钉住，
+> 改 glob 必须同时改那里。
 
 ## 为什么要隔离
 
@@ -23,7 +27,7 @@
 
 | 用例文件 | 原因 | 复现命令 | 恢复条件 | 登记人 / 日期 |
 |---|---|---|---|---|
-| （当前为空） | — | — | — | — |
+| `contract.test.js`（原 `test/platforms/contract.test.js`） | 平台契约测试**会真出网**：它用 `loadAllPlatformPlugins()` 加载**真实**平台插件且没有装 `mockRequest()` 桩，于是 `search` / `getUrl` 两个用例直接打第三方服务。实测 `not ok 6 - search 方法：返回 Promise 或数组`，`ERR_TLS_CERT_ALTNAME_INVALID`（`search.5sing.kugou.com` 的证书只覆盖 `*.kugou.com`），单条耗时约 25s。文件头「本测试不触网，使用桩数据验证契约」与实现不符——它此前从未被执行过，是因为门禁 glob 只扫 `test/` 顶层 | `node --test --test-timeout=60000 "test/quarantine/*.test.js"` | 给它装上 `mockRequest()` 桩（或改用 `createPlatformStub`）使其真正离线可跑，再移回 `test/platforms/` 并恢复「平台契约」的守门作用 | 主控 / 2026-12-04 |
 
 ## 巡检
 
