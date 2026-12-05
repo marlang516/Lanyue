@@ -18,17 +18,17 @@
  */
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
-import { createSkipPrep, neighborIndex, prepKey } from '../core/skipPrep';
+import { createSkipPrep, prepKey } from '../core/skipPrep';
 import {
   CROSSFADE_PREF_KEY,
   HANDOFF_PREF_KEY,
-  decideCrossfade,
-  decideTrackTransition,
   normalizeCrossfadeMs,
 } from '../core/crossfade';
 import { createElementPool } from './player/elements';
 import { createOutputSync } from './player/output';
 import { createCrossfadeRuntime } from './player/fade';
+import { createTransitions } from './player/transition';
+import type { Transitions } from './player/transition';
 import { createPlaybackResolver } from './player/resolve';
 import {
   awaitWithin,
@@ -136,26 +136,7 @@ let _reqSeq = 0;
 
 /** 每个元素的交叉增益。实际音量 = 用户音量 × 增益，只在 applyAudibleVolume 落地。 */
 
-interface CrossfadeSession {
-  fromEl: HTMLAudioElement;
-  toEl: HTMLAudioElement;
-  toSong: Song;
-  toIndex: number;
-  fromSong: Song | null;
-  fromIndex: number;
-  metaSwapped: boolean;
-}
-
-let xfade: CrossfadeSession | null = null;
-/** 交接进行中：这段时间元素的 pause/play 不是用户操作。 */
-let handoffSeal = false;
-/**
- * 冷切歌：新流还在备用元素上取流 / play。
- * 这段时间当前元素继续出声；它若 ended 不能再 next，否则会连跳。
- */
-let coldSeal = false;
-/** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
-let openingEl: HTMLAudioElement | null = null;
+let transitions: Transitions;
 
 function elementId(el: HTMLAudioElement): string {
   return pool.elementId(el);
@@ -172,9 +153,9 @@ const pool = createElementPool({
   volume: () => player.volume,
   rate: () => player.rate,
   isActive: (el) => el === activeEl,
-  isOpening: (el) => el === openingEl,
-  isFading: (el) => !!(xfade && (el === xfade.fromEl || el === xfade.toEl)),
-  isIncoming: (el) => !!(xfade && el === xfade.toEl),
+  isOpening: (el) => transitions.isOpening(el),
+  isFading: (el) => transitions.isFading(el),
+  isIncoming: (el) => transitions.isIncoming(el),
   bind: (el) => bindAudio(el),
 });
 
@@ -209,115 +190,46 @@ function indexOfElement(el: HTMLAudioElement): number {
 /**
  * 中点才换「正在听的那首」。此前系统媒体键和界面标题都还是出去的歌。
  */
-function commitCrossfadeSong(song: Song, index: number, el: HTMLAudioElement | null): void {
-  if (index >= 0 && index < player.queue.length) player.queueIdx = index;
-  player.current = song;
-  player.progress = el ? (el.currentTime || 0) : 0;
-  if (el && Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
-  else player.duration = (Number(song.duration) || 0) / 1000;
-  player.playing = true;
-  player.error = '';
-  publishNotedSource(song);
-  void loadLyricsFor(song);
-  addRecent(song);
-  outputSync.forgetSong();
-  syncOutputs(true);
-  // 按住即将成为当前的这首，避免预取表把它当成「不再是邻居」拆掉。
-  armNeighbors(song);
-}
-
-function handoffPrimary(id: string): void {
-  if (!xfade) return;
-  const el = pool.byId(id) || xfade.toEl;
-  activeEl = el;
-  el.muted = false;
-  pool.setGain(el, 1);
-  applyAudibleVolume(el);
-  el.playbackRate = player.rate;
-  if (!xfade.metaSwapped) {
-    xfade.metaSwapped = true;
-    commitCrossfadeSong(xfade.toSong, xfade.toIndex, el);
-  }
-  player.playing = !el.paused;
-  player.progress = el.currentTime || 0;
-  if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
-}
-
-function releaseFaded(id: string): void {
-  const session = xfade;
-  const el = pool.byId(id);
-  xfade = null;
-  if (el && el !== activeEl) parkElement(el);
-  armNeighbors(null);
-  // 进来的歌比交叉更短，淡完时已经 ended，不会再发一次。
-  if (session && session.toEl.ended) next(true);
-}
-
-/**
- * 立刻收掉重叠。keep 是还要继续出声的那一路；none 是两路都停。
- * 中点之前留下出去的歌，中点之后留下已经报给系统的那首。
- */
-function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean } = {}): void {
-  const session = xfade;
-  if (!session) return;
-  xfade = null;
-  fade.abort('collapse');
-  const keepEl = keep === 'to' ? session.toEl : keep === 'from' ? session.fromEl : null;
-  for (const el of [session.fromEl, session.toEl]) {
-    if (el && el !== keepEl) parkElement(el);
-  }
-  if (!keepEl) {
-    player.playing = false;
-    return;
-  }
-  keepEl.muted = false;
-  pool.setGain(keepEl, 1);
-  applyAudibleVolume(keepEl);
-  keepEl.playbackRate = player.rate;
-  activeEl = keepEl;
-  if (keep === 'to' && !session.metaSwapped) {
-    commitCrossfadeSong(session.toSong, session.toIndex, keepEl);
-  } else if (keep === 'from') {
-    const idx = session.fromIndex >= 0 ? session.fromIndex : indexOfElement(session.fromEl);
-    if (session.metaSwapped && session.fromSong) {
-      player.current = session.fromSong;
-      if (idx >= 0) player.queueIdx = idx;
-      player.progress = keepEl.currentTime || 0;
-      outputSync.forgetSong();
-      syncOutputs(true);
-    } else if (idx >= 0) {
-      player.queueIdx = idx;
-    }
-  }
-  if (opts.pause) {
-    try { keepEl.pause(); } catch { /* 已经停了 */ }
-    player.playing = false;
-    return;
-  }
-  if (keepEl.paused) {
-    const pending = keepEl.play();
-    if (pending && typeof pending.catch === 'function') {
-      pending.catch((e) => { if (!isBenignPlayError(e)) player.error = t('player.errorResumeFailed'); });
-    }
-  }
-  player.playing = true;
-}
-
+const fadeHolder: { current?: ReturnType<typeof createCrossfadeRuntime> } = {};
+transitions = createTransitions({
+  player,
+  getActive: () => activeEl,
+  setActive: (el) => { activeEl = el; },
+  bumpRequest: () => { _reqSeq += 1; },
+  elementId: (el) => pool.elementId(el),
+  byId: (id) => pool.byId(id),
+  setGain: (el, gain) => pool.setGain(el, gain),
+  applyAudibleVolume: (el) => pool.applyAudibleVolume(el),
+  park: (el) => pool.park(el),
+  handoff: (fromId, toId, options) => pool.handoff(fromId, toId, options),
+  ownerKey: (el) => pool.ownerKey(el),
+  remainingMs: (el) => remainingMsOf(el),
+  buffered: (song, quality) => bufferedElement(song, quality),
+  publishNotedSource: (song) => publishNotedSource(song),
+  loadLyrics: (song) => { void loadLyricsFor(song); },
+  addRecent: (song) => addRecent(song),
+  forgetSong: () => outputSync.forgetSong(),
+  syncOutputs: (force) => syncOutputs(force),
+  armNeighbors: (song) => armNeighbors(song),
+  next: (auto) => next(auto),
+  playSong: (song, request) => { void playSong(song, request); },
+  isBenign: (e) => isBenignPlayError(e),
+  resumeError: (e) => { player.error = t('player.errorResumeFailed'); },
+  fade: () => fadeHolder.current!,
+});
 const fade = createCrossfadeRuntime({
+
   setGain: (id, gain) => {
     const el = pool.byId(id);
     if (!el) return;
     pool.setGain(el, gain);
     applyAudibleVolume(el);
   },
-  onMetadataSwap: () => {
-    if (!xfade || xfade.metaSwapped) return;
-    xfade.metaSwapped = true;
-    commitCrossfadeSong(xfade.toSong, xfade.toIndex, xfade.toEl);
-  },
-  onPrimaryChange: (id) => { handoffPrimary(id); },
-  onRelease: (id) => { releaseFaded(id); },
+  onMetadataSwap: () => transitions.onMetadataSwap(),
+  onPrimaryChange: (id) => transitions.onPrimary(id),
+  onRelease: (id) => transitions.onRelease(id),
 });
+fadeHolder.current = fade;
 
 export function pumpCrossfade(nowMs?: number): void {
   fade.step(nowMs);
@@ -327,9 +239,9 @@ function bindAudio(a: HTMLAudioElement): void {
   // 备用元素也会 play/pause（用来逼 Chromium 真的去缓冲）。
   // 不是当前元素的事件一律丢掉，否则预热会把界面打成「已暂停」。
   a.addEventListener('timeupdate', () => {
-    if (handoffSeal) return;
+    if (transitions.sealed) return;
     // 中点之后进度跟进来的那首，哪怕主元素还没交过去。
-    if (xfade && xfade.metaSwapped && a === xfade.toEl) {
+    if (transitions.session && transitions.session.metaSwapped && a === transitions.session.toEl) {
       player.progress = a.currentTime || 0;
       if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
       syncOutputs();
@@ -343,42 +255,42 @@ function bindAudio(a: HTMLAudioElement): void {
     player.progress = a.currentTime || 0;
     if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
     syncOutputs();
-    maybeAutoCrossfade(a);
+    transitions.maybeAuto(a);
   });
   a.addEventListener('play', () => {
-    if (handoffSeal) return;
-    if (xfade && a === xfade.fromEl) return;
+    if (transitions.sealed) return;
+    if (transitions.session && a === transitions.session.fromEl) return;
     if (a !== activeEl) return;
     player.playing = true;
     syncOutputs(true);
   });
   a.addEventListener('pause', () => {
-    if (handoffSeal) return;
+    if (transitions.sealed) return;
     // 出去的歌播到结尾会先 pause 再 ended。交叉还没完时这不是用户暂停。
-    if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
+    if (transitions.session && (a === transitions.session.fromEl || a === transitions.session.toEl)) return;
     if (a !== activeEl) return;
     player.playing = false;
     syncOutputs(true);
   });
   a.addEventListener('ended', () => {
-    if (handoffSeal) return;
+    if (transitions.sealed) return;
     // 冷切歌还在等备用元素出声：当前曲播完也不往前跳，等新流接上或失败收口。
-    if (coldSeal && a === activeEl) return;
-    if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
+    if (transitions.cold && a === activeEl) return;
+    if (transitions.session && (a === transitions.session.fromEl || a === transitions.session.toEl)) return;
     if (a !== activeEl) return;
     next(true);
   });
   a.addEventListener('error', () => {
-    if (handoffSeal) return;
-    if (xfade && a === xfade.toEl) {
-      const song = xfade.toSong;
-      const index = xfade.toIndex;
-      collapseCrossfade('from');
+    if (transitions.sealed) return;
+    if (transitions.session && a === transitions.session.toEl) {
+      const song = transitions.session.toSong;
+      const index = transitions.session.toIndex;
+      transitions.collapse('from');
       void playSong(song, { index, forceHard: true });
       return;
     }
     // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
-    if (coldSeal && a !== activeEl) return;
+    if (transitions.cold && a !== activeEl) return;
     if (a !== activeEl) return;
     player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
     player.playing = false;
@@ -418,7 +330,7 @@ function bufferedElement(song: Song, quality: string): HTMLAudioElement | null {
 }
 
 async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
-  if (xfade) collapseCrossfade('none');
+  if (transitions.session) transitions.collapse('none');
   const prev = activeEl;
   activeEl = el;
   if (prev && prev !== el) parkElement(prev);
@@ -434,42 +346,6 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
   if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
   player.playing = true;
   await el.play();
-}
-
-function beginHandoff(
-  fromEl: HTMLAudioElement,
-  toEl: HTMLAudioElement,
-  song: Song,
-  index: number,
-): boolean {
-  openingEl = toEl;
-  handoffSeal = true;
-  try {
-    const result = pool.handoff(elementId(fromEl), elementId(toEl), {
-      prepare: (el) => {
-        el.playbackRate = player.rate;
-        try {
-          if (el.currentTime !== 0) el.currentTime = 0;
-        } catch { /* 还没有 metadata，play() 会从头开始 */ }
-      },
-    });
-    if (!result.ok) return false;
-    _reqSeq += 1;
-    activeEl = toEl;
-    commitCrossfadeSong(song, index, toEl);
-    const pending = result.play;
-    if (pending && typeof pending.then === 'function') {
-      pending.catch((e: unknown) => {
-        if (activeEl !== toEl) return;
-        if (isBenignPlayError(e)) return;
-        void playSong(song, { index, forceHard: true });
-      });
-    }
-    return true;
-  } finally {
-    openingEl = null;
-    handoffSeal = false;
-  }
 }
 
 const prep = createSkipPrep({
@@ -504,7 +380,7 @@ const outputSync = createOutputSync(player, {
   prev: () => prev(),
   seekTo: (seconds) => seekTo(seconds),
   spectrum: {
-    elements: () => [activeEl, xfade ? xfade.fromEl : null, xfade ? xfade.toEl : null],
+    elements: () => [activeEl, transitions.session ? transitions.session.fromEl : null, transitions.session ? transitions.session.toEl : null],
     gainOf: (el) => gainOf(el),
     elementId: (el) => elementId(el),
     copyFrequency: (id, bins) => pool.copyFrequency(id, bins),
@@ -545,130 +421,6 @@ export async function playFromList(list: unknown, index = 0): Promise<void> {
   await playSong(song);
 }
 
-function beginCrossfade(
-  fromEl: HTMLAudioElement,
-  toEl: HTMLAudioElement,
-  song: Song,
-  index: number,
-  fadeOutMs: number,
-  fadeInMs: number,
-): void {
-  // 丢掉还在飞的冷取流，免得它在交叉中途把主元素换掉。
-  _reqSeq += 1;
-  const fromId = elementId(fromEl);
-  const toId = elementId(toEl);
-  xfade = {
-    fromEl,
-    toEl,
-    toSong: song,
-    toIndex: index,
-    fromSong: player.current,
-    fromIndex: indexOfElement(fromEl),
-    metaSwapped: false,
-  };
-  toEl.muted = false;
-  toEl.playbackRate = player.rate;
-  try {
-    if (toEl.currentTime !== 0) toEl.currentTime = 0;
-  } catch { /* 还没有 metadata，play() 会从头开始 */ }
-  pool.setGain(toEl, 0);
-  applyAudibleVolume(toEl);
-  const pending = toEl.play();
-  if (pending && typeof pending.then === 'function') {
-    pending.catch((e) => {
-      if (!xfade || xfade.toEl !== toEl) return;
-      if (isBenignPlayError(e)) return;
-      collapseCrossfade('from');
-      void playSong(song, { index, forceHard: true });
-    });
-  }
-  fade.start({
-    fromId,
-    toId,
-    fadeOutMs,
-    fadeInMs,
-    preloadOk: true,
-  });
-}
-
-/** 手动切歌：备用元素已经热好才考虑无缝。交接优先于重叠；否则硬切。 */
-function tryBeginCrossfade(song: Song, index: number): boolean {
-  const fromEl = activeEl;
-  if (!fromEl || !fromEl.src || fromEl.error || fromEl.paused) return false;
-  const incoming = bufferedElement(song, player.quality);
-  if (!incoming || incoming === fromEl || incoming.error) return false;
-  const remainingMs = remainingMsOf(fromEl);
-  if (player.singleSourceHandoff) {
-    const decision = decideTrackTransition({
-      handoff: true,
-      fadeMs: player.crossfadeMs,
-      preloadOk: true,
-      remainingMs,
-      sameStream: false,
-      predictable: player.mode !== 'shuffle',
-      trigger: 'manual',
-    });
-    if (decision.mode !== 'handoff') return false;
-    return beginHandoff(fromEl, incoming, song, index);
-  }
-  if (!fade.usesFade()) return false;
-  const decision = decideCrossfade({
-    fadeMs: player.crossfadeMs,
-    enabled: player.crossfadeMs > 0,
-    preloadOk: true,
-    remainingMs,
-    sameStream: false,
-    predictable: player.mode !== 'shuffle',
-    trigger: 'manual',
-  });
-  if (decision.mode !== 'none') return false;
-  beginCrossfade(fromEl, incoming, song, index, decision.fadeOutMs, decision.fadeInMs);
-  return true;
-}
-
-/**
- * 自动连播只在测试显式注入 allowFade 时提前交叉。生产等 ended 硬切；
- * 单源交接仍由独立偏好控制。
- */
-function maybeAutoCrossfade(el: HTMLAudioElement): void {
-  if (handoffSeal || xfade || el !== activeEl || el.paused) return;
-  if (player.mode === 'shuffle' || player.mode === 'single') return;
-  if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
-  const idx = neighborIndex(player.queue.length, player.queueIdx, player.mode, 1);
-  if (idx == null) return;
-  const song = player.queue[idx];
-  if (!song) return;
-  const incoming = bufferedElement(song, player.quality);
-  if (!incoming || incoming === el || incoming.error) return;
-  const remainingMs = remainingMsOf(el);
-  if (player.singleSourceHandoff) {
-    const decision = decideTrackTransition({
-      handoff: true,
-      fadeMs: player.crossfadeMs,
-      preloadOk: true,
-      remainingMs,
-      sameStream: false,
-      predictable: true,
-      trigger: 'auto',
-    });
-    if (decision.mode !== 'handoff') return;
-    beginHandoff(el, incoming, song, idx);
-    return;
-  }
-  if (!fade.usesFade()) return;
-  const decision = decideCrossfade({
-    fadeMs: player.crossfadeMs,
-    enabled: true,
-    preloadOk: true,
-    remainingMs,
-    sameStream: false,
-    predictable: true,
-    trigger: 'auto',
-  });
-  if (decision.mode !== 'none') return;
-  beginCrossfade(el, incoming, song, idx, decision.fadeOutMs, decision.fadeInMs);
-}
-
 interface PlaySongRequest {
   index?: number;
   forceHard?: boolean;
@@ -695,9 +447,9 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
   const avoid = typeof request.avoidSource === 'string' ? request.avoidSource : '';
   const switching = avoid.length > 0;
   const sameSong = !!(player.current && songKey(player.current) === songKey(s));
-  if (xfade) collapseCrossfade('none');
+  if (transitions.session) transitions.collapse('none');
   const index = Number.isInteger(request.index) ? Number(request.index) : player.queueIdx;
-  if (!switching && !request.forceHard && tryBeginCrossfade(s, index)) return;
+  if (!switching && !request.forceHard && transitions.tryBegin(s, index)) return;
 
   // 邻居已经在备用元素上：硬切是瞬时的，标题立刻换（和关交叉时的旧行为一致）。
   // 只有还要冷取流时，才把标题 / 进度留在当前这首，等备用元素 play() 成功再换。
@@ -721,7 +473,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     if (!(switching && sameSong)) void loadLyricsFor(s);
   }
 
-  if (holdCurrent) coldSeal = true;
+  if (holdCurrent) transitions.cold = true;
   try {
     // hold 住即将播放的这首，避免「索引已经挪过去」把正在飞的预取拆掉。
     // 冷切歌占着当前这首时先不动邻居表，成功后再按新索引预热。
@@ -765,7 +517,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       player.error = errorMessage(e) || (s.filePath ? t('player.errorLocalFile') : t('player.errorUnexpected'));
     }
   } finally {
-    if (reqId === _reqSeq) coldSeal = false;
+    if (reqId === _reqSeq) transitions.cold = false;
     if (reqId === _reqSeq) player.loading = false;
   }
 }
@@ -794,7 +546,7 @@ async function activateOnSpare(
   key: string | null,
   reqId: number,
 ): Promise<boolean> {
-  openingEl = el;
+  transitions.opening = el;
   try {
     if (pool.url(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
     // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
@@ -827,7 +579,7 @@ async function activateOnSpare(
     if (!isBenignPlayError(e)) throw e;
     return false;
   } finally {
-    if (openingEl === el) openingEl = null;
+    if (transitions.opening === el) transitions.opening = null;
   }
 }
 
@@ -918,9 +670,9 @@ function isBenignPlayError(e: unknown): boolean {
 }
 
 export function togglePlay(): void {
-  if (xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep, { pause: true });
+  if (transitions.session) {
+    const keep = transitions.session.metaSwapped ? 'to' : 'from';
+    transitions.collapse(keep, { pause: true });
     return;
   }
   const a = ensureActive();
@@ -933,9 +685,9 @@ export function togglePlay(): void {
 }
 
 export function seekTo(seconds: number): void {
-  if (xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep);
+  if (transitions.session) {
+    const keep = transitions.session.metaSwapped ? 'to' : 'from';
+    transitions.collapse(keep);
   }
   const a = activeEl;
   const s = Math.max(0, Number(seconds) || 0);
@@ -948,9 +700,9 @@ export function setVolume(v: number, persist = true): void {
   player.volume = n;
   // 交叉途中两路都按各自增益立刻跟着滑条走，不能只改正在听的那一个。
   if (activeEl) applyAudibleVolume(activeEl);
-  if (xfade) {
-    applyAudibleVolume(xfade.fromEl);
-    applyAudibleVolume(xfade.toEl);
+  if (transitions.session) {
+    applyAudibleVolume(transitions.session.fromEl);
+    applyAudibleVolume(transitions.session.toEl);
   }
   if (persist) void setPref('playerVolume', n);
 }
@@ -959,9 +711,9 @@ export function setCrossfadeMs(ms: number, persist = true): number {
   const n = normalizeCrossfadeMs(ms);
   player.crossfadeMs = n;
   if (persist) void setPref(CROSSFADE_PREF_KEY, n);
-  if (n <= 0 && xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep);
+  if (n <= 0 && transitions.session) {
+    const keep = transitions.session.metaSwapped ? 'to' : 'from';
+    transitions.collapse(keep);
   }
   return n;
 }
@@ -990,9 +742,9 @@ export function setSingleSourceHandoff(on: boolean, persist = true): boolean {
   const next = on === true;
   player.singleSourceHandoff = next;
   if (persist) void setPref(HANDOFF_PREF_KEY, next);
-  if (next && xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep);
+  if (next && transitions.session) {
+    const keep = transitions.session.metaSwapped ? 'to' : 'from';
+    transitions.collapse(keep);
   }
   return next;
 }
@@ -1001,9 +753,9 @@ export function setRate(r: number | string, persist = true): number {
   const n = Math.min(2, Math.max(0.5, Number(r) || 1));
   player.rate = n;
   if (activeEl) activeEl.playbackRate = n;
-  if (xfade) {
-    xfade.fromEl.playbackRate = n;
-    xfade.toEl.playbackRate = n;
+  if (transitions.session) {
+    transitions.session.fromEl.playbackRate = n;
+    transitions.session.toEl.playbackRate = n;
   }
   if (persist) void setPref('playbackRate', n);
   return n;
@@ -1012,9 +764,9 @@ export function setRate(r: number | string, persist = true): number {
 export function setQuality(q: string | null | undefined, persist = true): void {
   const nextQ = q || 'standard';
   if (nextQ === player.quality) return;
-  if (xfade) {
-    const keep = xfade.metaSwapped ? 'to' : 'from';
-    collapseCrossfade(keep);
+  if (transitions.session) {
+    const keep = transitions.session.metaSwapped ? 'to' : 'from';
+    transitions.collapse(keep);
   }
   player.quality = nextQ;
   if (persist) void setPref('quality', nextQ);
@@ -1028,18 +780,18 @@ const queueApi = createPlayerQueue(player, {
   armNeighbors: (song) => armNeighbors(song),
   invalidatePrep: () => prep.invalidate(),
   settleCrossfade: () => {
-    if (xfade) collapseCrossfade(xfade.metaSwapped ? 'to' : 'from');
+    if (transitions.session) transitions.collapse(transitions.session.metaSwapped ? 'to' : 'from');
   },
   abortCrossfade: () => {
-    if (xfade) collapseCrossfade('none');
+    if (transitions.session) transitions.collapse('none');
   },
   manualSkipCrossfade: () => {
-    if (!xfade) return null;
-    const stand = xfade.toIndex;
-    collapseCrossfade('none');
+    if (!transitions.session) return null;
+    const stand = transitions.session.toIndex;
+    transitions.collapse('none');
     return stand;
   },
-  autoAdvanceBlocked: () => !!xfade,
+  autoAdvanceBlocked: () => !!transitions.session,
   replayActive: () => {
     if (!(player.mode === 'single' && activeEl && activeEl.src && !activeEl.error)) return false;
     player.progress = 0;
