@@ -50,7 +50,7 @@ const {
   MAX_DONE_RETAINED,
 } = require('./downloadQueue/persist');
 // ADR 0003 §5 步骤 3：队列数组的唯一 owner 由 store 模块的工厂产出。
-// getQueue() 返回同一活数组引用，引擎闭包与外部（index.js / subscriptions.js / IPC）
+// getQueue() 返回同一活数组引用，引擎闭包与外部（index.js / IPC）
 // 共享的必须是这一个对象；每个引擎一份实例，互不串扰。
 const storeModule = require('./downloadQueue/store');
 // ADR 0003 §5 步骤 4：调度职责（并发钳制 / 重入保护 / 暂停恢复 / 100ms 重排 /

@@ -16,7 +16,6 @@ import { fileUrlFromPath } from '../../../shared/fileUrl.mjs';
 import { VirtualScroller } from '../virtualList.js';
 
 // 转码共用弹窗 + 批量 runner（下载页/转换页/本地库三处共用）
-import { openConvertModal, runConvertBatch } from '../converter-core.js';
 import { showContextMenu } from '../contextMenu.js';
 import { skeletonHtml, SKEL_ROWS } from '../skeleton.js';
 import {
@@ -780,7 +779,7 @@ let _localAlbumFilter = '';
 
 // 大库分片渲染：首屏同步出结果，其余按片 rAF 追加；token 防快速重筛竞态。
 //
-// 为什么渲染函数返回 Promise（与 views/playlist.js、views/converter.js 同一约定）：
+// 为什么渲染函数返回 Promise（与 views/playlist.js 同一约定）：
 // 分片期间网格里只有前 LOCAL_GRID_CHUNK 格，依赖"全部格子已在 DOM"的路径
 // （滚动定位、批量按序号取格子）在那个窗口里会读到半个列表。返回 Promise 让调用方
 // 能 await 一次"分片已落地"，而不用自己猜还剩几片。
@@ -1287,63 +1286,6 @@ async function batchDownloadCovers() {
   showToast(t('toast.localBatchCoverDlDone', { ok, fail }), ok > 0 ? 'success' : 'warn', 4000);
 }
 
-// ── 多格式转码（复用 converter-core 的共用弹窗）──────────
-// 选中的歌按 Set 里存的路径回查，避免按 localFiltered 索引取——弹窗开着
-// 期间列表被过滤/重排会转错歌。
-function _selectedSongsToConvert() {
-  // 本视图的选中集是 _selectedLocal（selectedSongs 是搜索页的状态，
-  // 本地页里恒空 → 「转换格式」永远提示未选中）。按路径回查 localSongs
-  //（全集），弹窗开着期间列表被过滤/重排也不会转错歌。
-  const localSongs = getState('localSongs') || [];
-  const localFiltered = getState('localFiltered') || [];
-  const pool = localSongs.length ? localSongs : localFiltered;
-  return Array.from(_selectedLocal)
-    .map(p => pool.find(s => s.filePath === p || s.path === p))
-    .filter(Boolean)
-    .map(s => ({
-      path: s.filePath || s.path,
-      title: s.title,
-      artist: s.artist,
-      ext: s.ext,
-    }));
-}
-
-async function convertSelectedAudio() {
-  const songsToConvert = _selectedSongsToConvert();
-  if (!songsToConvert.length) {
-    showToast(t('toast.localConvertNeedSelect'), 'warn');
-    return;
-  }
-
-  // allowOutputDirPick：批量场景必须共用一个输出目录。旧实现不给 outputDir，
-  // 后端会为每一首歌各弹一次另存对话框——9 首歌就是 9 次弹窗。
-  openConvertModal({
-    items: songsToConvert,
-    title: '🔄 音频转码',
-    allowOutputDirPick: true,
-    onConfirm: async (format, bitrate, items, outputDir) => {
-      // items 是弹窗里实际勾选的，不是打开弹窗时的全选列表
-      const { ok, fail, canceled } = await runConvertBatch({
-        items,
-        format,
-        bitrate,
-        outputDir,
-      });
-      if (ok > 0 || fail > 0 || canceled > 0) {
-        showToast(
-          t('toast.localConvertDone', {
-            ok,
-            failPart: fail > 0 ? ' ' + t('toast.localConvertFailPart', { n: fail }) : '',
-            canceledPart: canceled > 0 ? ' ' + t('toast.localConvertCancelPart') : '',
-          }),
-          ok > 0 ? 'success' : 'warn',
-          4000,
-        );
-      }
-    },
-  });
-}
-
 // ── 本地库视图清理（切换页面时调用）─────────────────────
 function localCleanup() {
   // 关闭编辑弹窗并清理 document click 监听器
@@ -1396,7 +1338,6 @@ export {
   saveBatchEdit,
   showLibraryStats,
   detectDuplicateSongs,
-  convertSelectedAudio,
   toggleDupSelect,
   selectAllDups,
   deselectAllDups,
@@ -1453,7 +1394,6 @@ window.saveBatchEdit = saveBatchEdit;
 window.showLibraryStats = showLibraryStats;
 window.detectDuplicateSongs = detectDuplicateSongs;
 window.detectContentDuplicates = detectContentDuplicates;
-window.convertSelectedAudio = convertSelectedAudio;
 window.toggleDupSelect = toggleDupSelect;
 window.selectAllDups = selectAllDups;
 window.deselectAllDups = deselectAllDups;

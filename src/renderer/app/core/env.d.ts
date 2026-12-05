@@ -20,7 +20,7 @@ export interface MusicApi {
 /** 无头验证台桩：未注入的方法为 undefined，bridge 会回落到真实契约 */
 export type LyMock = Readonly<Record<string, MusicApiMethod | undefined>>;
 
-/** preload 暴露的直连通道（mcp-* / ai-assistant-* 白名单） */
+/** preload 暴露的直连通道（mcp-* 白名单） */
 export interface IpcRendererLike {
   invoke: (channel: string, ...args: unknown[]) => unknown;
 }

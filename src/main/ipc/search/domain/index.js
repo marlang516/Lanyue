@@ -4,7 +4,6 @@
 
 const search = require('./search');
 const searchOrchestrator = require('./searchOrchestrator');
-const nlSearchOrchestrator = require('./nlSearchOrchestrator');
 const lyrics = require('./lyrics');
 const home = require('./home');
 const playlist = require('./playlist');
@@ -17,7 +16,6 @@ const download = require('./download');
 module.exports = {
   ...search,
   searchMusic: searchOrchestrator.searchMusic,
-  nlSearch: nlSearchOrchestrator.nlSearch,
   getLyrics: lyrics.getLyrics,
   getHomeRecommendations: home.getHomeRecommendations,
   getHomeSection: home.getHomeSection,

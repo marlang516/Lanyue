@@ -174,7 +174,6 @@ async function openSingerDetail(singerMid, singerName, source) {
     <div class="singer-detail-header">
       <button class="back-btn" onclick="backToSearch()">← 返回</button>
       <span class="singer-detail-name">${esc(singerName)}</span>
-      <button class="btn-sm" style="margin-left:auto;" title="新歌发布时提醒我" onclick="subscribeCurrentSinger()">📡 订阅</button>
     </div>
     <div class="singer-detail-tabs">
       <button class="tab ${_singerDetailTab === 'songs' ? 'active' : ''}" onclick="switchSingerTab('songs', this)">热门歌曲</button>

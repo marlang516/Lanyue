@@ -11,7 +11,7 @@
  *   2. 容量封顶。桌面进程不能因一个坏客户端把磁盘写满 —— 与生成历史同口径
  *      （这里 200 条，一次调用约 200 B，最坏 40 KB）。
  *   3. 读-改-写串行 + tmp/rename 原子写。并发调用整文件覆盖会丢条目
- *      （`src/api/ai-music.js` 的生成历史踩过同一个坑，那里的 promise 链是同一个解法）。
+ *      （历史踩过同一个坑：promise 链串行 + tmp/rename 是同一个解法）。
  *
  * 损坏文件按空处理而不是抛：这是可观测性数据，读不出来时「什么都不显示」比
  * 「设置页整个打不开」更可接受；下一次成功写入会覆盖掉坏文件。
@@ -28,7 +28,7 @@ const AUDIT_FILE_NAME = 'mcp-audit.json';
 const SENSITIVE_ARG_RE = /(^|[-_\s])(key|token|cookie|password|secret|authorization|auth|session|credential)($|[-_\s])/i;
 const SUMMARY_MAX = 60;
 
-/** aiMusicApiKey / access_token → ['ai','music','api','key'] / ['access','token'] */
+/** mcpToken / access_token → ['mcp','token'] / ['access','token'] */
 function _keySegments(key) {
   return String(key)
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

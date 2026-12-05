@@ -45,7 +45,12 @@ test('主进程：IPC 模块注册通道，装配根注入红心与网关', () =
 
   const main = read('src/main/index.js');
   assert.match(main, /require\('\.\/ipc\/heartbeat'\)/, 'main 必须加载 heartbeat 域模块');
-  assert.match(main, /ipcPlaylistAudit, ipcHeartbeat, createSubscriptions/, 'main 必须把它传进 registerAllIpcHandlers');
+  // 装配根的参数串以前是「ipcPlaylistAudit, ipcHeartbeat, createSubscriptions」——
+  // 歌单语义运维（playlist-audit）与订阅两个域随功能整体删除后，只剩 ipcHeartbeat。
+  // 这里钉的是「heartbeat 域模块确实被传进装配根」：少了它，心动模式就没人装配。
+  const call = main.match(/registerAllIpc\(\{([\s\S]*?)\n\s*\}\);/);
+  assert.ok(call, 'main 必须调 registerAllIpc');
+  assert.match(call[1], /\bipcHeartbeat\b/, 'heartbeat 域模块必须传进 registerAllIpcHandlers');
 });
 
 test('渲染层：队尾只在「自然播完」分支调用续播，且只追加不替换', () => {

@@ -56,16 +56,8 @@ import './views/download.js';
 import './views/history.js';
 import './views/local.js';
 import './views/settings.js';
-import './views/ai-music.js';
-// 转码公共层要在三个视图之前引入：它们 import 其中的弹窗与 runner
-import './converter-core.js';
-import './views/converter.js';
 import './views/playlist.js';
 import './views/aggregate.js';
-import './views/subscriptions.js';
-import './views/ai-assistant.js';
-import './views/smart-playlist.js';
-import './playlistAudit.js';
 import './views/clipboard.js';
 import './views/batchImport.js';
 import './views/nameBatch.js';
@@ -94,13 +86,10 @@ import './diagnose.js';
 import './queueSummary.js';
 import './lyricNudge.js';
 import './abLoop.js';
-import './abClip.js';
 import './player/fade.js';
 import './player/visualizer.js';
 import { resolvePlayingIndex, flashRow } from './locatePlaying.js';
 import './songGroups.js';
-import './songStory.js';
-import './tasteProfile.js';
 
 // 初始化模块（副作用引入：init.js 内部自挂 window.persistPlayQueue）
 import './init.js';
@@ -109,11 +98,6 @@ import { t } from './i18n.js';
 import { sourceErrorText } from './sourceError.js';
 import './logger.js';
 import './updater.js';
-import { applyFeatureFlags, tabAllowed } from './features.js';
-
-// 入口摘除要早于 init()：init 里有 await，等它跑完 AI 入口已经画到屏幕上了。
-// 放在这里（所有视图模块之后）= DOM 已解析、首帧未画，且不会被任何模块重新挂回来。
-applyFeatureFlags();
 
 // 优先使用 preload 暴露的真实 musicAPI，否则回退 mock
 // 注意：const api 在模块加载时 window.musicAPI 可能还未就绪（ESM 加载顺序问题）
@@ -151,11 +135,7 @@ let playbackEngine = null;
 async function init() {
   // 如果 init 时 window.musicAPI 还没就绪（理论上 preload 已先执行），动态覆盖
   api = buildApi();
-  // 订阅事件接线：视图模块 import 期拿不到 api，只能在 buildApi 之后
-  if (typeof wireSubscriptionEvents === 'function') wireSubscriptionEvents();
   if (typeof wireClipboardEvents === 'function') wireClipboardEvents();
-  // 启动即拉一次订阅列表：导航红点不依赖用户先访问订阅页
-  if (typeof loadSubscriptions === 'function') loadSubscriptions();
   // 首启动新手引导（prefs.welcomeSeen 已设则静默跳过）
   if (typeof maybeShowWelcome === 'function') maybeShowWelcome();
 
@@ -409,12 +389,6 @@ function isTabPageVisible(id) {
 }
 
 function switchTab(tab, btn) {
-  // 总开关守卫必须在下面任何 display/classList 之前：写在末尾等于先把页面渲染完再拦。
-  // 四条通路（侧栏 onclick、命令面板 _goto、快捷键、程序化调用）都汇到这个漏斗，只拦这一处就够。
-  if (!tabAllowed(tab)) {
-    if (tab !== 'home') { switchTab('home'); return; }
-    return;
-  }
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   // btn 缺省时按 data-tab 兜底（程序化/CDP 调用不传事件按钮），找不到不阻断切换
   const navBtn = btn || document.querySelector(`.nav-item[data-tab="${NAV_ALIAS[tab] || tab}"]`);
@@ -426,12 +400,8 @@ function switchTab(tab, btn) {
   const downloadPage = document.getElementById('downloadPage');
   const localPage = document.getElementById('localPage');
   const historyPage = document.getElementById('historyPage');
-  const aiMusicPage = document.getElementById('aiMusicPage');
-  const converterPage = document.getElementById('converterPage');
   const playlistPage = document.getElementById('playlistPage');
-  const subscriptionPage = document.getElementById('subscriptionPage');
   const aggregatePage = document.getElementById('aggregatePage');
-  const aiAssistantPage = document.getElementById('aiAssistantPage');
 
   homePage.style.display = 'none';
   if (recentPage) recentPage.style.display = 'none';
@@ -440,12 +410,8 @@ function switchTab(tab, btn) {
   localPage.classList.remove('active');
   // historyPage 已并入 downloadPage 作为子页，路由上 'history' 视为 'download' 的历史子 tab
   if (historyPage) historyPage.style.display = 'none';
-  if (aiMusicPage) aiMusicPage.style.display = 'none';
-  if (converterPage) converterPage.style.display = 'none';
   if (playlistPage) playlistPage.style.display = 'none';
-  if (subscriptionPage) subscriptionPage.style.display = 'none';
   if (aggregatePage) aggregatePage.style.display = 'none';
-  if (aiAssistantPage) aiAssistantPage.style.display = 'none';
   // 010：音乐库子页签条只在 library 模式显示（_enterLibrary 负责再点亮）
   const libBar = document.getElementById('libraryTabsBar');
   if (libBar) libBar.style.display = 'none';
@@ -464,25 +430,6 @@ function switchTab(tab, btn) {
     downloadPage.style.display = 'flex';
     // 合并页：download → 队列子页；history → 历史子页（Ctrl+H 等旧入口兼容）
     switchDlSubTab(tab === 'history' ? 'history' : 'queue');
-  } else if (tab === 'subscription') {
-    if (subscriptionPage) {
-      subscriptionPage.style.display = 'flex';
-      if (typeof initSubscriptionView === 'function') initSubscriptionView();
-    }
-  } else if (tab === 'assistant') {
-    if (aiAssistantPage) {
-      aiAssistantPage.style.display = 'flex';
-    }
-  } else if (tab === 'ai-music') {
-    if (aiMusicPage) {
-      aiMusicPage.style.display = 'flex';
-      if (typeof initAiMusic === 'function') initAiMusic();
-    }
-  } else if (tab === 'converter') {
-    if (converterPage) {
-      converterPage.style.display = 'flex';
-      if (typeof initConverter === 'function') initConverter();
-    }
   }
 }
 
@@ -613,7 +560,6 @@ function renderPlaylistModal(songs) {
       <div class="pl-toolbar-actions">
         <button class="btn-sm" onclick="playPlaylistModalAll()">▶ 播放全部</button>
         <button class="btn-sm" onclick="invertSelection()">反选</button>
-        <button class="btn-sm" id="plSubscribeBtn" title="新歌发布时提醒我" onclick="subscribeCurrentPlaylist()">📡 订阅</button>
         <button class="btn-sm" onclick="addPlaylistToQueueClick(false)">加入队列</button>
         <button class="btn-sm" onclick="addPlaylistToQueueClick(true)">仅未下载</button>
         <button class="btn-sm" title="把勾选的歌新建为「我的歌单」（在线引用，不下载）" onclick="savePlModalAsPlaylist()">📥 存为歌单</button>

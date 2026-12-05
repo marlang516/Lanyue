@@ -20,8 +20,10 @@
  * 缺陷：`_typeSearchReqId` 只在 doSearchByType 内部占号，而它是在 doSearch
  *   **await 完 handleLinkInput 之后**才被调用 —— 序号由「谁的响应先回来」分配，
  *   不是由「谁后发起」分配。先发起的搜索若后返回，反而拿到更大的号，用陈旧结果
- *   覆盖新视图（输入框是新词、列表是旧词）。doNaturalSearch / openAlbumDetail /
+ *   覆盖新视图（输入框是新词、列表是旧词）。openAlbumDetail /
  *   loadSingerDetail 则完全没占号，任何在途搜索都会被它们覆盖。
+ *   （原来这一组里还有 doNaturalSearch —— AI 自然语言找歌的入口，
+ *    该功能随自然语言找歌一起删除，所以下面这组钉从六个变成五个。）
  *   附带：`_linkHandled` 是模块级「已接管」标志，剪贴板识别条（clipboard.js:69）
  *   绕开 doSearch 直接调 handleLinkInput 会把它留在 true，用户下一次搜索被
  *   doSearch 里那句 `if (_linkHandled) return` 静默吞掉（点搜索没反应，再点一次才行）。
@@ -187,12 +189,11 @@ const REQID_TARGETS = {
   doSearch: 'handleLinkInput',
   doSearchByType: 'searchCacheKey',
   handleLinkInput: 'shortLink',
-  doNaturalSearch: 'nlSearchMusic',
   openAlbumDetail: 'getAlbumSongs',
   loadSingerDetail: 'getSingerAlbums',
 };
 
-test('自检: fnSrc 能抽到六个目标函数的「签名+函数体」，且含哨兵', () => {
+test('自检: fnSrc 能抽到五个目标函数的「签名+函数体」，且含哨兵', () => {
   for (const [fn, token] of Object.entries(REQID_TARGETS)) {
     const full = fnSrc(CODE, fn);
     assert.ok(full.length > 0, `fnSrc 未抽到 ${fn}`);
@@ -209,8 +210,10 @@ test('回归钉：凡 async 且会渲染列表的函数，必须「先占号、a
   assert.ok(names.length >= 10, `只扫到 ${names.length} 个 async 函数，本钉可能已失效`);
 
   const renderers = names.filter((n) => RENDERS_LIST.test(fnBody(CODE, n)));
-  assert.ok(renderers.length >= 5,
-    `应至少扫到 5 个「async 且渲染列表」的函数，实际 ${renderers.length}：${renderers.join(', ')}`);
+  // 下限从 5 降到 4：doNaturalSearch（AI 自然语言找歌）随功能删除后，这组里少一个。
+  // 这条下限的职责是「扫描器没瞎」—— 真正管住每个函数的是下面逐个的占号/比较号检查。
+  assert.ok(renderers.length >= 4,
+    `应至少扫到 4 个「async 且渲染列表」的函数，实际 ${renderers.length}：${renderers.join(', ')}`);
 
   for (const fn of renderers) {
     const full = fnSrc(CODE, fn);
@@ -283,7 +286,8 @@ test('回归钉：搜索类型页签高亮只允许由 _syncSearchTypeTabs 单�
   assert.ok(fnBody(CODE, '_syncSearchTypeTabs').includes('.search-type-tabs'),
     '唯一那处应位于 _syncSearchTypeTabs 内');
 
-  for (const fn of ['searchArtistSongs', 'doNaturalSearch']) {
+  // doNaturalSearch（AI 自然语言找歌）随功能删除后已不在 search.js 里，故只留 searchArtistSongs。
+  for (const fn of ['searchArtistSongs']) {
     const body = fnBody(CODE, fn);
     assert.ok(body.includes('_searchType ='),
       `${fn}() 已不再改 _searchType，请复核本钉是否仍有意义`);

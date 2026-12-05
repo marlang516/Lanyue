@@ -25,9 +25,11 @@ const secret = require('./secretStore');
 const { atomicWriteJson, safeReadJson } = require('./atomicFile');
 const { migratePrefs } = require('./dataMigration');
 
-// M4: 这些键是凭证级数据（AI 服务计费 key），落盘必须走 safeStorage 加密；
-// get 时透明解回明文，解密不可用（换机导入的备份）按未配置处理
-const SECRET_KEYS = new Set(['aiMusicApiKey']);
+// M4: 这些键是凭证级数据，落盘必须走 safeStorage 加密；
+// get 时透明解回明文，解密不可用（换机导入的备份）按未配置处理。
+// AI 音乐与大模型厂商被删后已无凭证键（凭证改由 cookieStore / cloudSync / MCP
+// 各自的 secretStore 通道保管），故此表为空 —— 机制留着，将来新增凭证键时直接登记。
+const SECRET_KEYS = new Set([]);
 
 /**
  * 某个键是不是凭证键。
@@ -42,7 +44,7 @@ function isSecretKey(key) {
 }
 
 /**
- * 凭证值算不算「配过了」。两种形态都认（见 src/api/aiProviders.js 的 readKeyMap）：
+ * 凭证值算不算「配过了」。两种形态都认（裸串 / {槽位: 值} 的 JSON 映射）：
  *   1. 一根裸串（旧格式：一把 Key）
  *   2. 一个 {槽位: 值} 的 JSON 映射（现在：一把 Key 分给各厂商）
  * 空串 / 空映射 / 坏 JSON 一律算**未配置** —— 宁可说"没配"，
@@ -67,8 +69,7 @@ function _secretHasValue(plain) {
  * 凭证键是否已配置 —— **只回布尔，永不回明文**。
  *
  * 为什么需要它：prefs.get 对 SECRET_KEYS 是透明解密回明文的（主进程出网要那根 Key），
- * 但界面侧只需要知道"配过没有"，与 src/api/aiProviders.js 的 providerConfig 同一口径
- * （Key 本体不过界，见 src/main/ipc/ai-provider.js 的头注）。
+ * 但界面侧只需要知道"配过没有"——Key 本体不过界，界面拿不到那根 Key。
  * 解不开（换机导入的密文）按未配置处理。
  *
  * @param {string} key

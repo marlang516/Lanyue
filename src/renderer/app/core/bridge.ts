@@ -131,7 +131,7 @@ export async function callSafe<T = any, F = null>(method: BridgeMethodName, args
 }
 
 /**
- * 直连通道调用（mcp-* / ai-assistant-* 这类不在 METHODS 语法糖里的通道）。
+ * 直连通道调用（mcp-* 这类不在 METHODS 语法糖里的通道）。
  * 仍走 preload 的 invoke 白名单，组件不得自行访问 ipcRenderer。
  */
 export async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {

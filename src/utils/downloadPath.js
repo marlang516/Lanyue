@@ -28,11 +28,11 @@ const { renderPathSegments } = require('./naming');
  * re-export。于是依赖方向恢复单向：main → utils，utils 侧仍是叶子，纯函数测试
  * 可直接 require 本模块；沙箱模块本身不再持有任何判据实现。
  *
- * ⚠️ 已闭合（2026-10-13 复审 P1-3）：src/main/ipc/ai-music.js 曾另带一份纯词法
- * isInside（ai-generate-music 的 saveDir 校验），只做 path.relative、没过 realpath
- * 复核，于是同一种「批准目录内的链接指到外面」的形态在 AI 落盘侧仍放行。那一处
- * 现已改为调用 approvedDirs.isApprovedDir，全仓的路径判据到此只有一份。
- * 由 test/ai-music-savepath.test.js 钉住，别让它退回自写判据。
+ * ⚠️ 已闭合（2026-10-13 复审 P1-3）：曾有第二个调用点（AI 音乐生成的 saveDir 校验）
+ * 另带一份纯词法 isInside，只做 path.relative、没过 realpath 复核，于是同一种
+ * 「批准目录内的链接指到外面」的形态在那一侧仍放行。那条功能下线后该调用点已随它
+ * 一起移除，全仓的路径判据到此只剩一份（utils/realpathContain.js）——调用方一律
+ * 复用，不许再自写一份。
  */
 const { isInsideReal } = require('./realpathContain');
 

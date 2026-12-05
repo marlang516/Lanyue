@@ -151,19 +151,7 @@
   transform-origin: center;
   transition: transform var(--dur-2) var(--ease-emph);
 }
-.nav-item .icon { display: none; } /* 顶栏文字链接不放图标（YesPlay 形态） */
-/* AI 两个入口的差异化：右上角 4px 辅色点，不做彩虹渐变。
-   用属性选择器定位（data-tab 是 JS 契约的一部分，不能改）。 */
-.nav-item[data-tab="ai-music"]::before,
-.nav-item[data-tab="assistant"]::before {
-  content: "";
-  position: absolute;
-  top: 7px; right: 5px;
-  width: 4px; height: 4px;
-  border-radius: var(--r-full);
-  background: var(--accent2);
-  opacity: .85;
-}
+.nav-item .icon { display: none; }
 .nav-item .nav-badge {
   font-size: var(--fs-2xs); line-height: 1;
   padding: 2px 6px;
