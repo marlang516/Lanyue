@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { copySoundingFrequency, player } from '../../stores/player';
 import {
   followBands,
-  paintSpectrumAtmosphere,
+  paintSpectrumCanvas,
+  scheduleSpectrumFrame,
   shapeBands,
   shouldPaintSpectrum,
   spectrumAtmospherePlan,
@@ -18,11 +19,13 @@ const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 const reduced = ref(motionMq.matches);
 
 let shown: number[] = [];
-let raf = 0;
-let wait = 0;
 let last = -1;
 let alive = true;
 let cleared = true;
+let painting = false;
+let el: HTMLCanvasElement | null = null;
+let tick: { cancel: () => void } | null = null;
+let ro: ResizeObserver | null = null;
 
 function onMotion(e: MediaQueryListEvent): void {
   reduced.value = e.matches;
@@ -38,107 +41,100 @@ function planNow() {
   });
 }
 
-function draw(bands: number[]): void {
-  const el = canvas.value;
-  if (!el) return;
-  const cssW = el.clientWidth;
-  const cssH = el.clientHeight;
-  if (cssW < 2 || cssH < 2) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.floor(cssW * dpr);
-  const h = Math.floor(cssH * dpr);
-  if (el.width !== w) el.width = w;
-  if (el.height !== h) el.height = h;
-  const ctx = el.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintSpectrumAtmosphere(ctx, bands, cssW, cssH);
-  el.hidden = false;
-  el.setAttribute('data-spectrum-atmosphere', planNow().tier);
+/** 模板 ref 没绑上时用组件根节点。这一层的根就是那块画布。 */
+function captureEl(): HTMLCanvasElement | null {
+  if (canvas.value) el = canvas.value;
+  if (!el) {
+    const root = getCurrentInstance()?.vnode?.el;
+    if (root instanceof HTMLCanvasElement) el = root;
+  }
+  return el;
+}
+
+function paintFrame(bands: number[]): void {
+  const node = captureEl();
+  if (!node) return;
+  if (paintSpectrumCanvas(node, bands) < 0) return;
+  node.hidden = false;
+  node.setAttribute('data-spectrum-atmosphere', planNow().tier);
+  cleared = false;
 }
 
 function clearCanvas(): void {
-  const el = canvas.value;
-  if (!el) return;
-  const ctx = el.getContext('2d');
+  const node = captureEl();
+  if (!node) return;
+  const ctx = node.getContext('2d');
   if (ctx) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, el.width || 0, el.height || 0);
+    ctx.clearRect(0, 0, node.width || 0, node.height || 0);
   }
-  el.hidden = true;
-  el.setAttribute('data-spectrum-atmosphere', 'off');
+  node.hidden = true;
+  node.setAttribute('data-spectrum-atmosphere', 'off');
+  cleared = true;
 }
 
 /**
- * 逐帧循环只在「真的要画」的时候占着：
- *   · 计划不可见（开关关掉 / 没在出声 / 减弱动效）—— 画了没人看
- *   · 窗口不可见 —— 后台窗口不该烧 CPU
- * 以前不可见时每 200ms 醒一次空转，暂停一下 CPU 就下不来；
- * 现在直接停帧，等状态变化再接回来。
+ * 没在出声、开关关掉时停帧。
+ * 窗口被当成隐藏时不在这里停：scheduleSpectrumFrame 改走定时器，
+ * 否则缓冲区会停在默认 300×150，奶油色一笔都没有。
  */
 function stopLoop(): void {
-  if (raf) {
-    cancelAnimationFrame(raf);
-    raf = 0;
-  }
-  if (wait) {
-    window.clearTimeout(wait);
-    wait = 0;
-  }
+  if (tick) tick.cancel();
+  tick = null;
 }
 
 function startLoop(): void {
-  if (!alive || raf || wait) return;
-  if (document.visibilityState === 'hidden') return;
-  if (!planNow().visible) return;
-  raf = requestAnimationFrame(loop);
+  if (!alive || tick) return;
+  const plan = planNow();
+  if (!plan.visible) return;
+  tick = scheduleSpectrumFrame(plan, (now) => {
+    tick = null;
+    loop(now);
+  });
 }
 
 function loop(now: number): void {
-  raf = 0;
-  if (!alive) return;
-  const plan = planNow();
-  if (!plan.visible) {
-    if (!cleared) {
-      shown = [];
-      clearCanvas();
-      cleared = true;
-      last = -1;
+  if (!alive || painting) return;
+  painting = true;
+  try {
+    const plan = planNow();
+    if (!plan.visible) {
+      if (!cleared) {
+        shown = [];
+        clearCanvas();
+        last = -1;
+      }
+      stopLoop();
+      return;
     }
-    stopLoop();
-    return;
+    if (plan.count > 0 && shown.length !== plan.count) shown = new Array(plan.count).fill(0);
+    if (shouldPaintSpectrum(last, now, plan)) {
+      last = now;
+      const raw = copySoundingFrequency();
+      if (raw) {
+        shown = followBands(shown, shapeBands(raw, plan.count), plan.animate ? 0.45 : 1);
+      }
+      // 减弱动效时 animate 为 false，仍然要落笔，否则开关像坏的。
+      paintFrame(shown);
+    }
+    startLoop();
+  } finally {
+    painting = false;
   }
-  cleared = false;
-  if (plan.count > 0 && shown.length !== plan.count) shown = new Array(plan.count).fill(0);
-  if (shouldPaintSpectrum(last, now, plan)) {
-    last = now;
-    const raw = copySoundingFrequency();
-    const target = raw ? shapeBands(raw, plan.count) : [];
-    shown = followBands(shown, target, plan.animate ? 0.45 : 0);
-    if (plan.animate) draw(shown);
-  }
-  if (plan.tier === 'cheap') {
-    wait = window.setTimeout(() => {
-      wait = 0;
-      if (alive) raf = requestAnimationFrame(loop);
-    }, plan.frameMs || 200);
-    return;
-  }
-  raf = requestAnimationFrame(loop);
-}
-
-function onVisibility(): void {
-  if (document.visibilityState === 'hidden') {
-    stopLoop();
-    return;
-  }
-  startLoop();
 }
 
 onMounted(() => {
+  captureEl();
   motionMq.addEventListener('change', onMotion);
-  document.addEventListener('visibilitychange', onVisibility);
-  startLoop();
+  const node = el;
+  if (node && typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(() => {
+      if (!alive || tick || painting) return;
+      if (planNow().visible) loop(performance.now());
+    });
+    ro.observe(node);
+  }
+  loop(performance.now());
 });
 
 /** 开关、出声、投射、减弱动效变了就重算一次计划：该画就接着画，不该画就停 */
@@ -146,14 +142,20 @@ watch(
   [() => player.spectrumAtmosphere, () => player.playing, () => player.desktopStage, reduced, () => props.surface],
   () => {
     if (planNow().visible) startLoop();
-    else stopLoop();
+    else {
+      stopLoop();
+      shown = [];
+      clearCanvas();
+      last = -1;
+    }
   },
 );
 
 onBeforeUnmount(() => {
   alive = false;
   stopLoop();
-  document.removeEventListener('visibilitychange', onVisibility);
+  if (ro) ro.disconnect();
+  ro = null;
   motionMq.removeEventListener('change', onMotion);
 });
 </script>

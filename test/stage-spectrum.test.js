@@ -353,6 +353,207 @@ test('只读现有播放槽的 analyser，不另开捕获', async () => {
   assert.equal(buf[127], 200);
 });
 
+/**
+ * 最小画布：默认缓冲区 300×150，CSS 盒另给。
+ * fillRect 按 setTransform 的缩放写入像素，用来断言奶油色真的落进缓冲区。
+ * @param {{ clientWidth?: number, clientHeight?: number, parentWidth?: number, parentHeight?: number }} box
+ */
+function fakeSpectrumCanvas(box) {
+  const cssW = box.clientWidth || 0;
+  const cssH = box.clientHeight || 0;
+  let bw = 300;
+  let bh = 150;
+  let data = new Uint8ClampedArray(bw * bh * 4);
+  let scaleX = 1;
+  let scaleY = 1;
+  function alloc() {
+    data = new Uint8ClampedArray(Math.max(1, bw) * Math.max(1, bh) * 4);
+  }
+  const ctx = {
+    globalAlpha: 1,
+    fillStyle: '',
+    setTransform(a, _b, _c, d) {
+      scaleX = Number(a) || 1;
+      scaleY = Number(d) || 1;
+    },
+    clearRect() { data.fill(0); },
+    fillRect(x, y, w, h) {
+      const m = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(String(this.fillStyle));
+      const r = m ? Number(m[1]) : 0;
+      const g = m ? Number(m[2]) : 0;
+      const b = m ? Number(m[3]) : 0;
+      const a = Math.max(0, Math.min(255, Math.round((Number(this.globalAlpha) || 0) * 255)));
+      const x0 = Math.max(0, Math.floor(x * scaleX));
+      const y0 = Math.max(0, Math.floor(y * scaleY));
+      const x1 = Math.min(bw, Math.ceil((x + w) * scaleX));
+      const y1 = Math.min(bh, Math.ceil((y + h) * scaleY));
+      for (let yy = y0; yy < y1; yy++) {
+        for (let xx = x0; xx < x1; xx++) {
+          const i = (yy * bw + xx) * 4;
+          data[i] = r;
+          data[i + 1] = g;
+          data[i + 2] = b;
+          data[i + 3] = a;
+        }
+      }
+    },
+  };
+  const canvas = {
+    clientWidth: cssW,
+    clientHeight: cssH,
+    hidden: false,
+    attrs: {},
+    parentElement: box.parentWidth
+      ? { clientWidth: box.parentWidth, clientHeight: box.parentHeight || 0 }
+      : null,
+    get width() { return bw; },
+    set width(v) { bw = Number(v) || 0; alloc(); },
+    get height() { return bh; },
+    set height(v) { bh = Number(v) || 0; alloc(); },
+    getContext() { return ctx; },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    pixels() { return data; },
+  };
+  return canvas;
+}
+
+function creamPixelCount(canvas) {
+  const data = canvas.pixels();
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 0
+      && data[i] === 255
+      && data[i + 1] === 248
+      && data[i + 2] === 236) n += 1;
+  }
+  return n;
+}
+
+test('主舞台画布按版面改缓冲区，并把奶油色写进像素', async () => {
+  const { paintSpectrumCanvas, shapeBands, SPECTRUM_ALPHA_CAP } = await import(
+    '../src/renderer/app/core/spectrumAtmosphere.js'
+  );
+  const canvas = fakeSpectrumCanvas({ clientWidth: 298, clientHeight: 521 });
+  assert.equal(canvas.width, 300);
+  assert.equal(canvas.height, 150);
+  const bands = shapeBands(new Uint8Array(128).fill(255), 16);
+  const painted = paintSpectrumCanvas(canvas, bands);
+  assert.ok(painted > 0);
+  assert.equal(canvas.width, 298);
+  assert.equal(canvas.height, 521);
+  assert.ok(creamPixelCount(canvas) > 0, '缓冲区里应有非空奶油像素');
+  const data = canvas.pixels();
+  let maxA = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > maxA) maxA = data[i];
+  assert.ok(maxA > 0 && maxA <= Math.round(SPECTRUM_ALPHA_CAP * 255) + 1);
+});
+
+test('画布自身还没布局时，用父级舞台的尺寸改缓冲区', async () => {
+  const { paintSpectrumCanvas, shapeBands } = await import(
+    '../src/renderer/app/core/spectrumAtmosphere.js'
+  );
+  const canvas = fakeSpectrumCanvas({
+    clientWidth: 0,
+    clientHeight: 0,
+    parentWidth: 298,
+    parentHeight: 521,
+  });
+  const painted = paintSpectrumCanvas(canvas, shapeBands(new Uint8Array(128).fill(255), 16));
+  assert.ok(painted > 0);
+  assert.equal(canvas.width, 298);
+  assert.equal(canvas.height, 521);
+  assert.ok(creamPixelCount(canvas) > 0);
+});
+
+test('减弱动效仍画出频谱，只是不再做缓动', async () => {
+  const { spectrumAtmospherePlan } = await import(
+    '../src/renderer/app/core/spectrumAtmosphere.js'
+  );
+  for (const surface of ['main', 'fullscreen', 'desktop']) {
+    const plan = spectrumAtmospherePlan({
+      enabled: true,
+      playing: true,
+      projecting: true,
+      reducedMotion: true,
+      surface,
+    });
+    assert.equal(plan.visible, true, surface);
+    assert.equal(plan.animate, false, surface);
+    assert.ok(plan.count > 0, surface);
+    assert.equal(plan.blocksPointer, false, surface);
+  }
+});
+
+test('动画帧不回调时，定时器仍会把频谱画上去', async () => {
+  const { scheduleSpectrumFrame } = await import(
+    '../src/renderer/app/core/spectrumAtmosphere.js'
+  );
+  let paintedAt = -1;
+  let cancelled = 0;
+  /** @type {(() => void) | null} */
+  let later = null;
+  const handle = scheduleSpectrumFrame(
+    { tier: 'full', frameMs: 16, visible: true },
+    (now) => { paintedAt = now; },
+    {
+      requestFrame() { return 7; },
+      cancelFrame() { cancelled += 1; },
+      timeout(cb) { later = cb; return 9; },
+      clearTimer() {},
+      now: () => 120,
+      hidden: () => false,
+    },
+  );
+  assert.equal(paintedAt, -1);
+  assert.equal(typeof later, 'function');
+  later();
+  assert.equal(paintedAt, 120);
+  assert.equal(cancelled, 1);
+  handle.cancel();
+});
+
+test('桌面抽样不等动画帧，直接把柱画进已改大小的画布', async () => {
+  const { mountDesktopSpectrum, shapeBands } = await import(
+    '../src/renderer/app/core/spectrumAtmosphere.js'
+  );
+  const canvas = fakeSpectrumCanvas({ clientWidth: 298, clientHeight: 521 });
+  canvas.hidden = true;
+  let frames = 0;
+  const slot = mountDesktopSpectrum(canvas, {
+    requestFrame() { frames += 1; return 1; },
+    cancelFrame() {},
+    timeout() { return 0; },
+    clearTimer() {},
+  });
+  const bands = shapeBands(new Uint8Array(128).fill(255), 16);
+  const plan = slot.apply({
+    spectrumAtmosphere: true,
+    stage: true,
+    playing: true,
+    spectrum: bands,
+  });
+  assert.equal(plan.visible, true);
+  assert.equal(canvas.hidden, false);
+  assert.equal(canvas.width, 298, '不能停在默认 300');
+  assert.equal(canvas.height, 521, '不能停在默认 150');
+  assert.ok(creamPixelCount(canvas) > 0, '抽样到达时就该有奶油像素，不能等动画帧');
+  assert.equal(frames, 1, '平滑帧仍可预约，但不作为第一笔的前提');
+  slot.destroy();
+});
+
+test('打开舞台频谱时顺着正在出声的播放槽抄一帧，不另建节点', () => {
+  const player = read('src/renderer/app/stores/player.ts');
+  const layer = read('src/renderer/app/components/player/SpectrumAtmosphereLayer.vue');
+  const fn = player.slice(player.indexOf('export function setSpectrumAtmosphere'));
+  assert.match(fn, /primeSoundingAnalyser/);
+  assert.match(player, /function primeSoundingAnalyser/);
+  assert.match(player, /copySoundingFrequency\(\)/);
+  assert.match(layer, /paintSpectrumCanvas/);
+  assert.match(layer, /scheduleSpectrumFrame/);
+  assert.doesNotMatch(layer, /if \(plan\.animate\) draw/);
+  assert.doesNotMatch(layer, /createAnalyser|WASAPI|getDisplayMedia|loopback/);
+});
+
 test('打包进桌面页的是同一套频谱，不另开窗口', () => {
   const { runPostbuild } = require('../scripts/postbuild');
   const os = require('node:os');

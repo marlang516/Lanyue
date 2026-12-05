@@ -5,6 +5,7 @@
  * 字节由调用方从正在出声的播放槽抄来。这里不建音频图，也不采集环回。
  *
  * 偏好键 spectrumAtmosphere。默认关。没在播的时候一笔都不画。
+ * 减弱动效只取消柱间缓动，开关开着且正在出声时仍然落笔。
  * 帧长与 lyricMotion 的 STAGE_FULL_FRAME_MS / STAGE_PROJECTED_FRAME_MS 对齐。
  */
 
@@ -85,6 +86,7 @@ function hiddenPlan(surface) {
 /**
  * 只有「开关开着，并且这首正在出声」才画。
  * 桌面那一份还要舞台投射开着。投射时主窗口改便宜档。
+ * 减弱动效不把这一层藏起来：柱直接落到新的一帧，不再做缓动。
  * @param {{
  *   enabled?: boolean,
  *   playing?: boolean,
@@ -97,7 +99,7 @@ function hiddenPlan(surface) {
 export function spectrumAtmospherePlan(opts) {
   const o = opts || {};
   const surface = asSurface(o.surface);
-  if (!o.enabled || !o.playing || o.reducedMotion) return hiddenPlan(surface);
+  if (!o.enabled || !o.playing) return hiddenPlan(surface);
   if (surface === 'desktop' && !o.projecting) return hiddenPlan(surface);
   const cheap = surface !== 'desktop' && !!o.projecting;
   return {
@@ -107,7 +109,7 @@ export function spectrumAtmospherePlan(opts) {
     frameMs: cheap ? CHEAP_FRAME_MS : FULL_FRAME_MS,
     blocksPointer: false,
     obstructsLyrics: false,
-    animate: true,
+    animate: !o.reducedMotion,
     surface,
   };
 }
@@ -291,23 +293,128 @@ export function foldSpectrumFrame(state, data) {
 }
 
 /**
+ * 版面尺寸。元素自己还是 0（刚取消 hidden、或还没排进舞台）时用父级。
+ * 父级就是封面舞台 / 全屏页 / 桌面铺底，频谱本来就铺满它。
  * @param {HTMLCanvasElement | null | undefined} canvas
- * @param {ArrayLike<number>} bands
+ * @returns {{ w: number, h: number } | null}
  */
-function paintNode(canvas, bands) {
-  if (!canvas || typeof canvas.getContext !== 'function') return;
-  const cssW = canvas.clientWidth || 0;
-  const cssH = canvas.clientHeight || 0;
-  if (cssW < 2 || cssH < 2) return;
+function spectrumCssBox(canvas) {
+  if (!canvas) return null;
+  /**
+   * @param {number} w
+   * @param {number} h
+   * @returns {{ w: number, h: number } | null}
+   */
+  const box = (w, h) => {
+    const width = Math.floor(Number(w) || 0);
+    const height = Math.floor(Number(h) || 0);
+    if (width >= 2 && height >= 2) return { w: width, h: height };
+    return null;
+  };
+  const direct = box(canvas.clientWidth, canvas.clientHeight);
+  if (direct) return direct;
+  if (typeof canvas.getBoundingClientRect === 'function') {
+    const rect = canvas.getBoundingClientRect();
+    const fromRect = box(rect && rect.width, rect && rect.height);
+    if (fromRect) return fromRect;
+  }
+  const parent = canvas.parentElement;
+  if (parent) return box(parent.clientWidth, parent.clientHeight);
+  return null;
+}
+
+/**
+ * 把缓冲区改成版面大小再画。默认 300×150 不算画过。
+ * 没有可画的盒子时返回 -1，调用方过一会儿再试。
+ * 静音画 0 笔，但缓冲区已经是版面大小。
+ * @param {HTMLCanvasElement | null | undefined} canvas
+ * @param {ArrayLike<number> | null | undefined} bands
+ * @returns {number}
+ */
+export function paintSpectrumCanvas(canvas, bands) {
+  if (!canvas || typeof canvas.getContext !== 'function') return -1;
+  const box = spectrumCssBox(canvas);
+  if (!box) return -1;
   const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-  const w = Math.floor(cssW * dpr);
-  const h = Math.floor(cssH * dpr);
+  const w = Math.floor(box.w * dpr);
+  const h = Math.floor(box.h * dpr);
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return -1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintSpectrumAtmosphere(ctx, bands, cssW, cssH);
+  return paintSpectrumAtmosphere(ctx, bands, box.w, box.h);
+}
+
+/**
+ * 下一帧。优先对齐屏幕，但动画帧若不回调（窗口被当成隐藏、
+ * 或桌面投射那一扇不拿焦点），定时器仍然把这一笔交出去。
+ * 这样缓冲区不会停在画布的默认 300×150。
+ * @param {SpectrumPlan | null | undefined} plan
+ * @param {(now: number) => void} onFrame
+ * @param {{
+ *   requestFrame?: (cb: (now: number) => void) => number,
+ *   cancelFrame?: (id: number) => void,
+ *   timeout?: (cb: () => void, ms: number) => number,
+ *   clearTimer?: (id: number) => void,
+ *   now?: () => number,
+ *   hidden?: () => boolean,
+ * } | null | undefined} [host]
+ * @returns {{ cancel: () => void }}
+ */
+export function scheduleSpectrumFrame(plan, onFrame, host) {
+  const h = host || {};
+  const requestFrame = h.requestFrame
+    || ((cb) => requestAnimationFrame(cb));
+  const cancelFrame = h.cancelFrame
+    || ((id) => cancelAnimationFrame(id));
+  const later = h.timeout
+    || ((cb, ms) => setTimeout(cb, ms));
+  const clearLater = h.clearTimer
+    || ((id) => clearTimeout(id));
+  const nowFn = h.now
+    || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  const hidden = typeof h.hidden === 'function'
+    ? !!h.hidden()
+    : (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  let raf = 0;
+  let timer = 0;
+  let settled = false;
+
+  /**
+   * @param {number} now
+   */
+  function finish(now) {
+    if (settled) return;
+    settled = true;
+    const frameId = raf;
+    const timerId = timer;
+    raf = 0;
+    timer = 0;
+    if (frameId) cancelFrame(frameId);
+    if (timerId) clearLater(timerId);
+    onFrame(Number.isFinite(now) ? now : nowFn());
+  }
+
+  const api = {
+    cancel() {
+      settled = true;
+      if (raf) cancelFrame(raf);
+      if (timer) clearLater(timer);
+      raf = 0;
+      timer = 0;
+    },
+  };
+
+  const cheap = !!(plan && plan.tier === 'cheap');
+  if (hidden || cheap) {
+    const ms = cheap ? Math.max(16, Number(plan && plan.frameMs) || 200) : 200;
+    timer = later(() => finish(nowFn()), ms);
+    return api;
+  }
+  raf = requestFrame((now) => finish(now));
+  timer = later(() => finish(nowFn()), 48);
+  return api;
 }
 
 /**
@@ -373,8 +480,8 @@ export function mountDesktopSpectrum(canvas, host) {
     if (!alive || !frameState.plan.visible) return;
     if (shouldPaintSpectrum(last, now, frameState.plan)) {
       last = now;
-      shown = followBands(shown, frameState.bands, 0.42);
-      paintNode(canvas, shown);
+      shown = followBands(shown, frameState.bands, frameState.plan.animate ? 0.42 : 1);
+      paintSpectrumCanvas(canvas, shown);
     }
     if (frameState.plan.tier === 'cheap') {
       timer = later(() => {
@@ -403,6 +510,9 @@ export function mountDesktopSpectrum(canvas, host) {
       clearNode(canvas);
       return plan;
     }
+    // 抽样到了就画。动画帧只负责两笔之间的平滑；帧不来也不能停在 300×150。
+    shown = followBands(shown, frameState.bands, plan.animate ? 0.42 : 1);
+    paintSpectrumCanvas(canvas, shown);
     if (!raf && !timer) raf = requestFrame(frame);
     return plan;
   }
