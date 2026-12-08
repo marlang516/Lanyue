@@ -119,8 +119,9 @@ const HOME_SECTIONS = Object.freeze({
   'qq.classic':   (g) => g.getCategoryPlaylists('qq', 136, 1, 30),
   'qq.love':      (g) => g.getCategoryPlaylists('qq', 148, 1, 30),
   'qq.ktv':       (g) => g.getCategoryPlaylists('qq', 141, 1, 30),
-  'qq.top':       (g) => g.getTopList('qq', 4, 30),
-  'qq.new':       (g) => g.getNewSongs('qq', 1, 30),   // 1=内地
+  // QQ 榜单接口单页最多 100 首（top 路由 num=100 实测 100 条；new/songs 固定约 97 首）
+  'qq.top':       (g) => g.getTopList('qq', 4, 100),
+  'qq.new':       (g) => g.getNewSongs('qq', 1, 100),   // 1=内地
   'qq.radio':     (g) => g.getRadioStations('qq', 30),
   'qq.singers':   (g) => g.getHotSingers('qq', 30),
 
@@ -207,8 +208,8 @@ async function getHomeRecommendations() {
       safeCall('QQ经典歌单',     () => g.getCategoryPlaylists('qq', 136, 1, 30)),
       safeCall('QQ情歌歌单',     () => g.getCategoryPlaylists('qq', 148, 1, 30)),
       safeCall('QQ KTV歌单',     () => g.getCategoryPlaylists('qq', 141, 1, 30)),
-      safeCall('QQ热歌榜',       () => g.getTopList('qq', 4, 30)),
-      safeCall('QQ内地新歌',     () => g.getNewSongs('qq', 1, 30)),
+      safeCall('QQ热歌榜',       () => g.getTopList('qq', 4, 100)),
+      safeCall('QQ内地新歌',     () => g.getNewSongs('qq', 1, 100)),
       safeCall('QQ热门电台',     () => g.getRadioStations('qq', 30)),
       safeCall('QQ热门歌手',     () => g.getHotSingers('qq', 30)),
       safeCall('B站排行',        () => g.getRanking('bilibili', 100)),
