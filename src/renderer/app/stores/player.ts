@@ -976,6 +976,8 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
  * 单源交接仍由独立偏好控制。
  */
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
+  // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
+  if (coldSeal) return;
   if (handoffSeal || xfade || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
@@ -1227,7 +1229,28 @@ async function activateOnSpare(
     if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
     player.playing = true;
     return true;
-  } catch (e) {
+  } catch (err) {
+    let e: unknown = err;
+    // 窗口在后台时 Chromium 会暂停静音的媒体元素（"background media was paused to save power"）。
+    // 这不是用户打断：改成直接出声再起一次。此时旧歌通常已播完；新歌出声后才停掉旧的那一路。
+    if (reqId === _reqSeq && isPowerSavePause(e)) {
+      try {
+        el.muted = false;
+        gains.set(el, 1);
+        applyAudibleVolume(el);
+        await el.play();
+        if (reqId === _reqSeq) {
+          const prev = activeEl;
+          activeEl = el;
+          if (prev && prev !== el) parkElement(prev);
+          if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
+          player.playing = true;
+          return true;
+        }
+      } catch (e2) {
+        e = e2;
+      }
+    }
     dropOpening(el, reqId);
     if (!isBenignPlayError(e)) throw e;
     return false;
@@ -1340,6 +1363,11 @@ function errorMessage(e: unknown): string {
     if (typeof m === 'string') return m;
   }
   return '';
+}
+
+/** Chromium 在后台为省电暂停静音媒体时抛的 AbortError。 */
+function isPowerSavePause(e: unknown): boolean {
+  return /paused to save power/i.test(errorMessage(e));
 }
 
 /**
