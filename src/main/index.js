@@ -407,7 +407,15 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('window-all-closed', () => {
+/**
+ * 退出前的落盘与清理。每一步都幂等，重复调用只是多写一遍当前状态。
+ *
+ * 不能只挂在 window-all-closed 上：主窗口「关闭」只是藏到托盘，平时真正的退出
+ * 是托盘「退出」或更新后的 quitAndInstall，两者都走 app.quit()。按 Electron 的约定，
+ * app.quit() 自己关窗时不会发 window-all-closed，于是队列、播放队列、偏好和历史
+ * 在防抖窗口里的最后一次变更全部丢掉。will-quit 在所有窗口关完之后一定会发。
+ */
+function flushBeforeExit() {
   // 下载队列引擎：立即落盘待写队列 + 停定时器（防抖窗口内的最后一次变更会丢）
   try { if (downloadQueueEngine) downloadQueueEngine.dispose(); } catch (e) {
     logger.warn('[index] 队列引擎清理失败:', e.message);
@@ -416,12 +424,26 @@ app.on('window-all-closed', () => {
   // 防抖窗口内挂起的播放队列变更立即落盘（只清定时器会把最后一次变更丢掉）
   try { flushPlayQueueNow(); } catch (e) { logger.warn('[index] 播放队列退出冲刷失败:', e.message); }
   // 防抖定时器由 flushPlayQueueNow() 内部清理，无需在此重复
-  clipboardWatch.stop();
-  globalShortcuts.unregisterGlobalShortcuts();
+  try { clipboardWatch.stop(); } catch (_e) { /* 退出路径不再抛 */ }
+  try { globalShortcuts.unregisterGlobalShortcuts(); } catch (_e) { /* 同上 */ }
   try { prefs.flush(); } catch (e) { logger.warn('prefs.flush 失败:', e.message); }
   try { history.flush(); } catch (e) { logger.warn('history.flush 失败:', e.message); }
   // 日志缓冲同步冲刷：异步写在 app.quit() 后可能来不及落盘（同上方的队列/偏好）
   try { logger.flushSyncOnExit(); } catch (_e) { /* 退出路径不再抛 */ }
+}
+
+// 任何来源的 app.quit()（托盘退出、quitAndInstall、系统信号）都先标记「正在退出」，
+// 否则主窗口的 close 会被改成藏到托盘，preventDefault 直接把这次退出取消掉。
+app.on('before-quit', () => { trayMod.markQuitting(); });
+app.on('will-quit', () => { flushBeforeExit(); });
+
+// 终端里 Ctrl+C / 被 kill：走正常退出流程，让上面的落盘有机会执行
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { app.quit(); });
+}
+
+app.on('window-all-closed', () => {
+  flushBeforeExit();
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) openMainWindow(); });
