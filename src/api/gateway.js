@@ -418,8 +418,28 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * @returns {Promise<Array<{platform:string, ok:boolean, value:*}>>}
    */
   const FANOUT_CONCURRENCY = 4;
-  async function fanOut(platformIds, fn) {
+  /** 单源截止。不低于 request 默认空闲超时，并盖住一次搜索的重试与重定向预算。 */
+  const FANOUT_ITEM_TIMEOUT_MS = 48000;
+
+  function withItemTimeout(promise, ms) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(`fanOut 单源超过 ${ms}ms`);
+        err.code = 'ETIMEDOUT';
+        reject(err);
+      }, ms);
+    });
+    const work = Promise.resolve(promise).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+    work.catch(() => {});
+    return Promise.race([work, timeout]);
+  }
+
+  async function fanOut(platformIds, fn, opts) {
     const ids = Array.isArray(platformIds) ? platformIds : [];
+    const itemMs = opts && Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : FANOUT_ITEM_TIMEOUT_MS;
     const results = new Array(ids.length);
     let cursor = 0;
     const worker = async () => {
@@ -427,7 +447,7 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
         const i = cursor++;
         const id = ids[i];
         try {
-          results[i] = { platform: id, ok: true, value: await fn(id) };
+          results[i] = { platform: id, ok: true, value: await withItemTimeout(fn(id), itemMs) };
         } catch (e) {
           logger.warn(`[gateway] fanOut ${id} 失败:`, (e && e.message) || e);
           results[i] = { platform: id, ok: false, value: null };

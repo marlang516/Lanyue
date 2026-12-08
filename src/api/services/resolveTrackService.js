@@ -125,6 +125,11 @@ const MAX_CANDIDATE_TRIES = 3;
  * 一直 loading，徽章就停在 disabled，也没有失败原因。
  */
 const SWITCH_DEADLINE_MS = 10000;
+/**
+ * 普通取流的总期限。换源按钮用更短的 SWITCH_DEADLINE_MS；
+ * 这里要盖住本源取流、15s 候选搜索和少量候选尝试，且不能短于 socket 空闲超时。
+ */
+const RESOLVE_DEADLINE_MS = 90000;
 const SWITCH_TIMEOUT_ERROR = '暂无法获取音源，请稍后重试';
 
 /**
@@ -211,6 +216,7 @@ function createResolveTrackService({
   fallbackEnabled,
   findLocalMatch,
   switchDeadlineMs,
+  resolveDeadlineMs,
 } = {}) {
   if (typeof getUrl !== 'function') throw new Error('[ResolveTrack] 必须注入 getUrl');
   if (typeof findCandidates !== 'function') throw new Error('[ResolveTrack] 必须注入 findCandidates');
@@ -221,6 +227,9 @@ function createResolveTrackService({
   const explicitSwitchDeadlineMs = Number.isFinite(switchDeadlineMs) && switchDeadlineMs >= 0
     ? switchDeadlineMs
     : SWITCH_DEADLINE_MS;
+  const explicitResolveDeadlineMs = Number.isFinite(resolveDeadlineMs) && resolveDeadlineMs >= 0
+    ? resolveDeadlineMs
+    : RESOLVE_DEADLINE_MS;
 
   /** 安全记账：健康度统计失败绝不该影响取流主流程 */
   function record(source, ok) {
@@ -340,15 +349,13 @@ function createResolveTrackService({
    * @returns {Promise<import('../../shared/dto').TrackResult>}
    */
   async function resolve(rawSong, quality, options = {}) {
-    // 只有播放条点了「换一个源」才套总期限。普通播放仍走原来的本源取流，不加这一跳。
-    if (avoidSourceOf(options)) {
-      return withDeadline(
-        resolveOnce(rawSong, quality, options),
-        explicitSwitchDeadlineMs,
-        normalizeTrackResult({ error: SWITCH_TIMEOUT_ERROR }),
-      );
-    }
-    return resolveOnce(rawSong, quality, options);
+    // 换源按钮用短期限；普通取流也要有总期限，否则卡住的 getUrl / DNS 会一直不返回。
+    const ms = avoidSourceOf(options) ? explicitSwitchDeadlineMs : explicitResolveDeadlineMs;
+    return withDeadline(
+      resolveOnce(rawSong, quality, options),
+      ms,
+      normalizeTrackResult({ error: SWITCH_TIMEOUT_ERROR }),
+    );
   }
 
   async function resolveOnce(rawSong, quality, options = {}) {

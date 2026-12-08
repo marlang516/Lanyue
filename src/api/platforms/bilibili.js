@@ -10,6 +10,19 @@ const { asSong } = require('../songShape');
 const logger = require('../../utils/logger');
 const { AppError } = require('../../shared/errors');
 
+async function readSearchJson(url, options) {
+  if (typeof request.consumeSearchBody === 'function') {
+    return request.consumeSearchBody(url, options);
+  }
+  const result = await request(url, options);
+  if (result == null || typeof result !== 'object') {
+    const err = new Error('搜索失败：响应不是对象');
+    err.code = 'BAD_SEARCH_PAYLOAD';
+    throw err;
+  }
+  return result;
+}
+
 /** 视频搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的结果。 */
 const SEARCH_PAGE_SIZE = 20;
 
@@ -214,7 +227,7 @@ async function bilibiliSearch(keyword, page = 1, cookie = '') {
   if (!keyword || typeof keyword !== 'string') return [];
   const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&page_size=${SEARCH_PAGE_SIZE}&order=totalrank`;
 
-  const result = await request(url, {
+  const result = await readSearchJson(url, {
     headers: {
       'Referer': 'https://www.bilibili.com/',
       'Cookie': await resolveCookie(cookie),

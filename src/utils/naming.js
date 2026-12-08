@@ -30,7 +30,15 @@ const ILLEGAL_RE = /[<>:"\u002f\u005c|?*]/g;
 // 值里可能带的控制字符（部分平台歌名带换行），Windows 文件名不允许
 const CONTROL_RE = /[^\u0020-\u007E\u0080-\uFFFF]/g;
 
-// 空值洞。所有清理规则都要求紧邻这个哨兵才生效，因此不会误伤歌名里的标点。
+// Windows 设备名。主干命中即加下划线：CON、con.mp3、nul.txt 都不能当文件名或目录段。
+const WIN_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+function avoidReservedName(name) {
+  const s = String(name || '');
+  const m = WIN_RESERVED_RE.exec(s);
+  if (!m) return s;
+  return m[1] + '_' + s.slice(m[1].length);
+}
 const HOLE = String.fromCharCode(2) + 'HOLE' + String.fromCharCode(2);
 // 模板字面量里的路径分隔符（/ 或 \）先换成这个哨兵，再决定怎么收
 const SEP = String.fromCharCode(3) + 'SEP' + String.fromCharCode(3);
@@ -178,11 +186,11 @@ function renderFileName(template, song, ext, opts) {
     .replace(/(\[\s*\]|\(\s*\)|（\s*）|【\s*】)/g, '');
 
   // 清理可能残留的路径痕迹（.. 是穿越，首尾残留的分隔符没有意义）
-  const base = result
+  const base = avoidReservedName(result
     .replace(/[\u002e]{2,}/g, '_')
     .replace(/^[_\u002e\u002f\u005c\u002D\u2013\u2014\u00B7\s]+/, '')
     .replace(/[\s.\u002e\u002f\u005c_\u002D\u2013\u2014\u00B7]+$/, '')
-    .trim();
+    .trim() || '未知');
 
   // 确保有扩展名
   return (base || '未知') + '.' + (ext || 'mp3').replace(/[^a-zA-Z0-9]/g, '').substring(0, 10);
@@ -265,12 +273,12 @@ function renderPathDetailed(pattern, song, opts) {
       result.dropped.push(piece);
       continue;
     }
-    const seg = rendered
+    const seg = avoidReservedName(rendered
       .replace(CONTROL_RE, ' ')
       .replace(ILLEGAL_RE, '_')
       .replace(TRAILING_JUNK_RE, '')
       .trim()
-      .slice(0, DIR_SEG_MAX);
+      .slice(0, DIR_SEG_MAX));
     if (seg) result.segments.push(seg);
   }
   return result;

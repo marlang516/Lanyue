@@ -21,6 +21,31 @@ const dns = require('dns');
 const net = require('net');
 const { URL } = require('url');
 
+/**
+ * DNS 查询上限。request 的 socket 空闲超时默认 8000ms，这里不能更短，
+ * 否则一次正常解析会被误判成「域名不存在」而把公网链接拒掉。
+ * 调用方可以用 opts.dnsTimeoutMs 覆盖（仍应 ≥ 该次请求的空闲超时）。
+ */
+const DNS_LOOKUP_TIMEOUT_MS = 8000;
+
+function lookupAll(host, timeoutMs) {
+  const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : DNS_LOOKUP_TIMEOUT_MS;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`DNS 查询超时: ${host}`);
+      err.code = 'ETIMEOUT';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([
+    dns.promises.lookup(host, { all: true }),
+    timeout,
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 /** IPv4 私有/保留网段（CIDR）+ 回环/链路本地/组播等 */
 const BLOCKED_V4_CIDRS = [
   '0.0.0.0/8',        // "本网络"
@@ -85,8 +110,58 @@ function isPrivateIPv6(ip) {
     const v4 = `${high >> 8}.${high & 0xFF}.${low >> 8}.${low & 0xFF}`;
     return isPrivateIPv4(v4);
   }
-  // IPv6 过渡态：64:ff9b::/96（NAT64 会把内网 v4 映射进来，保守拒绝）
-  if (norm.startsWith('64:ff9b:')) return true;
+  // ::/96（IPv4 兼容，非 ::ffff: 映射）、NAT64 64:ff9b::/96、6to4 2002::/16
+  // 把内嵌 IPv4 还原后再走 isPrivateIPv4。整段 64:ff9b: 前缀不能一刀切：
+  // 公网 v4（64:ff9b::8.8.8.8）不是内网，::7f00:1 这种兼容地址才是。
+  return embeddedPrivateV4(norm);
+}
+
+/** 把 IPv6 展开成 8 个 16 位段；失败返回 null（调用方按「不是内嵌私网」处理） */
+function expandIPv6(ip) {
+  let s = String(ip || '').toLowerCase().split('%')[0];
+  const dotted = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) {
+    const p = dotted[2].split('.').map(Number);
+    if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((p[0] << 8) | p[1]).toString(16);
+    const lo = ((p[2] << 8) | p[3]).toString(16);
+    s = `${dotted[1]}${hi}:${lo}`;
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0) return null;
+  const full = halves.length === 2 ? [...head, ...Array(missing).fill('0'), ...tail] : head;
+  if (full.length !== 8) return null;
+  const nums = full.map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN));
+  if (nums.some((n) => !Number.isInteger(n))) return null;
+  return nums;
+}
+
+function ipv4FromPair(hi, lo) {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+/** 过渡地址里的内嵌 IPv4 是否落在私网。无法展开则不在这里拦截。 */
+function embeddedPrivateV4(ip) {
+  const nums = expandIPv6(ip);
+  if (!nums) return false;
+  // ::/96 IPv4 兼容（前 96 位为 0）。::ffff:0:0/96 的第 6 段是 0xffff，不走这里。
+  if (nums.slice(0, 6).every((n) => n === 0)) {
+    return isPrivateIPv4(ipv4FromPair(nums[6], nums[7]));
+  }
+  // NAT64 well-known 64:ff9b::/96，只看内嵌的那 32 位
+  if (nums[0] === 0x64 && nums[1] === 0xff9b
+      && nums[2] === 0 && nums[3] === 0 && nums[4] === 0 && nums[5] === 0) {
+    return isPrivateIPv4(ipv4FromPair(nums[6], nums[7]));
+  }
+  // 6to4 2002::/16，IPv4 在紧接着的 32 位
+  if (nums[0] === 0x2002) {
+    return isPrivateIPv4(ipv4FromPair(nums[1], nums[2]));
+  }
   return false;
 }
 
@@ -128,8 +203,11 @@ function normalizeHost(hostname) {
  * 校验单个主机名（已归一化）：字面量 IP 直接判定；域名走 DNS。
  * 返回 { ok, ips, reason }。ips 为解析到的全部 IP（供连接时固定）。
  */
-async function resolveHostSafe(hostname) {
+async function resolveHostSafe(hostname, opts) {
   const host = normalizeHost(hostname);
+  const dnsTimeoutMs = opts && Number(opts.dnsTimeoutMs) > 0
+    ? Number(opts.dnsTimeoutMs)
+    : DNS_LOOKUP_TIMEOUT_MS;
 
   const ver = net.isIP(host);
   if (ver === 4) {
@@ -144,7 +222,7 @@ async function resolveHostSafe(hostname) {
   // 域名：解析全部 A/AAAA 再逐个判定
   let ips;
   try {
-    const records = await dns.promises.lookup(host, { all: true });
+    const records = await lookupAll(host, dnsTimeoutMs);
     ips = records.map(r => r.address);
   } catch (e) {
     return { ok: false, reason: `DNS 解析失败: ${host} (${e.code || e.message})` };
@@ -163,7 +241,7 @@ async function resolveHostSafe(hostname) {
  * 校验完整 URL 字符串。
  * 返回 { ok, url: URL 对象, ips, reason }。
  */
-async function assertPublicHttpUrl(rawUrl) {
+async function assertPublicHttpUrl(rawUrl, opts) {
   let u;
   try {
     u = new URL(rawUrl);
@@ -176,7 +254,7 @@ async function assertPublicHttpUrl(rawUrl) {
   if (u.username || u.password) {
     return { ok: false, reason: '不允许携带 userinfo 的 URL' };
   }
-  const hostCheck = await resolveHostSafe(u.hostname);
+  const hostCheck = await resolveHostSafe(u.hostname, opts);
   if (!hostCheck.ok) return { ok: false, reason: hostCheck.reason };
   return { ok: true, url: u, ips: hostCheck.ips };
 }
@@ -232,5 +310,5 @@ module.exports = {
   assertPublicHttpUrl,
   makePinnedLookup,
   // 供单测使用
-  _internal: { normalizeHost, isPrivateIPv4, isPrivateIPv6, ipToLong },
+  _internal: { normalizeHost, isPrivateIPv4, isPrivateIPv6, ipToLong, DNS_LOOKUP_TIMEOUT_MS, expandIPv6 },
 };

@@ -232,8 +232,11 @@ test('request.js: SSRF 闸口只有一处（在 _guardHop 里），重定向分�
     '重定向分支不得自带 SSRF 判据 —— 下一跳的闸口在 _followRedirects 入口统一跑');
   assert.ok(!sendHopBody.includes('proceed('),
     '旧的 proceed(ips) 双闸结构应已删除');
-  assert.match(src, /function _followRedirects\(url, options, redirectCount = 0\)/,
-    '首跳与重定向跳必须共用同一个入口函数（不再有第四参 pinnedIps 旁路）');
+  // 第四参只允许是总截止上下文 ctx（D1 加的），不得是 pinnedIps 旁路
+  assert.match(src, /function _followRedirects\(url, options, redirectCount = 0(?:, ctx)?\)/,
+    '首跳与重定向跳必须共用同一个入口函数');
+  assert.ok(!/function _followRedirects\([^)]*pinnedIps/.test(src),
+    '_followRedirects 不得再有 pinnedIps 旁路参数');
   assert.match(src, /if \(err\.ssrfBlocked\) return false;/,
     'SSRF 拦截不得落进重试通道');
 });

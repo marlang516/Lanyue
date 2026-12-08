@@ -51,6 +51,7 @@ function build(map, opts = {}) {
     sourceHealth: health,
     fallbackEnabled: opts.fallbackEnabled,
     switchDeadlineMs: opts.switchDeadlineMs,
+    resolveDeadlineMs: opts.resolveDeadlineMs,
   });
   return { svc, health, getUrl, findCalls };
 }
@@ -187,4 +188,19 @@ test('总开关关闭且没有显式 allowToggle 时，avoidSource 不擅自搜�
   assert.equal(findCalls.length, 0);
   assert.ok(!r.url);
   assert.match(String(r.error), /没有其他可用音源/);
+});
+
+test('普通取流卡住也会在总期限返回，而不是一直挂着', async () => {
+  const { svc } = build({}, {
+    resolveDeadlineMs: 40,
+    getUrl: () => new Promise(() => {}),
+  });
+  const started = Date.now();
+  const r = await Promise.race([
+    svc.resolve(SONG, 'standard'),
+    new Promise((resolve) => setTimeout(() => resolve({ error: 'TEST_STILL_PENDING' }), 400)),
+  ]);
+  assert.ok(Date.now() - started < 400);
+  assert.equal(r.error, '暂无法获取音源，请稍后重试');
+  assert.ok(!r.url);
 });

@@ -34,6 +34,7 @@ function getCandidateSources() {
   return _candidateSources;
 }
 const SEARCH_TIMEOUT_MS = 15000;
+let searchTimeoutMs = SEARCH_TIMEOUT_MS;
 const NEGATIVE_TTL_MS = 60 * 1000; // 失败结果缓存时长
 const CACHE_MAX = 200;             // LRU 上限
 
@@ -106,38 +107,99 @@ function normalizeArtists(s) {
     .join(',');
 }
 
-// 版本装饰词（规范化后形态）：歌名尾部的 live/dj/伴奏 等不算歌名差异
+// 版本装饰词：只认分隔符或括号后面的整段标记，不在归一后按后缀硬剥。
+// 「Alive」归一成 alive 再剥 live 会剩 a，titleHit('Alive','A') 会误中。
 const VERSION_TAILS = [
   'live', 'djversion', 'dj', 'remix', 'cover', '伴奏', '纯音乐', '纯音乐版',
   'instrumental', 'accompaniment', 'mv', 'mv修复版', '4k修复版', '4k', 'hires',
   'flac', '修复版', '完整版', 'mv版', '版',
 ];
-function stripVersionTail(n) {
-  let out = n;
-  for (const w of VERSION_TAILS) {
-    const re = new RegExp(w + '$');
-    while (re.test(out)) out = out.replace(re, '');
+const VERSION_MODIFIERS = ['版本', '版'];
+const MIN_VERSION_CORE = 2;
+
+function phraseIsVersion(phrase, tails, modifiers) {
+  const n = normalizeName(phrase);
+  if (!n) return false;
+  const set = new Set(tails || []);
+  if (set.has(n)) return true;
+  const mods = (modifiers && modifiers.length ? modifiers : VERSION_MODIFIERS)
+    .slice()
+    .sort((a, b) => b.length - a.length);
+  for (const mod of mods) {
+    if (n.endsWith(mod) && n.length > mod.length && set.has(n.slice(0, -mod.length))) return true;
   }
-  return out;
+  return false;
+}
+
+/** 反复剥掉末尾「(Live)」「- 伴奏」「[DJ版]」这类标记。剥不动就停。 */
+function peelVersionMarks(raw, tails, modifiers) {
+  let s = String(raw || '').trim();
+  for (let i = 0; i < 4; i++) {
+    const bracket = s.match(/^(.*?)[ \t\u3000]*[（([【]([^（）()[\]【】]{1,40})[）)\]】][ \t\u3000]*$/);
+    if (bracket && phraseIsVersion(bracket[2], tails, modifiers)) {
+      s = bracket[1].trim();
+      continue;
+    }
+    const seps = /[-–—~～|｜/／:：]/g;
+    let last = null;
+    let m;
+    while ((m = seps.exec(s))) last = m;
+    if (!last) {
+      // 空白也是分隔符：「晴天 高音质」。没有空白分隔时不剥，避免 Alive→a。
+      const spaced = s.match(/^(.*\S)[ \t\u3000]+(\S{1,40})$/);
+      if (spaced && phraseIsVersion(spaced[2], tails, modifiers)) {
+        s = spaced[1].trim();
+        continue;
+      }
+      break;
+    }
+    const phrase = s.slice(last.index + last[0].length).trim();
+    if (!phrase || phrase.length > 40 || !phraseIsVersion(phrase, tails, modifiers)) break;
+    s = s.slice(0, last.index).trim();
+  }
+  return s;
 }
 
 /**
- * 歌名比较：全等，或剥掉版本装饰词后全等（「晴天live」≡「晴天」）。
- * 剥完必须全等——不做子串包含，防「晴天」误配「晴天娃娃」。
+ * 比较用的歌名核。剥离只发生在分隔符/括号之后；剥完过短（不足 2 个字符）
+ * 不采纳，退回未剥离的归一串，避免「A (Live)」被收成单字母后误配。
+ */
+function normalizedVersionCore(raw, tails, modifiers) {
+  const original = String(raw || '').trim();
+  const list = tails || VERSION_TAILS;
+  const mods = modifiers || VERSION_MODIFIERS;
+  const peeled = peelVersionMarks(original, list, mods);
+  const normRaw = normalizeName(original);
+  const normPeeled = normalizeName(peeled);
+  if (peeled !== original && normPeeled.length < MIN_VERSION_CORE) return normRaw;
+  return normPeeled || normRaw;
+}
+
+/**
+ * 歌名比较：全等，或剥掉括号/分隔符后的版本标记再全等（「晴天 (Live)」≡「晴天」）。
+ * 剥完必须全等——不做子串包含，也不剥粘在词里的 live（Alive ≠ A）。
  */
 function titleHit(songTitle, candTitle) {
-  const a = stripVersionTail(normalizeName(songTitle));
-  const b = stripVersionTail(normalizeName(candTitle));
+  const a = normalizedVersionCore(songTitle);
+  const b = normalizedVersionCore(candTitle);
   return !!a && !!b && a === b;
+}
+
+function durationRelation(song, cand) {
+  const a = Number(song && song.duration);
+  const b = Number(cand && cand.duration);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return 'unknown';
+  return Math.abs(a - b) <= 5000 ? 'ok' : 'mismatch';
 }
 
 /**
  * 匹配打分：
  *   3 = 歌名+歌手+时长(±5s) 全中（最强）
- *   2 = 歌名+歌手；或歌名+时长且歌手信息缺失（原歌无歌手字段）
- *   1 = 仅歌名+时长但歌手明确不同（翻唱/翻奏典型特征，不采纳）
- *   0 = 不匹配 / 仅歌名同
- * 门槛：>=2 采纳（仅歌名同、或同名同长但歌手不同的翻唱风险过高）
+ *   2 = 歌名+歌手且缺时长；或歌名+时长且歌手信息缺失
+ *   1 = 仅歌名；或歌手不同；或两侧时长都有但不容（不采纳）
+ *   0 = 不匹配
+ * 门槛：>=2 采纳。两侧时长都已知时必须相容，与 isCrossSourceSameSong 对齐；
+ * 缺时长仍按原来的歌名+歌手给 2 分（咪咕等源没有时长）。
  */
 function matchScore(song, cand) {
   const t = titleHit(song.title, cand.title);
@@ -145,14 +207,14 @@ function matchScore(song, cand) {
   const bothArtists = song.artist && cand.artist;
   const a = bothArtists
     && normalizeArtists(song.artist) === normalizeArtists(cand.artist);
-  const d = song.duration && cand.duration
-    && Math.abs(song.duration - cand.duration) <= 5000;
-  if (a && d) return 3;
+  const d = durationRelation(song, cand);
+  if (a && d === 'ok') return 3;
+  if (a && d === 'mismatch') return 1;
   if (a) return 2;
   // 歌手明确不同：同名同长也大概率是翻唱，只给 1 分
   if (bothArtists && !a) return 1;
   // 一侧无歌手信息：用时长兜底
-  if (d) return 2;
+  if (d === 'ok') return 2;
   return 1;
 }
 
@@ -228,13 +290,23 @@ async function findMatchedCandidates(deps, song) {
 
   const p = (async () => {
     const keyword = orig.artist ? `${orig.title} ${orig.artist}` : orig.title;
-    const withTimeout = (pr) => Promise.race([
-      pr,
-      new Promise(r => setTimeout(() => r([]), SEARCH_TIMEOUT_MS)),
-    ]);
+    const withTimeout = (pr) => {
+      let timer = null;
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true, value: [] }), searchTimeoutMs);
+      });
+      const work = Promise.resolve(pr).then(
+        (value) => ({ timedOut: false, value: Array.isArray(value) ? value : [] }),
+        () => ({ timedOut: false, value: [] }),
+      );
+      return Promise.race([work, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    };
 
     const sources = getCandidateSources().filter(s => s !== song.source);
-    const results = await Promise.allSettled(
+    let anyTimeout = false;
+    const settled = await Promise.all(
       sources.map(src => withTimeout(
         Promise.resolve(deps.searchFn(src, keyword)).catch(e => {
           logger.warn(`[matchMusic] ${src} 搜索失败:`, e && e.message);
@@ -242,10 +314,16 @@ async function findMatchedCandidates(deps, song) {
         })
       ))
     );
-
-    const flat = results.flatMap(r => (r.status === 'fulfilled' ? r.value : []) || []);
+    const flat = [];
+    for (const item of settled) {
+      if (item && item.timedOut) anyTimeout = true;
+      else if (item && Array.isArray(item.value)) flat.push(...item.value);
+    }
     const candidates = filterCandidates(flat, orig, deps.hasCookie);
-    cachePut(key, { candidates, at: Date.now(), negative: candidates.length === 0 });
+    // 有源超时说明这份结果是残的，写进 10 分钟缓存会把后来恢复的源挡住。
+    if (!anyTimeout) {
+      cachePut(key, { candidates, at: Date.now(), negative: candidates.length === 0 });
+    }
     return candidates;
   })().finally(() => { _inflight.delete(key); });
 
@@ -257,6 +335,11 @@ async function findMatchedCandidates(deps, song) {
 function _resetForTest() {
   _inflight.clear();
   _cache.clear();
+  searchTimeoutMs = SEARCH_TIMEOUT_MS;
+}
+
+function _setSearchTimeoutForTest(ms) {
+  searchTimeoutMs = Number(ms) > 0 ? Number(ms) : SEARCH_TIMEOUT_MS;
 }
 
 module.exports = {
@@ -268,5 +351,7 @@ module.exports = {
   // getter：解构时求值并触发平台加载；保持数组形态以兼容既有 .includes/.length 断言
   get CANDIDATE_SOURCES() { return getCandidateSources(); },
   splitBiliTitle,
+  normalizedVersionCore,
   _resetForTest,
+  _setSearchTimeoutForTest,
 };

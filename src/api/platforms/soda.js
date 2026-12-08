@@ -48,6 +48,19 @@ const { asSong } = require('../songShape');
 const { testAudioLink } = require('../request');
 const logger = require('../../utils/logger');
 
+async function readSearchJson(url, options) {
+  if (typeof request.consumeSearchBody === 'function') {
+    return request.consumeSearchBody(url, options);
+  }
+  const result = await request(url, options);
+  if (result == null || typeof result !== 'object') {
+    const err = new Error('搜索失败：响应不是对象');
+    err.code = 'BAD_SEARCH_PAYLOAD';
+    throw err;
+  }
+  return result;
+}
+
 const SEARCH_HOST = 'https://api.qishui.com';
 const SHARE_HOST = 'https://music.douyin.com';
 const REFERER = 'https://music.douyin.com/';
@@ -154,7 +167,7 @@ async function sodaSearch(keyword, page = 1) {
     count: String(PAGE_SIZE),
     _rticket: String(Date.now()),
   });
-  const res = await request(`${SEARCH_HOST}/luna/search/track?${query}`, {
+  const res = await readSearchJson(`${SEARCH_HOST}/luna/search/track?${query}`, {
     headers: SEARCH_HEADERS,
     timeout: 10000,
   });
@@ -235,6 +248,7 @@ async function fetchShare(trackId) {
       },
       timeout: 10000,
       retries: 1,
+      maxBytes: 8 * 1024 * 1024,
     },
   );
   const meta = extractRouterData(html);

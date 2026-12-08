@@ -417,3 +417,16 @@ test('fanOut + searchRaw: 抛错平台 ok=false，正常平台 ok=true 且结果
   assert.deepStrictEqual(results[0].value, [{ id: 'g1' }]);
   assert.strictEqual(results[1].value, null);
 });
+
+test('fanOut: 单源超过截止记为 ok:false，其它源照常返回', async () => {
+  const gw = createPlatformGateway({ registry: makeRegistry({}) });
+  const started = Date.now();
+  const r = await gw.fanOut(['slow', 'fast'], async (id) => {
+    if (id === 'slow') return new Promise(() => {});
+    return ['ok'];
+  }, { timeoutMs: 40 });
+  assert.ok(Date.now() - started < 1000);
+  assert.deepStrictEqual(r.map((x) => x.ok), [false, true]);
+  assert.deepStrictEqual(r[1].value, ['ok']);
+  assert.strictEqual(r[0].value, null);
+});

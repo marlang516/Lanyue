@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   normalizeName, normalizeArtists, matchScore, isPaidCandidate,
-  findMatchedCandidates, CANDIDATE_SOURCES, _resetForTest,
+  findMatchedCandidates, CANDIDATE_SOURCES, _resetForTest, _setSearchTimeoutForTest,
 } = require('../src/utils/matchMusic');
 
 // ── normalizeName ──────────────────────────────────────
@@ -48,10 +48,17 @@ test('matchScore: 歌名+歌手+时长全中 = 3', () => {
   assert.strictEqual(matchScore(orig, cand), 3);
 });
 
-test('matchScore: 时长差超 5s 降级', () => {
+test('matchScore: 时长差超 5s 不采纳（两侧时长都已知必须相容）', () => {
   const orig = { title: '晴天', artist: '周杰伦', duration: 269000 };
   const cand = { title: '晴天', artist: '周杰伦', duration: 290000 }; // 21s 差
-  assert.strictEqual(matchScore(orig, cand), 2); // 歌名+歌手仍成立
+  assert.strictEqual(matchScore(orig, cand), 1);
+});
+
+test('matchScore: 缺时长仍按歌名+歌手给 2 分', () => {
+  assert.strictEqual(
+    matchScore({ title: '晴天', artist: '周杰伦' }, { title: '晴天', artist: '周杰伦', duration: 269000 }),
+    2,
+  );
 });
 
 test('matchScore: 翻唱——歌名带版本词(规范化后不同名) = 0；纯同名不同歌手 = 1 不达门槛', () => {
@@ -258,12 +265,15 @@ test('titleHit: 版本装饰词剥尾后全等命中，子串/短名不误配', 
   // 书名号拆出核心后 titleHit 走全等
   const split = splitBiliTitle({ id: 'BV3', source: 'bilibili', title: '《搁浅》- 周杰伦', artist: 'UP', duration: 260000 });
   assert.strictEqual(matchScore(split, { title: '搁浅', artist: '周杰伦', duration: 259000 }), 3);
-  // 版本词剥尾：「晴天live」≡「晴天」（歌手同、时长同 → 3 分）
+  // 粘在词干上的 live 不能当版本后缀剥掉
   assert.strictEqual(
-    matchScore({ title: '晴天live', artist: '周杰伦', duration: 270000 }, { title: '晴天', artist: '周杰伦', duration: 269000 }), 3);
-  // 「晴天(DJ Version)」剥尾后仍同歌名，但时长若超出容差只拿歌名+歌手的 2 分
+    matchScore({ title: '晴天live', artist: '周杰伦', duration: 270000 }, { title: '晴天', artist: '周杰伦', duration: 269000 }), 0);
+  // 括号后的 Live 才剥，时长相容 → 3
   assert.strictEqual(
-    matchScore({ title: '晴天 (DJ Version)', artist: '周杰伦', duration: 312000 }, { title: '晴天', artist: '周杰伦', duration: 269000 }), 2);
+    matchScore({ title: '晴天 (Live)', artist: '周杰伦', duration: 270000 }, { title: '晴天', artist: '周杰伦', duration: 269000 }), 3);
+  // 「晴天 (DJ Version)」歌名相同，时长超出容差则不采纳
+  assert.strictEqual(
+    matchScore({ title: '晴天 (DJ Version)', artist: '周杰伦', duration: 312000 }, { title: '晴天', artist: '周杰伦', duration: 269000 }), 1);
   // 子串不误配：「吻」vs「吻别」、「晴天」vs「晴天娃娃」都是 0 分
   assert.strictEqual(matchScore({ title: '吻', artist: 'A', duration: 1 }, { title: '吻别', artist: 'A', duration: 1 }), 0);
   assert.strictEqual(matchScore({ title: '晴天', artist: 'A', duration: 1 }, { title: '晴天娃娃', artist: 'A', duration: 1 }), 0);
@@ -283,4 +293,56 @@ test('findMatchedCandidates: B 站装饰标题（书名号+Hi-Res连字符）匹
   const out = await findMatchedCandidates(deps, song);
   assert.ok(out.length >= 1, `应有候选，实际 ${JSON.stringify(out.map(c => c.source))}`);
   assert.strictEqual(out[0].title, '晴天');
+});
+
+test('titleHit: Alive/Discover/Undercover 不能被后缀硬剥，(Live) 正例仍命中', () => {
+  assert.strictEqual(matchScore(
+    { title: 'Alive', artist: 'A', duration: 180000 },
+    { title: 'A', artist: 'A', duration: 180000 },
+  ), 0);
+  assert.strictEqual(matchScore(
+    { title: 'Discover', artist: 'A', duration: 180000 },
+    { title: 'Dis', artist: 'A', duration: 180000 },
+  ), 0);
+  assert.strictEqual(matchScore(
+    { title: 'Undercover', artist: 'A', duration: 200000 },
+    { title: 'Under', artist: 'A', duration: 200000 },
+  ), 0);
+  assert.strictEqual(matchScore(
+    { title: '晴天 - 伴奏', artist: '周杰伦', duration: 269000 },
+    { title: '晴天', artist: '周杰伦', duration: 270000 },
+  ), 3);
+  assert.strictEqual(matchScore(
+    { title: '晴天 [DJ版]', artist: '周杰伦', duration: 269000 },
+    { title: '晴天', artist: '周杰伦', duration: 320000 },
+  ), 1, '版本标记对上了，但时长不容差不能采纳');
+  // 剥完只剩一个字母时不采纳剥离结果
+  assert.strictEqual(matchScore(
+    { title: 'A (Live)', artist: 'X', duration: 180000 },
+    { title: 'A', artist: 'X', duration: 180000 },
+  ), 0);
+});
+
+test('findMatchedCandidates: 有源超时则本次不写入长缓存', async () => {
+  _resetForTest();
+  _setSearchTimeoutForTest(40);
+  try {
+    let calls = 0;
+    const song = { id: 'to1', source: 'qq', title: '晴天', artist: '周杰伦', duration: 269000 };
+    const deps = {
+      searchFn: (src) => {
+        calls += 1;
+        if (src === 'netease') return new Promise(() => {});
+        return [{ id: src + '1', source: src, title: '晴天', artist: '周杰伦', duration: 269000 }];
+      },
+      hasCookie: () => true,
+    };
+    await findMatchedCandidates(deps, song);
+    const afterFirst = calls;
+    assert.ok(afterFirst > 0);
+    await findMatchedCandidates(deps, song);
+    assert.ok(calls > afterFirst, '超时结果不能占着 10 分钟缓存');
+  } finally {
+    _resetForTest();
+  }
 });

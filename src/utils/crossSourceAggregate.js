@@ -41,7 +41,7 @@
  * 纯函数：不碰 fs / IPC / prefs / 网络（与 qualityPolicy 同一纪律）。
  */
 
-const { normalizeName, normalizeArtists } = require('./matchMusic');
+const { normalizeName, normalizeArtists, normalizedVersionCore } = require('./matchMusic');
 
 /**
  * 时长容差：5 秒（毫秒）
@@ -127,31 +127,12 @@ const VERSION_TAILS = [
 const VERSION_MODIFIERS = ['版', '版本', 'mv', 'officialvideo'];
 
 /**
- * 剥掉歌名尾部的版本装饰词
- *
- * 必须在 **normalizeName 之后** 做：归一会把「七里香 (Live)」压平成
- * 「七里香live」，括号在那一阶段就没了，先剥括号永远剥不到东西。
- * 这里按 matchMusic 的 VERSION_TAILS 思路，改为对归一后的串做尾部剥离，
- * 最多剥两轮（「七里香livered」这类叠词不至于无限递归）。
+ * 版本标记只剥分隔符或括号之后的那一段（「(Live)」「- 伴奏」「[DJ版]」）。
+ * 不能在 normalizeName 之后按后缀硬剥：Alive → a，Discover → dis。
+ * 剥完不足 2 个字符则不采纳，退回原串（见 matchMusic.normalizedVersionCore）。
  */
-function stripVersionTail(normalized) {
-  let out = String(normalized || '');
-  for (let pass = 0; pass < 2; pass++) {
-    const next = VERSION_TAILS.reduce(
-      (acc, tail) => (acc.length > tail.length && acc.endsWith(tail) ? acc.slice(0, -tail.length) : acc),
-      out
-    );
-    if (next === out) break;
-    out = next;
-  }
-  // 版本词之后可能还剩「版 / 版本」这类纯修饰字
-  for (const mod of VERSION_MODIFIERS) {
-    if (out.length > mod.length && out.endsWith(mod)) {
-      out = out.slice(0, -mod.length);
-      break;
-    }
-  }
-  return out;
+function versionCore(raw) {
+  return normalizedVersionCore(raw, VERSION_TAILS, VERSION_MODIFIERS);
 }
 
 /** 歌名：归一后相等，或剥掉尾部版本词后相等（(Live) 不算换曲） */
@@ -160,7 +141,7 @@ function sameTitle(x, y) {
   const b = normalizeName(y);
   if (!a || !b) return false;
   if (a === b) return true;
-  return stripVersionTail(a) === stripVersionTail(b);
+  return versionCore(x) === versionCore(y);
 }
 
 /**
@@ -169,10 +150,10 @@ function sameTitle(x, y) {
  * 关键：桶键必须与判定口径一致。若这里用未剥版本词的 normalizeName，
  * 「七里香」与「七里香 (Live)」会分进不同桶，两两比较永不发生，
  * 判定函数返回 true 也没用——**粗筛比判定更严会把真同曲筛掉**。
- * 所以这里复用 stripVersionTail，与 isCrossSourceSameSong 走同一套口径。
+ * 所以这里复用 versionCore，与 isCrossSourceSameSong 走同一套口径。
  */
 function clusterKey(song) {
-  const t = stripVersionTail(normalizeName(song && song.title));
+  const t = versionCore(song && song.title);
   if (!t) return '';
   return t + '␟' + normalizeArtists(song && song.artist);
 }
@@ -344,7 +325,7 @@ function aggregateAcrossSources(groups, opts = {}) {
   // 「别的平台上是否存在同名的潜在重复」，不去改判定本身。
   const titleBuckets = new Map();
   for (const s of out) {
-    const t = stripVersionTail(normalizeName(s.title));
+    const t = versionCore(s.title);
     if (!t) continue;
     let arr = titleBuckets.get(t);
     if (!arr) { arr = []; titleBuckets.set(t, arr); }

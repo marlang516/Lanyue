@@ -111,6 +111,25 @@ const MAX_REDIRECTS = 5;
 /** 请求超时默认值（ms）：普通 API 请求 / 音频链路探测 */
 const DEFAULT_TIMEOUT_MS = 8000;
 const PROBE_TIMEOUT_MS = 5000;
+/** API 响应体上限。音频不走 request()；分享页 HTML 等大响应由调用方显式加大 maxBytes。 */
+const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+function makeDeadlineError() {
+  return Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' });
+}
+
+/** 绝对总截止：默认覆盖全部重定向跳，且不低于本次 socket 空闲超时。 */
+function deadlineBudget(options) {
+  const idle = options.timeout || DEFAULT_TIMEOUT_MS;
+  if (Number.isFinite(options.deadline) && options.deadline > 0) return options.deadline;
+  return Math.max(idle, idle * (MAX_REDIRECTS + 1));
+}
+
+function bodyBudget(options) {
+  return Number.isFinite(options.maxBytes) && options.maxBytes > 0
+    ? options.maxBytes
+    : DEFAULT_MAX_BODY_BYTES;
+}
 
 /**
  * SSRF 拦截的唯一错误出口。
@@ -141,17 +160,33 @@ function _ssrfBlocked(stage, origin, reason) {
 function _guardHop(url, options, stage, origin) {
   // skipSsrf 仅供本机测试服务器（与 downloader 的 skipSsrfCheck 同约定）
   if (options.skipSsrf) return Promise.resolve({ ips: null });
-  return assertPublicHttpUrl(url).then((g) => {
+  // DNS 上限跟这次请求的空闲超时走，不能比它更短
+  const idle = options.timeout || DEFAULT_TIMEOUT_MS;
+  return assertPublicHttpUrl(url, { dnsTimeoutMs: idle }).then((g) => {
     if (!g.ok) throw _ssrfBlocked(stage, origin, g.reason);
     return { ips: g.ips };
   });
 }
 
 /** 真正发一跳（首跳与重定向跳共用）；pinnedIps 是本跳刚跑过闸口拿到的 IP */
-function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps) {
+function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
   return new Promise((resolve, reject) => {
     const isHttps = parsedUrl.protocol === 'https:';
     const lib = isHttps ? https : http;
+    const maxBytes = bodyBudget(options);
+    let settled = false;
+    const bad = (err) => {
+      if (settled) return;
+      settled = true;
+      if (ctx && ctx.currentReq === req) ctx.currentReq = null;
+      reject(err);
+    };
+    const ok = (val) => {
+      if (settled) return;
+      settled = true;
+      if (ctx && ctx.currentReq === req) ctx.currentReq = null;
+      resolve(val);
+    };
 
     const reqOptions = {
       hostname: parsedUrl.hostname,
@@ -178,44 +213,61 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps) {
         res.resume();
         let nextUrl;
         try { nextUrl = new URL(res.headers.location, url); }
-        catch { return reject(new Error('非法重定向目标')); }
+        catch { return bad(new Error('非法重定向目标')); }
         // C2: 禁止 https→http 协议降级（明文链路会把凭证送出体外）
         if (parsedUrl.protocol === 'https:' && nextUrl.protocol === 'http:') {
-          return reject(new Error(`拒绝协议降级重定向: ${nextUrl.origin}`));
+          return bad(new Error(`拒绝协议降级重定向: ${nextUrl.origin}`));
         }
         // C2: 跨 host 重定向剥离 Cookie/Authorization —— 登录态不随 302 扩散
+        let nextOptions = options;
         if (nextUrl.hostname !== parsedUrl.hostname) {
-          options = { ...options, headers: stripCredentials(options.headers || {}) };
+          nextOptions = { ...options, headers: stripCredentials(options.headers || {}) };
         }
         // M8: 下一跳从 _followRedirects 起步，闸口在那一跳的入口跑 ——
         // 平台直链 302 即可把请求送进内网，入口校验拦不住后续跳。这里不
         // 再单独校验一次：同一条链路上判据只有 _guardHop 一处，首跳/后续跳
         // 不可能走出两套口径（这正是审计 P1-6 指出的缺口）。
-        return _followRedirects(nextUrl.toString(), options, redirectCount + 1)
-          .then(resolve).catch(reject);
+        if (ctx) ctx.currentReq = null;
+        return _followRedirects(nextUrl.toString(), nextOptions, redirectCount + 1, ctx)
+          .then(ok).catch(bad);
       }
       // 收齐字节再整体解码：逐块 chunk.toString() 会把跨分块的多字节 UTF-8
-      // 字符（中文歌名/歌手名）拆成 U+FFFD。
+      // 字符（中文歌名/歌手名）拆成 U+FFFD。超过上限直接毁掉连接，避免把
+      // 大包（或慢速灌水）一直堆在内存里。
       const chunks = [];
-      res.on('data', chunk => chunks.push(chunk));
+      let received = 0;
+      res.on('data', (chunk) => {
+        if (settled) return;
+        received += chunk.length;
+        if (received > maxBytes) {
+          res.destroy();
+          req.destroy();
+          bad(Object.assign(new Error(`响应体超过上限 ${maxBytes} 字节`), { code: 'EBODYLIMIT' }));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('error', (err) => bad(err));
       res.on('end', () => {
+        if (settled) return;
         const data = Buffer.concat(chunks).toString('utf8');
         if (isRetriableStatus(res.statusCode)) {
           // 5xx / 429 → 伪装成错误让外层 retry 捕获
           const err = new Error(`HTTP ${res.statusCode}: ${data.slice(0, 200)}`);
           err.statusCode = res.statusCode;
           err.responseBody = data;
-          return reject(err);
+          return bad(err);
         }
         // 4xx / 3xx（已重定向完）/ 2xx → resolve，调用方按业务判断
-        try { resolve({ status: res.statusCode, data: JSON.parse(data) }); }
-        catch { resolve({ status: res.statusCode, data }); }
+        try { ok({ status: res.statusCode, data: JSON.parse(data) }); }
+        catch { ok({ status: res.statusCode, data }); }
       });
     });
 
-    req.on('error', reject);
+    if (ctx) ctx.currentReq = req;
+    req.on('error', (err) => bad(err));
     // code=ETIMEDOUT 让 isRetriableError 识别：socket 空闲超时值得重试（M4）
-    req.on('timeout', () => { req.destroy(); reject(Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' })); });
+    req.on('timeout', () => { req.destroy(); bad(Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' })); });
 
     if (options.body) req.write(options.body);
     req.end();
@@ -227,14 +279,22 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps) {
  *
  * 校验与连接同源：拿闸口解析出的 IP 钉进 lookup，Host/SNI 仍用原域名。
  */
-function _followRedirects(url, options, redirectCount = 0) {
+function _followRedirects(url, options, redirectCount = 0, ctx) {
   if (redirectCount > MAX_REDIRECTS) {
     return Promise.reject(new Error(`重定向次数超过上限 ${MAX_REDIRECTS}`));
   }
   let parsedUrl;
   try { parsedUrl = new URL(url); } catch (e) { return Promise.reject(new Error('invalid url: ' + url)); }
+  if (ctx && (ctx.expired || Date.now() >= ctx.deadlineAt)) {
+    return Promise.reject(makeDeadlineError());
+  }
   return _guardHop(url, options, redirectCount === 0 ? 'entry' : 'redirect', parsedUrl.origin)
-    .then(({ ips }) => _sendHop(url, options, redirectCount, parsedUrl, ips));
+    .then(({ ips }) => {
+      if (ctx && (ctx.expired || Date.now() >= ctx.deadlineAt)) {
+        return Promise.reject(makeDeadlineError());
+      }
+      return _sendHop(url, options, redirectCount, parsedUrl, ips, ctx);
+    });
 }
 
 /**
@@ -252,33 +312,94 @@ function _followRedirects(url, options, redirectCount = 0) {
 async function request(url, options = {}) {
   const maxRetries = options.retries ?? 1;
   const baseDelay  = options.retryDelay ?? 200;
-  let lastErr = null;
+  const budget = deadlineBudget(options);
+  const deadlineAt = Date.now() + budget;
+  const ctx = { deadlineAt, currentReq: null, expired: false };
+  let timer = null;
+  let raceSettled = false;
+  const gate = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ctx.expired = true;
+      const req = ctx.currentReq;
+      ctx.currentReq = null;
+      if (req && typeof req.destroy === 'function') req.destroy();
+      reject(makeDeadlineError());
+    }, budget);
+  });
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      const result = await _followRedirects(url, options);
-      // 向后兼容：原 request() 直接返回解析后的 JSON/字符串
-      if (result && typeof result === 'object' && 'data' in result && 'status' in result) {
-        _noteHttpStatus(result.status);
-        return result.data;
+  const attemptLoop = async () => {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (ctx.expired || Date.now() >= deadlineAt) throw makeDeadlineError();
+      try {
+        const result = await _followRedirects(url, options, 0, ctx);
+        // 向后兼容：原 request() 直接返回解析后的 JSON/字符串
+        if (result && typeof result === 'object' && 'data' in result && 'status' in result) {
+          _noteHttpStatus(result.status);
+          return result.data;
+        }
+        return result;
+      } catch (err) {
+        lastErr = err;
+        _noteHttpStatus(err && err.statusCode);
+        if (ctx.expired || Date.now() >= deadlineAt) throw err;
+        const isRetriable = isRetriableError(err) || isRetriableStatus(err.statusCode);
+        if (!isRetriable || attempt === maxRetries) {
+          throw err;
+        }
+        // 指数退避：200ms → 600ms → 1800ms
+        const delay = baseDelay * Math.pow(3, attempt);
+        const reason = err.statusCode ? `HTTP ${err.statusCode}` : err.message;
+        logger.warn(`[request] ${redactUrl(url)} 失败 (尝试 ${attempt + 1}/${maxRetries + 1})，${delay}ms 后重试: ${reason}`);
+        await new Promise(r => setTimeout(r, delay));
       }
-      return result;
-    } catch (err) {
-      lastErr = err;
-      _noteHttpStatus(err && err.statusCode);
-      const isRetriable = isRetriableError(err) || isRetriableStatus(err.statusCode);
-      if (!isRetriable || attempt === maxRetries) {
-        throw err;
-      }
-      // 指数退避：200ms → 600ms → 1800ms
-      const delay = baseDelay * Math.pow(3, attempt);
-      const reason = err.statusCode ? `HTTP ${err.statusCode}` : err.message;
-      logger.warn(`[request] ${redactUrl(url)} 失败 (尝试 ${attempt + 1}/${maxRetries + 1})，${delay}ms 后重试: ${reason}`);
-      await new Promise(r => setTimeout(r, delay));
     }
+    // 不会到这里
+    throw lastErr;
+  };
+
+  const loopPromise = attemptLoop().then(
+    (value) => value,
+    (err) => {
+      // race 已经因总截止失败时，迟到的 reject 不能再变成未处理拒绝
+      if (raceSettled) return new Promise(() => {});
+      throw err;
+    },
+  );
+
+  try {
+    return await Promise.race([
+      loopPromise,
+      gate.then((value) => value, (err) => {
+        if (raceSettled) return new Promise(() => {});
+        throw err;
+      }),
+    ]);
+  } finally {
+    raceSettled = true;
+    if (timer) clearTimeout(timer);
+    ctx.currentReq = null;
   }
-  // 不会到这里
-  throw lastErr;
+}
+
+/**
+ * 搜索专用：状态 >= 400，或 body 不是对象（JSON 解析失败落成字符串）都抛错。
+ * 不改 request() 的 resolve 语义——4xx 对取流/歌词仍是「把 body 交还给调用方」。
+ * 平台桩测试会把整个 request 换成函数，那时没有这个方法，平台侧要自己再挡一层非对象。
+ */
+async function consumeSearchBody(url, options = {}) {
+  const { result, lastStatus, error } = await runWithHttpStatusContext(() => request(url, options));
+  if (error) throw error;
+  const st = Number(lastStatus);
+  const badStatus = Number.isFinite(st) && st >= 400;
+  const badBody = result == null || typeof result !== 'object';
+  if (badStatus || badBody) {
+    const err = new Error(`搜索失败: HTTP ${Number.isFinite(st) ? st : 'n/a'}`);
+    if (Number.isFinite(st)) err.statusCode = st;
+    err.code = 'BAD_SEARCH_PAYLOAD';
+    throw err;
+  }
+  return result;
 }
 
 // ── 音频直链预检 ────────────────────────────────────────────
@@ -423,6 +544,9 @@ async function testAudioLink(url, opts = {}) {
 module.exports = request;
 // 挂在 request 函数上（module.exports 保持函数本身，不破坏既有 `request(...)` 调用）
 module.exports.testAudioLink = testAudioLink;
+module.exports.consumeSearchBody = consumeSearchBody;
+module.exports.DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_BODY_BYTES;
+module.exports.DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
 // 取流上下文的旁路状态读取（见文件内「最近一次 HTTP 状态的旁路记录」注释）
 module.exports.runWithHttpStatusContext = runWithHttpStatusContext;
 module.exports.getLastHttpStatus = getLastHttpStatus;

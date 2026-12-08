@@ -12,6 +12,23 @@ const logger = require('../../utils/logger');
 const { asSong } = require('../songShape');
 const { decodeKrc } = require('../../utils/krcCodec');
 
+/**
+ * 搜索响应：优先走 request.consumeSearchBody（状态>=400 或非对象即抛）。
+ * 桩测试会把 request 换成普通函数，那时退回「非对象就抛」，避免 4xx/坏 JSON 被当成 0 首。
+ */
+async function readSearchJson(url, options) {
+  if (typeof request.consumeSearchBody === 'function') {
+    return request.consumeSearchBody(url, options);
+  }
+  const result = await request(url, options);
+  if (result == null || typeof result !== 'object') {
+    const err = new Error('搜索失败：响应不是对象');
+    err.code = 'BAD_SEARCH_PAYLOAD';
+    throw err;
+  }
+  return result;
+}
+
 /** 单曲搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
 const SEARCH_PAGE_SIZE = 30;
 
@@ -50,7 +67,7 @@ function getMid() {
 async function kugouSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
   const url = `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=${SEARCH_PAGE_SIZE}&platform=WebFilter`;
-  const result = await request(url, { timeout: 10000 });
+  const result = await readSearchJson(url, { timeout: 10000 });
   const songs = result?.data?.lists || [];
   return songs.map((s) => asSong({
     title: s.SongName || '',
@@ -245,7 +262,7 @@ async function kugouGetLyricsByTitle(title, artist) {
  */
 async function kugouSearchAlbum(keyword, page = 1) {
   const url = `https://mobilecdn.kugou.com/api/v3/search/album?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=30&sort=1`;
-  const result = await request(url, { timeout: 10000 });
+  const result = await readSearchJson(url, { timeout: 10000 });
   const list = result?.data?.info || [];
   const total = result?.data?.total || 0;
   return {
@@ -272,7 +289,7 @@ async function kugouSearchAlbum(keyword, page = 1) {
  */
 async function kugouSearchSinger(keyword, page = 1) {
   const url = `https://mobilecdn.kugou.com/api/v3/search/singer?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=10`;
-  const result = await request(url, { timeout: 10000 });
+  const result = await readSearchJson(url, { timeout: 10000 });
   const list = Array.isArray(result?.data) ? result.data : (result?.data?.info || []);
   const total = result?.data?.total || list.length;
   return {

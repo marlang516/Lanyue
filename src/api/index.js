@@ -150,8 +150,13 @@ async function searchAlbum(keyword, source = 'qq', page = 1) {
       continue;
     }
     for (const a of r.value.albums) {
-      if (a.mid && seen.has(a.mid)) continue;
-      if (a.mid) seen.add(a.mid);
+      const mid = a && a.mid != null ? String(a.mid).trim() : '';
+      if (mid) {
+        const source = (a && a.source) || r.platform || '';
+        const key = `${source}\u0001${mid}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
       allAlbums.push(a);
     }
   }

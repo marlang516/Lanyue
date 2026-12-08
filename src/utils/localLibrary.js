@@ -22,8 +22,19 @@ const META_CACHE_MAX = 2000;
 async function scanDirectory(dirPath, onProgress) {
   const results = [];
   let scanned = 0;
+  const seenReal = new Set();
 
   async function walk(dir) {
+    let real;
+    try {
+      real = await fsp.realpath(dir);
+    } catch (_e) {
+      // realpath 失败（断开的 junction、权限）只跳过这一支，不中断整次扫描
+      return;
+    }
+    if (seenReal.has(real)) return;
+    seenReal.add(real);
+
     let entries;
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true });
@@ -32,6 +43,8 @@ async function scanDirectory(dirPath, onProgress) {
       return;
     }
     for (const entry of entries) {
+      // 不跟随符号链接。Windows junction 在 Node 24 上也会报成 symbolic link。
+      if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) continue;
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(fullPath);

@@ -15,6 +15,20 @@ const { testAudioLink } = require('../request');
 const logger = require('../../utils/logger');
 const { USER_AGENT } = require('../../utils/userAgent');
 
+/** 见 kugou.readSearchJson：桩没有 consumeSearchBody 时仍拒绝非对象 body。 */
+async function readSearchJson(url, options) {
+  if (typeof request.consumeSearchBody === 'function') {
+    return request.consumeSearchBody(url, options);
+  }
+  const result = await request(url, options);
+  if (result == null || typeof result !== 'object') {
+    const err = new Error('搜索失败：响应不是对象');
+    err.code = 'BAD_SEARCH_PAYLOAD';
+    throw err;
+  }
+  return result;
+}
+
 const HEADERS = { 'User-Agent': USER_AGENT };
 
 /** 单曲搜索每页条数（rn）。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
@@ -46,7 +60,7 @@ async function kuwoSearch(keyword, page = 1) {
     encoding: 'utf8', rformat: 'json', mobi: '1', issubtitle: '1',
     show_copyright_off: '1', pn: String(Math.max(0, page - 1)), rn: String(SEARCH_PAGE_SIZE), all: keyword,
   });
-  const res = await request(`https://www.kuwo.cn/search/searchMusicBykeyWord?${params}`, {
+  const res = await readSearchJson(`https://www.kuwo.cn/search/searchMusicBykeyWord?${params}`, {
     headers: HEADERS,
     timeout: 8000,
   });

@@ -66,6 +66,12 @@ test('sameTitle：归一后相等，(Live) 这类版本后缀不算换曲', () =
   assert.equal(sameTitle('晴天', '晴天（现场版）'), true);
   assert.equal(sameTitle('晴天', '稻香'), false);
   assert.equal(sameTitle('', '晴天'), false);
+  assert.equal(sameTitle('Alive', 'A'), false);
+  assert.equal(sameTitle('Discover', 'Dis'), false);
+  assert.equal(sameTitle('Undercover', 'Under'), false);
+  assert.equal(sameTitle('晴天 - 伴奏', '晴天'), true);
+  assert.equal(sameTitle('晴天 [DJ版]', '晴天'), true);
+  assert.equal(sameTitle('A (Live)', 'A'), false, '剥完过短不采纳');
 });
 
 test('isCrossSourceSameSong：三条件缺一即否', () => {
@@ -237,12 +243,11 @@ test('【误伤闸门】一侧缺歌手 ⇒ 不得标记（判据不全）', () 
 
 // ── 为什么不直接用裸 matchScore 当门槛（回归钉）───────
 
-test('回归：裸 matchScore 对"同名同歌手+时长不符"给 2 分，本模块必须判否', () => {
+test('回归：两侧时长都已知且差很多时，matchScore 不再给 2 分，本模块也判否', () => {
   const { matchScore } = require('../src/utils/matchMusic');
   const a = s('netease', '1', '晴天', '周杰伦', 269000);
   const b = s('qq', '9', '晴天', '周杰伦', 140000);
-  // 这条断言是本模块存在的理由：matchScore 会给 2 分（若拿 >=2 当门槛就会误并）
-  assert.equal(matchScore(a, b), 2, 'matchScore 给 2 分（前提变了本用例要重估）');
+  assert.equal(matchScore(a, b), 1, '时长不容差时换源不采纳');
   assert.equal(isCrossSourceSameSong(a, b), false, '本模块正确判否');
 });
 

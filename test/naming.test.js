@@ -12,6 +12,7 @@ const assert = require('node:assert');
 
 const {
   renderFileName,
+  renderPathSegments,
   allocateDownloadFileName,
   previewTemplate,
   unknownPlaceholders,
@@ -233,4 +234,27 @@ test('naming: previewTemplate 输出稳定（不依赖当前时间）', () => {
   assert.strictEqual(once, twice);
   assert.strictEqual(once, '晴天 - 20260115 [320k] 2003.mp3');
   assert.strictEqual(previewTemplate(DEFAULT_TEMPLATE), '周杰伦 - 晴天.mp3');
+});
+
+test('naming: Windows 保留设备名加下划线（含扩展名主干）', () => {
+  const song = (title) => ({ title, artist: '周杰伦', album: '叶惠美', source: 'netease', id: '1' });
+  assert.strictEqual(renderFileName('{title}', song('CON'), 'mp3'), 'CON_.mp3');
+  assert.strictEqual(renderFileName('{title}', song('con'), 'mp3'), 'con_.mp3');
+  assert.strictEqual(renderFileName('{title}', song('nul'), 'txt'), 'nul_.txt');
+  assert.strictEqual(renderFileName('{title}', song('COM1'), 'mp3'), 'COM1_.mp3');
+  assert.strictEqual(renderFileName('{title}', song('lpt9'), 'flac'), 'lpt9_.flac');
+  assert.strictEqual(renderFileName('{title}', song('concert'), 'mp3'), 'concert.mp3');
+  assert.strictEqual(renderFileName('{title}', song('COM10'), 'mp3'), 'COM10.mp3');
+  assert.deepStrictEqual(
+    renderPathSegments('{artist}', { ...song('x'), artist: 'AUX' }, { now: NOW }),
+    ['AUX_'],
+  );
+  assert.deepStrictEqual(
+    renderPathSegments('{artist}', { ...song('x'), artist: 'nul.txt' }, { now: NOW }),
+    ['nul_.txt'],
+  );
+  assert.deepStrictEqual(
+    renderPathSegments('{artist}', { ...song('x'), artist: 'prn.mp3' }, { now: NOW }),
+    ['prn_.mp3'],
+  );
 });

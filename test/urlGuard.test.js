@@ -255,6 +255,52 @@ test('makePinnedLookup: 端到端真实 HTTP 连接可用', async () => {
 // ── 批④ M6：fe80::/10 全段拦截 ──────────────────────────────
 test('isPrivateIPv6: fe81-fe8f 属链路本地 fe80::/10 必须拦截（此前仅精确匹配 fe80: 前缀）', () => {
   for (const ip of ['fe80::1', 'fe81::1', 'fe8f::abcd', 'fe90::1', 'febf::1']) {
-    assert.strictEqual(isPrivateIPv6(ip), true, `${ip} 属 fe80::/10 应按内网拒绝`);
+  assert.strictEqual(isPrivateIPv6(ip), true, `${ip} 属 fe80::/10 应按内网拒绝`);
+  }
+});
+
+test('isPrivateIPv6: IPv4 兼容 / NAT64 / 6to4 内嵌私网要还原成 IPv4 再判', () => {
+  const { DNS_LOOKUP_TIMEOUT_MS } = _internal;
+  assert.ok(DNS_LOOKUP_TIMEOUT_MS >= 8000, 'DNS 超时不能短于 request 的空闲超时');
+  for (const ip of [
+    '::7f00:1',
+    '::127.0.0.1',
+    '0:0:0:0:0:0:127.0.0.1',
+    '::a00:1',
+    '64:ff9b::7f00:1',
+    '64:ff9b::127.0.0.1',
+    '64:ff9b::c0a8:1',
+    '2002:7f00:1::',
+    '2002:c0a8:1::',
+  ]) {
+    assert.strictEqual(isPrivateIPv6(ip), true, `${ip} 内嵌私网 IPv4，应拒绝`);
+  }
+  for (const ip of [
+    '::808:808',
+    '::8.8.8.8',
+    '64:ff9b::808:808',
+    '64:ff9b::8.8.8.8',
+    '2002:808:808::',
+    '::ffff:8.8.8.8',
+  ]) {
+    assert.strictEqual(isPrivateIPv6(ip), false, `${ip} 内嵌公网 IPv4，应放行`);
+  }
+  // 映射地址仍走原来的 ::ffff: 分支
+  assert.strictEqual(isPrivateIPv6('::ffff:127.0.0.1'), true);
+  assert.strictEqual(isPrivateIPv6('::ffff:7f00:1'), true);
+});
+
+test('assertPublicHttpUrl: DNS 查询挂起时在给定时限内拒绝', async () => {
+  const dns = require('node:dns');
+  const original = dns.promises.lookup;
+  dns.promises.lookup = () => new Promise(() => {});
+  const started = Date.now();
+  try {
+    const r = await assertPublicHttpUrl('https://hung-dns.example/x', { dnsTimeoutMs: 80 });
+    assert.strictEqual(r.ok, false);
+    assert.match(String(r.reason), /DNS|ETIMEOUT|超时/);
+    assert.ok(Date.now() - started < 1000, '不能一直等到默认 8 秒');
+  } finally {
+    dns.promises.lookup = original;
   }
 });
