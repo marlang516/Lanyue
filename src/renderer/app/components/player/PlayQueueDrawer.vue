@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import {
   player, togglePlay, next, prev, seekTo, playSong, removeFromQueue,
-  clearQueue, persistQueue,
+  clearQueue, persistQueue, reorderQueue,
 } from '../../stores/player';
 import { fmtDurationMs, platformName } from '../../core/format';
 import { toast } from '../../core/toast';
@@ -23,9 +23,9 @@ function close(): void {
 }
 
 function playAt(i: number): void {
-  if (!player.queue[i]) return;
-  player.queueIdx = i;
-  playSong(player.queue[i]);
+  const song = player.queue[i];
+  if (!song) return;
+  void playSong(song, { index: i });
   persistQueue();
 }
 
@@ -55,12 +55,7 @@ function onDrop(i: number): void {
   dragIndex.value = -1;
   dragOver.value = -1;
   if (from < 0 || from === i) return;
-  const list = player.queue;
-  const [item] = list.splice(from, 1);
-  list.splice(i, 0, item);
-  if (player.queueIdx === from) player.queueIdx = i;
-  else if (from < player.queueIdx && i >= player.queueIdx) player.queueIdx -= 1;
-  else if (from > player.queueIdx && i <= player.queueIdx) player.queueIdx += 1;
+  reorderQueue(from, i);
   persistQueue();
 }
 function onDragEnd(): void {

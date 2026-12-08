@@ -199,14 +199,16 @@ export async function loadFor(song: SongLike | null | undefined): Promise<void> 
   lyrics.loadedKey = key;
   lyrics.items = [];
   try {
-    const items = await fetchLyricLines(song);
-    lyricCache.set(key, items);
+    const fetched = await fetchLyricLines(song);
+    lyricCache.set(key, fetched.items);
     if (lyrics.loadedKey !== key) return;
-    if (!items.length) {
-      lyrics.error = lyrics.error || t('player.lyricsEmpty');
-    } else {
+    if (fetched.items.length) {
       lyrics.error = '';
-      lyrics.items = items;
+      lyrics.items = fetched.items;
+    } else if (fetched.error) {
+      lyrics.error = fetched.error;
+    } else {
+      lyrics.error = lyrics.error || t('player.lyricsEmpty');
     }
   } catch (e) {
     if (lyrics.loadedKey === key) lyrics.error = errorMessage(e) || t('player.lyricsLoadFailed');
@@ -222,8 +224,8 @@ export async function prefetchLyrics(song: SongLike | null | undefined): Promise
   if (!key || key === ':' || lyricCache.get(key) || lyrics.loadedKey === key || lyricInflight.has(key)) return;
   lyricInflight.add(key);
   try {
-    const items = await fetchLyricLines(song);
-    if (items.length) lyricCache.set(key, items);
+    const fetched = await fetchLyricLines(song);
+    if (fetched.items.length) lyricCache.set(key, fetched.items);
   } catch {
     /* 预热失败不影响正在听的歌 */
   } finally {
@@ -231,8 +233,9 @@ export async function prefetchLyrics(song: SongLike | null | undefined): Promise
   }
 }
 
-async function fetchLyricLines(song: SongLike): Promise<LyricLine[]> {
+async function fetchLyricLines(song: SongLike): Promise<{ items: LyricLine[]; error: string }> {
   let raw: unknown = null;
+  let error = '';
   if (song.filePath) {
     const r = await callSafe<LocalLrcResult | null>('readLocalLrc', [song.filePath], null);
     const lrc = (r && (r.lrc || r.content)) || '';
@@ -242,9 +245,9 @@ async function fetchLyricLines(song: SongLike): Promise<LyricLine[]> {
       'getLyrics', [song.id, song.source, song.title, song.artist], null,
     );
     raw = r;
-    if (!(r && r.lrc) && r && r.error && lyrics.loadedKey === lyricKey(song)) lyrics.error = r.error;
+    if (!(r && r.lrc) && r && r.error) error = String(r.error);
   }
-  return linesFromLyricResult(raw);
+  return { items: linesFromLyricResult(raw), error };
 }
 
 /** 从 unknown 异常里取可读文案（等价于 `(e && e.message) || 兜底`） */

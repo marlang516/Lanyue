@@ -90,12 +90,14 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     if (!('mediaSession' in navigator)) return;
     if (changed) {
       try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: song?.title || t('player.playing'),
-          artist: song?.artist || '',
-          album: song?.album || '',
-          artwork: song?.cover ? [{ src: song.cover }] : [],
-        });
+        navigator.mediaSession.metadata = song
+          ? new MediaMetadata({
+            title: song.title || t('player.playing'),
+            artist: song.artist || '',
+            album: song.album || '',
+            artwork: song.cover ? [{ src: song.cover }] : [],
+          })
+          : null;
       } catch (_e) { /* 部分环境不支持 artwork */ }
     }
     try {
@@ -169,10 +171,10 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
       time: `${fmtClock(player.progress)} / ${fmtClock(player.duration)}`,
     };
     if (changed) {
-      payload.title = song ? song.title : t('player.playing');
-      payload.artist = song ? (song.artist || t('pl.row.unknownArtist')) : '—';
+      payload.title = song ? song.title : '';
+      payload.artist = song ? (song.artist || t('pl.row.unknownArtist')) : '';
       payload.cover = song?.cover || '';
-      payload.quality = player.quality;
+      payload.quality = song ? player.quality : '';
     }
     void callSafe('syncMiniPlayer', [payload], null);
 
@@ -190,8 +192,12 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
       dl.rate = Number(player.rate) || 1;
     }
     if (shouldAttachDesktopLyrics(changed, player.playing)) {
-      dl.lyrics = forDesktop();
+      dl.lyrics = song ? forDesktop() : [];
       dl.title = song?.title || '';
+      if (!song) {
+        dl.artist = '';
+        dl.cover = '';
+      }
     }
     void callSafe('syncDesktopLyric', [dl], null);
 
@@ -205,7 +211,9 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
   }
 
   function markOutputDirty(): void {
-    _lastSyncedKey = '';
+    // 空曲的 songKey 也是 ''。写成空串的话，紧接着的同步会以为「没变」，
+    // 迷你窗、桌面歌词和媒体键就还留着上一首的标题封面。
+    _lastSyncedKey = OUTPUT_UNSYNCED;
   }
 
   function setDesktopStage(on: boolean): void {
