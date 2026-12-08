@@ -36,7 +36,7 @@ import {
   switchSourceDeadlineMs,
   switchSourceOptions,
 } from '../core/playerSourceBadge';
-import { call, callSafe, on } from '../core/bridge';
+import { call, callSafe } from '../core/bridge';
 import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
 import type { Song } from '../core/song';
@@ -45,12 +45,9 @@ import { pickHeartbeatSongs, slimHeartbeatSong } from '../core/heartbeatPick';
 import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
 import { toast } from '../core/toast';
 import { t } from '../core/translate';
-import { lyrics as lyricsState, loadFor as loadLyricsFor, forDesktop, activeLineIndex } from './lyrics';
-import {
-  lyricDisplaySeconds,
-  shouldAttachDesktopLyrics,
-  stepLyricPerformance,
-} from '../core/lyricMotion.js';
+import { loadFor as loadLyricsFor } from './lyrics';
+import { createOutputSync } from '../core/outputSync';
+import type { OutputSyncDeps } from '../core/outputSync';
 import { COVER_PARTICLES_PREF_KEY } from '../core/coverParticles.js';
 import {
   DESKTOP_SPECTRUM_SAMPLE_MS,
@@ -59,7 +56,6 @@ import {
   shapeBands,
 } from '../core/spectrumAtmosphere.js';
 import type {
-  DesktopLyricLine,
   PlayMode,
   PlayQueueSnapshot,
 } from './types';
@@ -277,8 +273,8 @@ function commitCrossfadeSong(song: Song, index: number, el: HTMLAudioElement | n
   publishNotedSource(song);
   void loadLyricsFor(song);
   addRecent(song);
-  _lastSyncedKey = '';
-  syncOutputs(true);
+  output.markOutputDirty();
+  output.syncOutputs(true);
   // 按住即将成为当前的这首，避免预取表把它当成「不再是邻居」拆掉。
   armNeighbors(song);
 }
@@ -340,8 +336,8 @@ function collapseCrossfade(keep: 'from' | 'to' | 'none', opts: { pause?: boolean
       player.current = session.fromSong;
       if (idx >= 0) player.queueIdx = idx;
       player.progress = keepEl.currentTime || 0;
-      _lastSyncedKey = '';
-      syncOutputs(true);
+      output.markOutputDirty();
+      output.syncOutputs(true);
     } else if (idx >= 0) {
       player.queueIdx = idx;
     }
@@ -422,7 +418,7 @@ function createBoundAudio(): HTMLAudioElement {
     if (xfade && xfade.metaSwapped && a === xfade.toEl) {
       player.progress = a.currentTime || 0;
       if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
-      syncOutputs();
+      output.syncOutputs();
       return;
     }
     if (a !== activeEl) return;
@@ -432,7 +428,7 @@ function createBoundAudio(): HTMLAudioElement {
     if (owned !== curKey) return;
     player.progress = a.currentTime || 0;
     if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
-    syncOutputs();
+    output.syncOutputs();
     maybeAutoCrossfade(a);
   });
   a.addEventListener('play', () => {
@@ -440,7 +436,7 @@ function createBoundAudio(): HTMLAudioElement {
     if (xfade && a === xfade.fromEl) return;
     if (a !== activeEl) return;
     player.playing = true;
-    syncOutputs(true);
+    output.syncOutputs(true);
   });
   a.addEventListener('pause', () => {
     if (handoffSeal) return;
@@ -448,7 +444,7 @@ function createBoundAudio(): HTMLAudioElement {
     if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
     if (a !== activeEl) return;
     player.playing = false;
-    syncOutputs(true);
+    output.syncOutputs(true);
   });
   a.addEventListener('ended', () => {
     if (handoffSeal) return;
@@ -473,7 +469,7 @@ function createBoundAudio(): HTMLAudioElement {
     player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
     player.playing = false;
   });
-  bindMediaHandlers();
+  output.bindMediaHandlers();
   return a;
 }
 
@@ -677,255 +673,39 @@ function armNeighbors(hold: Song | null): void {
   });
 }
 
-function fmtClock(s: number): string {
-  const v = Math.max(0, Math.floor(Number(s) || 0));
-  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
-}
+const outputLate: OutputSyncDeps = {
+  next: (auto) => next(auto),
+  prev: () => prev(),
+  togglePlay: () => togglePlay(),
+  seekTo: (seconds) => seekTo(seconds),
+  syncSpectrumFeed: () => syncSpectrumFeed(),
+};
 
-/* ── 外部窗口 / 系统集成同步 ─────────────────────────────── */
+const output = createOutputSync(player, outputLate);
 
-let _lastSyncAt = 0;
-let _lastSyncedKey = '';
-/**
- * 与任何 songKey 都不同（无歌时的键是空串）。
- * 窗口刚打开时用它清游标，下一次同步一定会带上标题、封面和整份歌词。
- */
-const OUTPUT_UNSYNCED = '\u0000';
-
-function currentLineText(): string {
-  // 与全屏 / 发现页舞台同一套：偏移 + 光带提前量。
-  const idx = activeLineIndex(
-    lyricsState.items,
-    lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
-  );
-  return idx >= 0 ? (lyricsState.items[idx]?.text || '') : '';
-}
-
-function updateMediaSession(song: Song | null, changed: boolean): void {
-  if (!('mediaSession' in navigator)) return;
-  if (changed) {
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: song?.title || t('player.playing'),
-        artist: song?.artist || '',
-        album: song?.album || '',
-        artwork: song?.cover ? [{ src: song.cover }] : [],
-      });
-    } catch (_e) { /* 部分环境不支持 artwork */ }
-  }
-  try {
-    navigator.mediaSession.playbackState = player.playing ? 'playing' : (song ? 'paused' : 'none');
-  } catch (_e) { /* 部分环境不允许写 playbackState */ }
-}
-
-let _mediaHandlersBound = false;
-function bindMediaHandlers(): void {
-  if (_mediaHandlersBound || !('mediaSession' in navigator)) return;
-  _mediaHandlersBound = true;
-  const set = (action: MediaSessionAction, fn: MediaSessionActionHandler): void => {
-    try { navigator.mediaSession.setActionHandler(action, fn); } catch (_e) { /* 动作不支持 */ }
-  };
-  set('play', () => togglePlay());
-  set('pause', () => togglePlay());
-  set('nexttrack', () => next());
-  set('previoustrack', () => prev());
-  set('seekto', (d) => {
-    if (d && d.seekTime != null && Number.isFinite(d.seekTime)) seekTo(d.seekTime);
-  });
-}
-
-/** 迷你播放器载荷（changed 时才附加元信息） */
-interface MiniPlayerPayload {
-  playing: boolean;
-  progress: number;
-  lyric: string;
-  time: string;
-  title?: string;
-  artist?: string;
-  cover?: string;
-  quality?: string;
-}
-
-/** 桌面歌词载荷（changed 时才附加整份歌词；舞台投射多带封面和播放态） */
-interface DesktopLyricPayload {
-  currentTime: number;
-  lyrics?: DesktopLyricLine[];
-  title?: string;
-  artist?: string;
-  cover?: string;
-  stage?: boolean;
-  playing?: boolean;
-  rate?: number;
-  /** 封面微尘开关。不附带歌词正文。 */
-  coverParticles?: boolean;
-  /** 舞台频谱开关。频域柱另走抽样，不附带歌词正文。 */
-  spectrumAtmosphere?: boolean;
-}
-
-/** 播放态推进一步歌词轨。暂停不建行。 */
-function stepLyricTrackNow(nowMs?: number): void {
-  const now = Number.isFinite(nowMs)
-    ? Number(nowMs)
-    : (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const items = lyricsState.items;
-  stepLyricPerformance({
-    sourceKey: lyricsState.loadedKey,
-    playing: player.playing,
-    items,
-    duration: player.duration > 0 ? player.duration : undefined,
-    nowMs: now,
-    focusIndex: activeLineIndex(items, lyricDisplaySeconds(player.progress, lyricsState.offsetMs)),
-    reason: player.playing ? 'show' : 'pause',
-  });
-}
-
-let lyricPerfLoop = false;
-
-/** 全屏页和舞台不在时也分帧建行。暂停只停住，不重做整轨。 */
-function ensureLyricPerformanceLoop(): void {
-  const raf = globalThis.requestAnimationFrame;
-  if (lyricPerfLoop || typeof raf !== 'function') return;
-  lyricPerfLoop = true;
-  const tick = (now: number): void => {
-    if (!lyricPerfLoop) return;
-    stepLyricTrackNow(now);
-    raf(tick);
-  };
-  raf(tick);
-}
-
-/**
- * 托盘 / 迷你播放器 / 桌面歌词三处同步。
- * 每帧只推播放态与进度；元信息与整份歌词只在换歌或歌词就绪时推。
- */
-function syncOutputs(force = false): void {
-  stepLyricTrackNow();
-  const now = Date.now();
-  if (!force && now - _lastSyncAt < 300) return;
-  _lastSyncAt = now;
-
-  const song = player.current;
-  const key = song ? songKey(song) : '';
-  const changed = key !== _lastSyncedKey;
-
-  void callSafe('trayUpdatePlayState', [{
-    isPlaying: player.playing,
-    title: song?.title || '',
-    artist: song?.artist || '',
-  }], null);
-
-  const payload: MiniPlayerPayload = {
-    playing: player.playing,
-    progress: player.duration ? (player.progress / player.duration) * 100 : 0,
-    lyric: currentLineText(),
-    time: `${fmtClock(player.progress)} / ${fmtClock(player.duration)}`,
-  };
-  if (changed) {
-    payload.title = song ? song.title : t('player.playing');
-    payload.artist = song ? (song.artist || t('pl.row.unknownArtist')) : '—';
-    payload.cover = song?.cover || '';
-    payload.quality = player.quality;
-  }
-  void callSafe('syncMiniPlayer', [payload], null);
-
-  const dl: DesktopLyricPayload = {
-    // 桌面窗自己的 locate / 逐字高亮吃这个秒数。
-    // 与全屏、发现页舞台共用 lyricDisplaySeconds（用户偏移 + 光带提前量），
-    // 不然改偏移或开舞台投桌面时三处会对不上句。
-    currentTime: lyricDisplaySeconds(player.progress, lyricsState.offsetMs),
-    stage: player.desktopStage,
-    coverParticles: player.coverParticles,
-    spectrumAtmosphere: player.spectrumAtmosphere,
-  };
-  // 舞台那一份要封面和播放态。歌词正文仍只在换歌时附上。
-  if (player.desktopStage) {
-    dl.cover = song?.cover || '';
-    dl.artist = song?.artist || '';
-    dl.title = song?.title || '';
-    dl.playing = player.playing;
-    dl.rate = Number(player.rate) || 1;
-  }
-  // 暂停和恢复同一首都不重发整轨，桌面窗口留着已经建好的行。
-  if (shouldAttachDesktopLyrics(changed, player.playing)) {
-    dl.lyrics = forDesktop();
-    dl.title = song?.title || '';
-  }
-  void callSafe('syncDesktopLyric', [dl], null);
-
-  if (changed) _lastSyncedKey = key;
-  updateMediaSession(song, changed);
-}
-
-/**
- * 桌面歌词 / 迷你播放器刚打开时要全量状态。
- * 只推进度时透明窗口看起来像按钮没反应。
- */
 export function forceSyncOutputs(): void {
-  _lastSyncedKey = OUTPUT_UNSYNCED;
-  syncOutputs(true);
+  output.forceSyncOutputs();
 }
 
-/** 把播放舞台铺到现有的桌面歌词窗上。关掉时主窗口恢复全价绘制。 */
 export function setDesktopStage(on: boolean): void {
-  const next = !!on;
-  player.desktopStage = next;
-  syncSpectrumFeed();
-  if (next) {
-    void callSafe('openDesktopLyric', ['stage'], null).then(() => forceSyncOutputs());
-    return;
-  }
-  void callSafe('openDesktopLyric', ['off'], null);
+  output.setDesktopStage(on);
 }
 
-/** 打开桌面歌词条。若舞台正在投射，先收回便宜档，再把同一扇窗收成歌词条。 */
 export function openDesktopLyricWindow(): void {
-  player.desktopStage = false;
-  syncSpectrumFeed();
-  void callSafe('openDesktopLyric', ['lyric'], null).then(() => forceSyncOutputs());
+  output.openDesktopLyricWindow();
 }
 
-let _outputSyncReady = false;
-
-/**
- * 订阅一次：窗口打开后的全量回推，以及迷你播放器上的上一首 / 下一首 / 播放。
- * 主进程在页面 load 完成时才来要状态，订晚了首帧就只剩进度。
- */
 export function initOutputSync(): void {
-  if (_outputSyncReady) return;
-  _outputSyncReady = true;
-  ensureLyricPerformanceLoop();
-  on('onSyncDesktopLyric', (data?: { closed?: boolean }) => {
-    if (data && data.closed) {
-      player.desktopStage = false;
-      syncSpectrumFeed();
-      return;
-    }
-    forceSyncOutputs();
-  });
-  on('onSyncMiniPlayer', () => forceSyncOutputs());
-  on('onMiniNext', () => next());
-  on('onMiniPrev', () => prev());
-  on('onMiniTogglePlay', () => togglePlay());
+  output.initOutputSync();
 }
 
-// 歌词异步到达：强制重推整份歌词给桌面歌词窗口
-watch(() => lyricsState.items, () => {
-  _lastSyncedKey = '';
-  syncOutputs(true);
-});
-
-// 播放态变化立即同步（不等 timeupdate）
-watch(() => player.playing, () => {
-  syncOutputs(true);
-  syncSpectrumFeed();
-  if (player.playing && player.spectrumAtmosphere) primeSoundingAnalyser();
-});
-watch(() => player.coverParticles, () => {
-  if (_outputSyncReady) syncOutputs(true);
-});
-watch(() => player.spectrumAtmosphere, () => {
-  if (_outputSyncReady) syncOutputs(true);
-  syncSpectrumFeed();
+output.installWatches({
+  onPlaying: () => {
+    syncSpectrumFeed();
+    if (player.playing && player.spectrumAtmosphere) primeSoundingAnalyser();
+  },
+  onCoverParticles: () => {},
+  onSpectrum: () => syncSpectrumFeed(),
 });
 
 /** 设置队列与当前项，不开始播放。已经在播时顺手预取新的邻居。 */

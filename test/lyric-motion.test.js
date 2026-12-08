@@ -30,6 +30,9 @@ const LYRICS_TS = fs.readFileSync(
 const PLAYER_TS = fs.readFileSync(
   path.join(ROOT, 'src/renderer/app/stores/player.ts'), 'utf8',
 );
+const OUTPUT_SYNC_TS = fs.readFileSync(
+  path.join(ROOT, 'src/renderer/app/core/outputSync.ts'), 'utf8',
+);
 
 async function fresh() {
   return import('../src/renderer/app/core/lyricMotion.js?tc=' + Math.random());
@@ -218,8 +221,9 @@ test('接线：全屏歌词走这份判定，桌面同步不另写二分，光�
   assert.match(LYRICS_TS, /export \{ activeLineIndex \} from '\.\.\/core\/lyricMotion\.js'/);
   assert.match(LYRICS_TS, /linesFromLyricResult\(raw\)/);
   assert.match(LYRICS_TS, /words: \[\]/, '桌面歌词继续交空的 words，不把逐字时间送过去');
-  assert.match(PLAYER_TS, /activeLineIndex/);
+  assert.match(OUTPUT_SYNC_TS, /activeLineIndex/);
   assert.doesNotMatch(PLAYER_TS, /while \(lo <= hi\)/, '播放器里不能再复制一份行号二分');
+  assert.doesNotMatch(OUTPUT_SYNC_TS, /while \(lo <= hi\)/, '桌面同步不能再复制一份行号二分');
   assert.match(PANE, /resolveLyricFrame/);
   assert.match(PANE, /projectPlayhead/);
   assert.match(PANE, /resolveWordStates|resolveWordSweep/);
@@ -855,6 +859,7 @@ test('全屏光带、播放舞台和桌面歌词接在同一套守卫上', () =>
   const disc = fs.readFileSync(path.join(ROOT, 'src/renderer/app/views/DiscoverView.vue'), 'utf8');
   const desk = fs.readFileSync(path.join(ROOT, 'src/renderer/desktop-lyric.html'), 'utf8');
   const player = fs.readFileSync(path.join(ROOT, 'src/renderer/app/stores/player.ts'), 'utf8');
+  const outputSync = fs.readFileSync(path.join(ROOT, 'src/renderer/app/core/outputSync.ts'), 'utf8');
   const motion = fs.readFileSync(path.join(ROOT, 'src/renderer/app/core/lyricMotion.js'), 'utf8');
   assert.match(PANE, /stepLyricPerformance/);
   assert.match(PANE, /lyricLayoutDecision/);
@@ -862,8 +867,9 @@ test('全屏光带、播放舞台和桌面歌词接在同一套守卫上', () =>
   assert.match(disc, /stepLyricPerformance/);
   assert.doesNotMatch(disc, /releaseLyricShaders/);
   assert.match(disc, /text-overflow:\s*ellipsis/);
-  assert.match(player, /stepLyricPerformance/);
-  assert.match(player, /shouldAttachDesktopLyrics/);
+  assert.match(player, /createOutputSync/);
+  assert.match(outputSync, /stepLyricPerformance/);
+  assert.match(outputSync, /shouldAttachDesktopLyrics/);
   assert.match(desk, /function desktopTrackSignature/);
   assert.match(desk, /sig !== lyricSig/);
   assert.match(motion, /export function desktopTrackSignature/);
