@@ -131,6 +131,20 @@ const SWITCH_DEADLINE_MS = 10000;
  */
 const RESOLVE_DEADLINE_MS = 90000;
 const SWITCH_TIMEOUT_ERROR = '暂无法获取音源，请稍后重试';
+/**
+ * 试听片段负缓存的有效期。
+ * 酷我这类平台对没有版权的歌回一段 11 秒占位片，同一条候选每次都要完整取流
+ * 一遍（实测 9–18s）才判得出来。判出过一次就记住，期间再解析同一首歌时直接跳过。
+ * 只记试听片段：它来自结果元数据，是确定证据；预检判死可能只是 CDN 抖动，不记。
+ */
+const PREVIEW_CLIP_TTL_MS = 10 * 60 * 1000;
+/** 负缓存条目上限，防止长时间运行后无限增长 */
+const PREVIEW_CLIP_MAX_ENTRIES = 500;
+
+/** 合并请求时每个调用方各拿一份浅拷贝，谁改了结果都不影响别人 */
+function copyResult(r) {
+  return (r && typeof r === 'object') ? { ...r } : r;
+}
 
 /**
  * 到期返回 fallback，不等原来的 promise。
@@ -217,6 +231,8 @@ function createResolveTrackService({
   findLocalMatch,
   switchDeadlineMs,
   resolveDeadlineMs,
+  previewClipTtlMs,
+  now,
 } = {}) {
   if (typeof getUrl !== 'function') throw new Error('[ResolveTrack] 必须注入 getUrl');
   if (typeof findCandidates !== 'function') throw new Error('[ResolveTrack] 必须注入 findCandidates');
@@ -230,6 +246,68 @@ function createResolveTrackService({
   const explicitResolveDeadlineMs = Number.isFinite(resolveDeadlineMs) && resolveDeadlineMs >= 0
     ? resolveDeadlineMs
     : RESOLVE_DEADLINE_MS;
+  const clipTtlMs = Number.isFinite(previewClipTtlMs) && previewClipTtlMs >= 0
+    ? previewClipTtlMs
+    : PREVIEW_CLIP_TTL_MS;
+  const clock = typeof now === 'function' ? now : Date.now;
+
+  /**
+   * 试听片段负缓存：平台:id|音质|所请求歌的声明秒数 → 过期时刻。
+   * 键里带声明时长：片段是「相对所请求那首歌」判出来的，同一条音源换一首
+   * 时长不同的歌来请求，结论未必成立（例如它本来就是一首短歌）。
+   */
+  const _previewClips = new Map();
+  function clipKey(id, source, quality, declaredMs) {
+    const sec = Math.floor(Number(declaredMs) / 1000);
+    return `${source}:${id}|${quality || ''}|${Number.isFinite(sec) && sec > 0 ? sec : 0}`;
+  }
+  function isKnownClip(key) {
+    const exp = _previewClips.get(key);
+    if (exp === undefined) return false;
+    if (exp > clock()) return true;
+    _previewClips.delete(key);
+    return false;
+  }
+  function rememberClip(key) {
+    if (clipTtlMs <= 0) return;
+    _previewClips.delete(key);
+    if (_previewClips.size >= PREVIEW_CLIP_MAX_ENTRIES) {
+      const t = clock();
+      for (const [k, exp] of _previewClips) if (exp <= t) _previewClips.delete(k);
+      // 仍然满：丢最早写入的一条（Map 保持插入序）
+      if (_previewClips.size >= PREVIEW_CLIP_MAX_ENTRIES) {
+        _previewClips.delete(_previewClips.keys().next().value);
+      }
+    }
+    _previewClips.set(key, clock() + clipTtlMs);
+  }
+
+  /**
+   * 同一首歌的并发解析合并：key → 进行中的 promise。
+   * 渲染层切歌时会反复重排预取，被丢掉的预取在主进程这边照跑；
+   * 不合并的话同一首歌会同时解析好几遍，互相抢网络，每一路都更慢。
+   */
+  const _inflight = new Map();
+  function inflightKey(rawSong, quality, options) {
+    if (!rawSong || typeof rawSong !== 'object') return '';
+    // 换源回调是每个调用方自己的观察者，合并后后来者收不到事件，这种调用不合并。
+    if (typeof options.onToggleSource === 'function') return '';
+    const song = normalizeSong(rawSong);
+    if (!song.id || !song.source) return '';
+    const alt = rawSong._altSource;
+    return JSON.stringify([
+      song.source,
+      String(song.id),
+      quality || '',
+      typeof options.allowToggleSource === 'boolean' ? options.allowToggleSource : null,
+      avoidSourceOf(options),
+      options.isRefresh === true,
+      alt && alt.source && alt.id ? `${alt.source}:${alt.id}` : '',
+      Number(song.duration) || 0,
+      song.title || '',
+      song.artist || '',
+    ]);
+  }
 
   /** 安全记账：健康度统计失败绝不该影响取流主流程 */
   function record(source, ok) {
@@ -272,7 +350,12 @@ function createResolveTrackService({
    *        （全候选被否决时 resolve 返回的是本源错误）。
    * @returns {Promise<Object|null>} 成功返回结果，失败返回 null（错误由调用方从 result 取）
    */
-  async function trySource(id, source, quality, verify) {
+  async function trySource(id, source, quality, verify, declaredMs) {
+    const ck = verify ? clipKey(id, source, quality, declaredMs) : '';
+    if (ck && isKnownClip(ck)) {
+      logger.log(`[ResolveTrack] ${source} ${PREVIEW_REJECT.reason}（近期已判定，跳过取流）: ${id}`);
+      return { error: `${source} ${PREVIEW_REJECT.reason}`, code: PREVIEW_REJECT.code };
+    }
     try {
       const r = await getUrl(id, source, quality);
       if (isTrackSuccess(r) && verify) {
@@ -286,6 +369,7 @@ function createResolveTrackService({
           reject = await verify(forProbe);
         } catch (_e) { /* 探测自身故障按不定证据处理，不阻断换源 */ }
         if (reject) {
+          if (reject === PREVIEW_REJECT && ck) rememberClip(ck);
           logger.log(`[ResolveTrack] ${source} ${reject.reason}，跳过: ${r.url}`);
           record(source, false);
           return { error: `${source} ${reject.reason}`, code: reject.code };
@@ -349,13 +433,24 @@ function createResolveTrackService({
    * @returns {Promise<import('../../shared/dto').TrackResult>}
    */
   async function resolve(rawSong, quality, options = {}) {
+    const opts = options || {};
+    const key = inflightKey(rawSong, quality, opts);
+    if (key) {
+      const pending = _inflight.get(key);
+      if (pending) return pending.then(copyResult);
+    }
     // 换源按钮用短期限；普通取流也要有总期限，否则卡住的 getUrl / DNS 会一直不返回。
-    const ms = avoidSourceOf(options) ? explicitSwitchDeadlineMs : explicitResolveDeadlineMs;
-    return withDeadline(
-      resolveOnce(rawSong, quality, options),
+    const ms = avoidSourceOf(opts) ? explicitSwitchDeadlineMs : explicitResolveDeadlineMs;
+    const p = withDeadline(
+      resolveOnce(rawSong, quality, opts),
       ms,
       normalizeTrackResult({ error: SWITCH_TIMEOUT_ERROR }),
     );
+    if (!key) return p;
+    _inflight.set(key, p);
+    const clear = () => { if (_inflight.get(key) === p) _inflight.delete(key); };
+    p.then(clear, clear);
+    return p.then(copyResult);
   }
 
   async function resolveOnce(rawSong, quality, options = {}) {
@@ -449,7 +544,7 @@ function createResolveTrackService({
         && allowToggle && alt && alt.source && alt.id && alt.source !== song.source && !hasCookie(song.source)
         && !disabledPlatforms().has(alt.source)
         && !isAvoidedSource(alt.source, avoid)) {
-      const r = await trySource(String(alt.id), alt.source, quality, verifyPreviewClip);
+      const r = await trySource(String(alt.id), alt.source, quality, verifyPreviewClip, song.duration);
       if (isTrackSuccess(r)) {
         notifyToggled(song.source, alt.source, null);
         return normalizeTrackResult({
@@ -465,7 +560,7 @@ function createResolveTrackService({
     if (isAvoidedSource(song.source, avoid)) {
       skippedOwn = true;
     } else {
-      result = await trySource(song.id, song.source, quality, verifyPreviewClip);
+      result = await trySource(song.id, song.source, quality, verifyPreviewClip, song.duration);
       if (isTrackSuccess(result)) {
         return normalizeTrackResult(result);
       }
@@ -523,7 +618,7 @@ function createResolveTrackService({
       if (isAvoidedSource(cand.source, avoid)) continue;
       if (tried >= MAX_CANDIDATE_TRIES) break;
       tried++;
-      const r = await trySource(String(cand.id), cand.source, quality, verifyCandidate);
+      const r = await trySource(String(cand.id), cand.source, quality, verifyCandidate, song.duration);
       if (!isTrackSuccess(r)) lastFail = r;
       if (isTrackSuccess(r)) {
         logger.log(`[ResolveTrack] 换源成功: "${song.title}" ${song.source} → ${cand.source}`);
