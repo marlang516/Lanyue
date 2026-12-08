@@ -10,6 +10,7 @@ import type { ComputedRef } from 'vue';
 import { callSafe } from '../core/bridge';
 import { getPref, setPref } from '../core/prefs';
 import { t } from '../core/translate';
+import { createLru } from '../core/upcomingWarm';
 import type { SongLike } from '../core/song';
 import type {
   DesktopLyricLine,
@@ -31,12 +32,19 @@ interface LyricsState {
 }
 
 export const lyrics = reactive<LyricsState>({
-  items: [],        // [{ t: 秒, text }]
+  items: [],
   loading: false,
   error: '',
-  offsetMs: 0,      // 正数=歌词提前
+  offsetMs: 0,
   loadedKey: '',
 });
+
+const lyricCache = createLru<LyricLine[]>(8);
+const lyricInflight = new Set<string>();
+
+function lyricKey(song: SongLike): string {
+  return `${song.id}:${song.source}`;
+}
 
 export const hasLyrics: ComputedRef<boolean> = computed(() => lyrics.items.length > 0);
 
@@ -177,26 +185,23 @@ export async function loadFor(song: SongLike | null | undefined): Promise<void> 
     lyrics.loadedKey = '';
     return;
   }
-  const key = `${song.id}:${song.source}`;
+  const key = lyricKey(song);
+  const cached = lyricCache.get(key);
+  if (cached && cached.length) {
+    lyrics.loadedKey = key;
+    lyrics.items = cached;
+    lyrics.error = '';
+    lyrics.loading = false;
+    return;
+  }
   lyrics.loading = true;
   lyrics.error = '';
   lyrics.loadedKey = key;
   lyrics.items = [];
   try {
-    let raw: unknown = null;
-    if (song.filePath) {
-      const r = await callSafe<LocalLrcResult | null>('readLocalLrc', [song.filePath], null);
-      const lrc = (r && (r.lrc || r.content)) || '';
-      raw = lrc ? r : (typeof song.embeddedLyrics === 'string' ? song.embeddedLyrics : r);
-    } else {
-      const r = await callSafe<OnlineLrcResult | null>(
-        'getLyrics', [song.id, song.source, song.title, song.artist], null,
-      );
-      raw = r;
-      if (!(r && r.lrc) && r && r.error) lyrics.error = r.error;
-    }
-    if (lyrics.loadedKey !== key) return;   // 期间已切歌
-    const items = linesFromLyricResult(raw);
+    const items = await fetchLyricLines(song);
+    lyricCache.set(key, items);
+    if (lyrics.loadedKey !== key) return;
     if (!items.length) {
       lyrics.error = lyrics.error || t('player.lyricsEmpty');
     } else {
@@ -208,6 +213,38 @@ export async function loadFor(song: SongLike | null | undefined): Promise<void> 
   } finally {
     if (lyrics.loadedKey === key) lyrics.loading = false;
   }
+}
+
+/** 预热后面几首的歌词。只写入缓存，不改当前正在显示的那份。 */
+export async function prefetchLyrics(song: SongLike | null | undefined): Promise<void> {
+  if (!song) return;
+  const key = lyricKey(song);
+  if (!key || key === ':' || lyricCache.get(key) || lyrics.loadedKey === key || lyricInflight.has(key)) return;
+  lyricInflight.add(key);
+  try {
+    const items = await fetchLyricLines(song);
+    if (items.length) lyricCache.set(key, items);
+  } catch {
+    /* 预热失败不影响正在听的歌 */
+  } finally {
+    lyricInflight.delete(key);
+  }
+}
+
+async function fetchLyricLines(song: SongLike): Promise<LyricLine[]> {
+  let raw: unknown = null;
+  if (song.filePath) {
+    const r = await callSafe<LocalLrcResult | null>('readLocalLrc', [song.filePath], null);
+    const lrc = (r && (r.lrc || r.content)) || '';
+    raw = lrc ? r : (typeof song.embeddedLyrics === 'string' ? song.embeddedLyrics : r);
+  } else {
+    const r = await callSafe<OnlineLrcResult | null>(
+      'getLyrics', [song.id, song.source, song.title, song.artist], null,
+    );
+    raw = r;
+    if (!(r && r.lrc) && r && r.error && lyrics.loadedKey === lyricKey(song)) lyrics.error = r.error;
+  }
+  return linesFromLyricResult(raw);
 }
 
 /** 从 unknown 异常里取可读文案（等价于 `(e && e.message) || 兜底`） */

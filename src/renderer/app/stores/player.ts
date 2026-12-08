@@ -19,6 +19,8 @@
 import { reactive, computed, watch } from 'vue';
 import type { ComputedRef } from 'vue';
 import { createSkipPrep, neighborIndex, prepKey } from '../core/skipPrep';
+import { createCoverWarmer, upcomingIndexes } from '../core/upcomingWarm';
+import { prefetchLyrics } from './lyrics';
 import {
   CROSSFADE_PREF_KEY,
   HANDOFF_PREF_KEY,
@@ -677,6 +679,24 @@ function armNeighbors(hold: Song | null): void {
     holdKey: hold ? prepKey(hold, player.quality) : null,
     skipResolve: (song, quality) => !!bufferedElement(song as Song, quality),
   });
+  warmUpcomingMedia();
+}
+
+const heldCovers: { src: string }[] = [];
+const coverWarmer = createCoverWarmer((url) => {
+  const Img = (globalThis as { Image?: new () => { src: string } }).Image;
+  if (typeof Img !== 'function') return;
+  const img = new Img();
+  img.src = url;
+  heldCovers.push(img);
+  if (heldCovers.length > 12) heldCovers.shift();
+});
+
+function warmUpcomingMedia(): void {
+  const indexes = upcomingIndexes(player.queue.length, player.queueIdx, player.mode, 3);
+  const songs = indexes.map((i) => player.queue[i]).filter((s): s is Song => !!s);
+  coverWarmer.warm(songs.map((s) => String(s.cover || '')));
+  for (const song of songs) void prefetchLyrics(song);
 }
 
 const outputLate: OutputSyncDeps = {
