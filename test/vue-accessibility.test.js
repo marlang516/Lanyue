@@ -72,9 +72,9 @@ test('selected settings and playlist deletion have accessible names and state', 
   assert.match(settings, /:aria-pressed="ui\.theme === 'dark'"/);
   assert.match(settings, /:aria-pressed="ui\.lang === 'zh'"/);
   assert.match(settings, /:aria-pressed="ui\.lang === 'en'"/);
-  assert.match(settings, /:aria-pressed="settings\.playQuality === 'standard'"/);
-  assert.match(settings, /:aria-pressed="settings\.playQuality === 'hq'"/);
-  assert.match(settings, /:aria-pressed="settings\.playQuality === 'lossless'"/);
+  assert.match(settings, /:aria-pressed="player\.quality === 'standard'"/);
+  assert.match(settings, /:aria-pressed="player\.quality === 'hq'"/);
+  assert.match(settings, /:aria-pressed="player\.quality === 'lossless'"/);
 });
 
 test('disabled icon buttons stay visually disabled on hover and active states', () => {
