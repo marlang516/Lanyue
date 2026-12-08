@@ -69,6 +69,10 @@ function register() {
       if (rawOptions.isRefresh === true) {
         cleaned.isRefresh = true;
       }
+      // 播放不自动换源时仍要用手动换源留下的记忆（见 resolveTrackService useAltMemory）
+      if (typeof rawOptions.useAltMemory === 'boolean') {
+        cleaned.useAltMemory = rawOptions.useAltMemory;
+      }
       if (typeof rawOptions.avoidSource === 'string') {
         const token = rawOptions.avoidSource.trim().toLowerCase();
         if (/^[a-z0-9_-]{1,32}$/.test(token)) cleaned.avoidSource = token;

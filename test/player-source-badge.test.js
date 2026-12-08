@@ -187,6 +187,8 @@ test('取流器带回实际源，并把错误码收成人话；换源时把 avoi
   );
   assert.equal(calls[0].method, 'getDownloadUrlSmart');
   assert.equal(calls[0].args[2].avoidSource, 'netease');
+  // 一键换源仍然显式放开换源，不被播放的「不自动换源」默认值盖掉。
+  assert.equal(calls[0].args[2].allowToggleSource, true);
   assert.equal(switched.source, 'kuwo');
   assert.equal(switched.matchedSong.source, 'kuwo');
 });

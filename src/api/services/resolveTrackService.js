@@ -300,6 +300,7 @@ function createResolveTrackService({
       String(song.id),
       quality || '',
       typeof options.allowToggleSource === 'boolean' ? options.allowToggleSource : null,
+      typeof options.useAltMemory === 'boolean' ? options.useAltMemory : null,
       avoidSourceOf(options),
       options.isRefresh === true,
       alt && alt.source && alt.id ? `${alt.source}:${alt.id}` : '',
@@ -412,6 +413,8 @@ function createResolveTrackService({
    *        只跳过这一个源，候选仍由 findCandidates 找、再按健康度重排。
    *        非字符串或空串按未传。要真的去试别的源，调用方还得允许换源
    *        （allowToggleSource 或全局开关）。
+   * @param {boolean} [options.useAltMemory] 是否先试 `_altSource` 记忆。缺省跟
+   *        allowToggleSource / 全局开关走；显式布尔时单独决定（播放：记忆照用、不搜别家）。
    * @param {boolean} [options.isRefresh] 强制重新解析，**跳过 `_altSource` 记忆**，
    *        强制走本源重新取流。
    *
@@ -473,6 +476,13 @@ function createResolveTrackService({
       ? options.allowToggleSource
       : crossSourceOn();
     const avoid = avoidSourceOf(options);
+    /**
+     * 是否先试 `_altSource` 记忆（上次换源成功的源）。
+     * 缺省跟换源许可走（现有行为）；显式布尔时单独决定 ——
+     * 播放用 { allowToggleSource:false, useAltMemory:true }：手动换过的歌下次直接播
+     * 换过去的源，但记忆失败后不去别的平台搜。
+     */
+    const useAlt = typeof options.useAltMemory === 'boolean' ? options.useAltMemory : allowToggle;
 
     /**
      * 换源事件回调（可选）。
@@ -541,7 +551,7 @@ function createResolveTrackService({
     const alt = rawSong && rawSong._altSource;
     const skipAltMemory = options.isRefresh === true;
     if (!skipAltMemory
-        && allowToggle && alt && alt.source && alt.id && alt.source !== song.source && !hasCookie(song.source)
+        && useAlt && alt && alt.source && alt.id && alt.source !== song.source && !hasCookie(song.source)
         && !disabledPlatforms().has(alt.source)
         && !isAvoidedSource(alt.source, avoid)) {
       const r = await trySource(String(alt.id), alt.source, quality, verifyPreviewClip, song.duration);

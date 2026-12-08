@@ -222,6 +222,8 @@ test('取流器经 wire：本地文件不打网，在线歌走取流再代理', 
   const online = await resolve({ id: 1, source: 'netease' }, 'hq');
   assert.equal(online.fileUrl, 'lanyue-stream://1');
   assert.equal(calls[0].method, 'getDownloadUrlSmart');
+  // 播放的普通取流不自动换源：显式传 allowToggleSource=false，盖过全局开关。
+  assert.deepEqual({ ...calls[0].args[2] }, { allowToggleSource: false, useAltMemory: true });
   assert.equal(calls[1].method, 'proxyPlay');
   assert.equal(calls[1].args[1], 'https://music.163.com/');
   assert.equal(calls[1].args[2].quality, 'hq');

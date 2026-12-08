@@ -48,6 +48,8 @@ export interface PlayableSong {
 export interface SwitchSourceRequest {
   allowToggleSource?: boolean;
   avoidSource?: string;
+  /** 先试上次换源成功的源（_altSource）；不影响是否去别的平台搜 */
+  useAltMemory?: boolean;
 }
 
 /** 取流结果里带回的换源信息 */
@@ -106,6 +108,12 @@ const PLAY_REFERERS: Record<string, string> = Object.freeze({
   fivesing: 'https://5sing.kugou.com/',
 });
 
+/**
+ * 播放的普通取流（非一键换源）：关闭自动跨源换源。
+ * 手动换过源的歌仍先试换过去的那个源（_altSource 记忆），失败也不去别家搜。
+ */
+const PLAYBACK_NO_AUTO_SWITCH: SwitchSourceRequest = Object.freeze({ allowToggleSource: false, useAltMemory: true });
+
 function errorText(e: unknown): string {
   if (e && typeof e === 'object') {
     const msg = (e as { message?: unknown }).message;
@@ -140,9 +148,10 @@ export function createPlayableResolver({
       if (song && song.filePath && !leavingFile) {
         return { fileUrl: localFileUrl(song.filePath), source: 'local' };
       }
-      const raw = options
-        ? await invoke('getDownloadUrlSmart', song, quality, options)
-        : await invoke('getDownloadUrlSmart', song, quality);
+      // 播放时不自动换源：本源拿不到就诚实失败（本地同曲回退仍由取流服务负责）。
+      // 只有播放条「换源」按钮传来的 options 会显式放开换源。
+      // 下载队列在主进程直接调取流服务，不经过这里，仍按全局开关自动换源。
+      const raw = await invoke('getDownloadUrlSmart', song, quality, options || PLAYBACK_NO_AUTO_SWITCH);
       const result = raw as SmartUrlResult | null | undefined;
       if (!result || !result.url) {
         return { error: humanPlayFailure(result, ownSource, translate) };
