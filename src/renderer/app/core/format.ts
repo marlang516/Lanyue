@@ -77,7 +77,6 @@ const PLATFORM_NAMES: Readonly<Record<string, string>> = Object.freeze({
   bilibili: 'B 站',
   soda: '汽水',
   fivesing: '5sing',
-  audiomack: 'Audiomack',
 });
 
 /** 需要随语言变的两档：平台筛选里的「全部」与本地库。 */

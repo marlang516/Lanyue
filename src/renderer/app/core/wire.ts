@@ -104,7 +104,6 @@ const PLAY_REFERERS: Record<string, string> = Object.freeze({
   migu: 'https://music.migu.cn/',
   soda: 'https://music.douyin.com/',
   fivesing: 'https://5sing.kugou.com/',
-  audiomack: 'https://audiomack.com/',
 });
 
 function errorText(e: unknown): string {

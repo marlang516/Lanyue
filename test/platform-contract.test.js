@@ -33,12 +33,12 @@ loadPlatformPlugins();
 const reg = defaultRegistry;
 
 // ── 冻结契约 ──────────────────────────────────────────────
-const ALL_IDS = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda', 'audiomack'];
+const ALL_IDS = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda'];
 /** 平台顺序 = 展示顺序 = 聚合权重顺序，改动会静默影响搜索结果条数 */
-const FROZEN_ORDER = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda', 'audiomack'];
+const FROZEN_ORDER = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda'];
 /**
  * 'all' 聚合时每源每页保留几条。必须等于该源单曲搜索的页大小
- * （网易/QQ/酷狗/酷我 30，B 站/咪咕/汽水/Audiomack 20，5sing 服务端默认 10）。
+ * （网易/QQ/酷狗/酷我 30，B 站/咪咕/汽水 20，5sing 服务端默认 10）。
  * 小于页大小会把已经取回的结果在合并前丢掉。
  */
 const FROZEN_AGG_LIMIT = {
@@ -50,12 +50,11 @@ const FROZEN_AGG_LIMIT = {
   migu: 20,
   fivesing: 10,
   soda: 20,
-  audiomack: 20,
 };
 /** 换源候选：故意排除 bilibili（其 artist 是 UP 主名，参与换源只会制造错配） */
-const FROZEN_FALLBACK = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda', 'audiomack'];
+const FROZEN_FALLBACK = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda'];
 /** 链接识别支持直取详情的平台 */
-const FROZEN_LINK_PLATFORMS = ['netease', 'qq', 'bilibili', 'kugou', 'audiomack'];
+const FROZEN_LINK_PLATFORMS = ['netease', 'qq', 'bilibili', 'kugou'];
 /** 🔴 安全边界：CORS 白名单必须与历史枚举**逐条相等**（不是"包含"） */
 const FROZEN_LOCAL_ORIGINS = ['http://localhost', 'http://127.0.0.1'];
 const FROZEN_PLATFORM_ORIGINS = [
@@ -77,8 +76,6 @@ const FROZEN_PLATFORM_ORIGINS = [
   'https://5sing.kugou.com',
   'https://api.qishui.com',
   'https://music.douyin.com',
-  'https://api.audiomack.com',
-  'https://music.audiomack.com',
 ];
 const FROZEN_ORIGIN_SUFFIXES = ['.douyinvod.com', '.douyinpic.com', '.kugou.com'];
 
@@ -91,8 +88,8 @@ const sorted = (a) => [...a].sort();
 // 1. manifest 完整性
 // ══════════════════════════════════════════════════════════
 
-test('契约：registry 自动发现 9 个平台，id 集合与冻结值一致', () => {
-  assert.strictEqual(reg.size, 9, '平台数应为 9');
+test('契约：registry 自动发现 8 个平台，id 集合与冻结值一致', () => {
+  assert.strictEqual(reg.size, 8, '平台数应为 8');
   assert.deepStrictEqual(sorted(reg.getIds()), sorted(ALL_IDS));
 });
 
@@ -234,7 +231,7 @@ test('🔴 安全边界：本地源独立于平台清单，全量白名单恰为
 
 test('UI：toClientPayload() 剔除函数、保留展示与能力字段', () => {
   const payload = reg.toClientPayload();
-  assert.strictEqual(payload.length, 9);
+  assert.strictEqual(payload.length, 8);
   assert.deepStrictEqual(sorted(payload.map(p => p.id)), sorted(ALL_IDS));
   for (const item of payload) {
     assert.ok(!('search' in item) && !('getUrl' in item), `${item.id}: payload 不应带函数`);
@@ -347,7 +344,7 @@ test('守卫：recommendations.js 经 gateway 调用平台，不再直连或手�
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
   const withoutStrategy = stripComments(src).replace(STRATEGY_BLOCK, '');
 
-  const hardcoded = [...withoutStrategy.matchAll(/(?:===|!==)\s*'(netease|qq|kugou|bilibili|kuwo|migu|fivesing|soda|audiomack)'/g)]
+  const hardcoded = [...withoutStrategy.matchAll(/(?:===|!==)\s*'(netease|qq|kugou|bilibili|kuwo|migu|fivesing|soda)'/g)]
     .map((m) => m[1]);
   assert.deepStrictEqual(
     hardcoded, [],

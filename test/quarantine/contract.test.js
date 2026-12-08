@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const { loadAllPlatformPlugins } = require('../helpers/platformStub.js');
 
 // ── 平台 ID 清单 ─────────────────────────────────────────
-const ALL_IDS = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda', 'audiomack'];
+const ALL_IDS = ['netease', 'qq', 'bilibili', 'kugou', 'kuwo', 'migu', 'fivesing', 'soda'];
 
 // ── 加载所有平台插件 ─────────────────────────────────────
 const plugins = loadAllPlatformPlugins();

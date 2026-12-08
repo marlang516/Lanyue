@@ -45,7 +45,6 @@ body:
         - 咪咕音乐
         - 汽水音乐
         - 5sing
-        - Audiomack
         - 与音源无关（界面 / 播放器 / 设置 / 下载队列等）
     validations:
       required: true

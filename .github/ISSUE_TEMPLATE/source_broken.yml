@@ -17,7 +17,6 @@ body:
         - 咪咕音乐
         - 汽水音乐
         - 5sing
-        - Audiomack
     validations:
       required: true
   - type: dropdown

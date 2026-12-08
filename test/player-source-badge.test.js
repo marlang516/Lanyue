@@ -38,7 +38,7 @@ test('徽章显示这次实际在播的源，而不是曲目条目上的原源',
   assert.equal(playingSourceId(song, { source: 'migu', url: 'https://cdn/a' }), 'migu');
   assert.equal(playingSourceId(song, { source: 'Kuwo' }), 'kuwo');
   assert.equal(playingSourceId(song, { source: 'qq', fromAltMemory: true }), 'qq');
-  assert.equal(playingSourceId({ source: 'audiomack', id: 'am' }, null), 'audiomack');
+  assert.equal(playingSourceId({ source: 'soda', id: 'am' }, null), 'soda');
   assert.equal(playingSourceId(song, null), 'netease');
   assert.equal(playingSourceId(null, null), '');
 });
@@ -82,7 +82,7 @@ test('换源或取流失败时给人话，不把内部错误码原样丢上播�
   );
   assert.equal(humanPlayFailure({ error: 'ECONNRESET' }, 'fivesing'), zh['toast.noSource']);
   assert.equal(humanPlayFailure(null, 'migu'), zh['toast.noSource']);
-  const vip = humanPlayFailure({ code: 'VIP_REQUIRED' }, 'audiomack');
+  const vip = humanPlayFailure({ code: 'VIP_REQUIRED' }, 'other');
   assert.equal(vip, zh['toast.vipRequired']);
   assert.doesNotMatch(vip, /^[A-Z0-9_]+$/);
 });
@@ -101,7 +101,7 @@ test('每个错误码都落成可读人话，不许把裸码印给用户', () =>
     ['COPYRIGHT_RESTRICTED', 'qq'],
     ['LOGIN_REQUIRED', 'bilibili'],
     ['COOKIE_INVALID', 'fivesing'],
-    ['AUTH_EXPIRED', 'audiomack'],
+    ['AUTH_EXPIRED', 'soda'],
   ];
   for (const [code, source] of cases) {
     const text = humanPlayFailure({ code, error: code }, source);
@@ -210,7 +210,6 @@ test('播放条用现有徽章位显示在播源，并有一键换源', () => {
     ['migu', '咪咕'],
     ['soda', '汽水'],
     ['fivesing', '5sing'],
-    ['audiomack', 'Audiomack'],
   ]) {
     assert.match(format, new RegExp(`${pair[0]}:\\s*'${pair[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`));
   }
