@@ -14,6 +14,7 @@ import {
   expandDiscoverFeed,
   readDiscoverSources,
 } from '../core/discoverFeed';
+import { chartlessPlatformIds } from '../core/chartlessPlatforms';
 import { platformName, rememberPlatformNames } from '../core/format';
 import { normalizeSongs } from '../core/song';
 import type { Song } from '../core/song';
@@ -121,6 +122,14 @@ export const discoverPlatformIds: ComputedRef<readonly string[]> = computed(() =
   if (!live.length) return charts;
   const known = new Set(live);
   return charts.filter((id) => known.has(id));
+});
+
+/** 已注册、但发现页没有榜的平台。 */
+export const sourcesWithoutCharts: ComputedRef<readonly string[]> = computed(() => {
+  const live = discover.platforms
+    .map((p) => (p && typeof p.id === 'string' ? p.id.trim() : ''))
+    .filter((id) => id.length > 0);
+  return chartlessPlatformIds(live, DISCOVER_SECTIONS.map((p) => p.plat));
 });
 
 export const activePlatformMeta: ComputedRef<DiscoverPlatformGroup> = computed(

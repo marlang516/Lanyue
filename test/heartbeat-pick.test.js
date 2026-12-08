@@ -12,6 +12,7 @@ import {
   heartbeatSongKey,
   slimHeartbeatSong,
   pickHeartbeatSongs,
+  queueEndAction,
 } from '../src/renderer/app/core/heartbeatPick.ts';
 
 test('统一键是 source:id；缺 id 或缺 source 的歌直接丢', () => {
@@ -100,4 +101,9 @@ test('限量按传入的数截断；非法 limit 退回 30', () => {
   // cap 归零时仍会收下第一首 —— 旧层就是这个行为，判据照搬不改
   assert.equal(pickHeartbeatSongs([], many, 0).length, 1);
   assert.equal(pickHeartbeatSongs([], many, -3).length, 1);
+});
+
+test('队尾：心动模式关着只提供一次手动续播，开着才自动续', () => {
+  assert.equal(queueEndAction(false), 'offer');
+  assert.equal(queueEndAction(true), 'refill');
 });

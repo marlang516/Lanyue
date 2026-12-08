@@ -78,3 +78,9 @@ export function pickHeartbeatSongs(
   }
   return out;
 }
+
+/** 顺序播放走到队尾：开关开着就自动续，否则只给一次手动续播。 */
+export function queueEndAction(heartbeatOn: boolean): 'refill' | 'offer' {
+  return heartbeatOn ? 'refill' : 'offer';
+}
+

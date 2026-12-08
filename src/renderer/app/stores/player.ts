@@ -41,7 +41,8 @@ import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
-import { pickHeartbeatSongs, slimHeartbeatSong } from '../core/heartbeatPick';
+import { pickHeartbeatSongs, slimHeartbeatSong, queueEndAction } from '../core/heartbeatPick';
+import { clampProgressSec, createResumePoint } from '../core/resumePoint';
 import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
 import { toast } from '../core/toast';
 import { t } from '../core/translate';
@@ -88,6 +89,8 @@ interface PlayerState {
   coverParticles: boolean;
   /** 舞台频谱氛围。默认关，只在正在出声时叠一层很淡的频谱。 */
   spectrumAtmosphere: boolean;
+  /** 顺序播放走到队尾且心动模式关着时，给一次手动续播。 */
+  queueContinueOffer: boolean;
   /** 这次音频实际来自的平台。换源成功后可能和 current.source 不同。 */
   playSource: string;
 }
@@ -113,8 +116,11 @@ export const player = reactive<PlayerState>({
   desktopStage: false,
   coverParticles: false,
   spectrumAtmosphere: false,
+  queueContinueOffer: false,
   playSource: '',
 });
+
+const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
   const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere] = await Promise.all([
@@ -872,6 +878,7 @@ function shouldHoldCurrentAudio(): boolean {
 export async function playSong(song: unknown, request: PlaySongRequest = {}): Promise<void> {
   const s = normalizeSong(song);
   if (!s) return;
+  player.queueContinueOffer = false;
   const avoid = typeof request.avoidSource === 'string' ? request.avoidSource : '';
   const switching = avoid.length > 0;
   const sameSong = !!(player.current && songKey(player.current) === songKey(s));
@@ -920,6 +927,11 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
         }
         publishNotedSource(s);
         void loadLyricsFor(s);
+      }
+      const jumped = resumePoint.take(songKey(s));
+      if (jumped > 0 && activeEl) {
+        try { activeEl.currentTime = jumped; } catch { /* metadata 未到时，进度数字先停在这一秒 */ }
+        player.progress = jumped;
       }
       addRecent(s);
       if (switching) prep.invalidate();
@@ -1340,14 +1352,16 @@ interface HeartbeatReply {
  * 队列自然播完时调用：满足条件就追加一批歌并返回实际追加数量。
  * @returns 实际追加的数量（0 = 没追加，调用方照常停止）
  */
-export async function refillPlayQueue(): Promise<number> {
+export async function refillPlayQueue(opts?: { ignorePref?: boolean }): Promise<number> {
   if (heartbeatBusy) return 0;
   if (Date.now() - heartbeatLastAt < HEARTBEAT_COOLDOWN_MS) return 0;
 
   heartbeatBusy = true;
   try {
-    const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
-    if (!enabled) return 0;
+    if (!opts?.ignorePref) {
+      const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
+      if (!enabled) return 0;
+    }
 
     const current = player.current || player.queue[player.queueIdx] || null;
     const exclude = player.queue
@@ -1412,6 +1426,12 @@ async function showHeartbeatToast(n: number): Promise<void> {
  * 没有新歌（或开关没开）就照旧停下 —— 播完即停。
  */
 async function continueAfterQueueEnd(): Promise<void> {
+  const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
+  if (queueEndAction(enabled) === 'offer') {
+    player.playing = false;
+    player.queueContinueOffer = true;
+    return;
+  }
   const before = player.queue.length;
   const added = await refillPlayQueue();
   if (added <= 0) {
@@ -1425,6 +1445,22 @@ async function continueAfterQueueEnd(): Promise<void> {
   }
   player.queueIdx = first;
   void playSong(player.queue[first], { index: first });
+}
+
+/** 队尾那一次手动续播。不打开心动模式开关。 */
+export async function acceptQueueContinue(): Promise<void> {
+  const before = player.queue.length;
+  const added = await refillPlayQueue({ ignorePref: true });
+  if (added <= 0) return;
+  player.queueContinueOffer = false;
+  const first = before;
+  if (first < 0 || first >= player.queue.length) return;
+  player.queueIdx = first;
+  await playSong(player.queue[first], { index: first });
+}
+
+export function dismissQueueContinue(): void {
+  player.queueContinueOffer = false;
 }
 
 /** 测试用：清掉续播的冷却与并发标记（切冷却窗口用） */
@@ -1540,6 +1576,7 @@ export async function persistQueue(): Promise<void> {
       };
     }),
     playIdx: player.queueIdx,
+    progressSec: clampProgressSec(player.progress),
   }], null);
 }
 
@@ -1558,10 +1595,25 @@ export async function restoreQueue(): Promise<void> {
     player.current = cur;
     publishNotedSource(cur);
     player.duration = (Number(cur.duration) || 0) / 1000;
-    player.progress = 0;
+    const sec = clampProgressSec(r && r.progressSec);
+    player.progress = sec;
+    resumePoint.arm(songKey(cur), sec);
     void loadLyricsFor(cur);
   }
 }
 
 // 队列结构变化时落盘（主进程内部 500ms 防抖）
 watch(() => [player.queue.length, player.queueIdx], () => { void persistQueue(); });
+
+let progressPersistTimer: ReturnType<typeof setTimeout> | null = null;
+watch(() => player.progress, () => {
+  if (!player.current) return;
+  if (progressPersistTimer) return;
+  progressPersistTimer = setTimeout(() => {
+    progressPersistTimer = null;
+    void persistQueue();
+  }, 5000);
+});
+watch(() => player.playing, (playing) => {
+  if (!playing && player.current) void persistQueue();
+});

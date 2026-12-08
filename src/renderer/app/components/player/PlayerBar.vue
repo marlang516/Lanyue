@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import {
   player, currentKey, togglePlay, next, prev, seekTo, setVolume, setRate,
   setQuality, cycleMode, forceSyncOutputs, setDesktopStage, openDesktopLyricWindow,
-  switchPlaySource,
+  switchPlaySource, acceptQueueContinue, dismissQueueContinue,
 } from '../../stores/player';
 import type { PlayMode } from '../../stores/types';
 import { lyrics } from '../../stores/lyrics';
@@ -121,6 +121,18 @@ function onHeart(): void {
         <div class="t" :title="player.current?.title">{{ player.current ? player.current.title : t('player.playing') }}</div>
         <div class="a">
           <span class="who">{{ player.current ? (player.current.artist || t('common.unknownArtist')) : t('player.pickFromList') }}</span>
+          <button
+            v-if="player.queueContinueOffer"
+            type="button"
+            class="ly-btn ly-btn-sm continue"
+            @click="acceptQueueContinue"
+          >{{ t('player.continueFromFavorites') }}</button>
+          <button
+            v-if="player.queueContinueOffer"
+            type="button"
+            class="ly-btn ly-btn-ghost ly-btn-sm"
+            @click="dismissQueueContinue"
+          >{{ t('player.collapse') }}</button>
           <button
             v-if="player.current && sourceLabel"
             class="ly-tag src-badge"

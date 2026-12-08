@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  discover, discoverPlatformIds, initDiscover, showPlatform, showSection,
+  discover, discoverPlatformIds, sourcesWithoutCharts, initDiscover, showPlatform, showSection,
   activeSection, sectionState, platformSections, platformLabel, reloadActive,
 } from '../stores/discover';
 import type { DiscoverSectionState, PlaylistSummary } from '../stores/types';
@@ -237,6 +237,9 @@ function openStage(): void {
             {{ platformLabel(id) }}
           </button>
         </div>
+        <p v-if="sourcesWithoutCharts.length" class="no-charts">
+          {{ t('home.noCharts', { names: sourcesWithoutCharts.map((id) => platformLabel(id)).join('、') }) }}
+        </p>
 
         <div class="chips">
           <button
@@ -374,6 +377,11 @@ function openStage(): void {
   gap: 4px; padding: 4px;
   background: var(--glass-2); border: 1px solid var(--hairline);
   border-radius: var(--r-md); box-shadow: inset 0 1px 0 var(--stroke);
+}
+.no-charts {
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
 }
 .ptab {
   height: 30px; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-sm);

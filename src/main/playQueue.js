@@ -57,6 +57,9 @@ function flushPlayQueueNow() {
     const payload = {
       queue: clean,
       playIdx: typeof latest?.playIdx === 'number' ? latest.playIdx : -1,
+      progressSec: Number.isFinite(Number(latest?.progressSec)) && Number(latest.progressSec) > 0
+        ? Number(latest.progressSec)
+        : 0,
       loopMode: typeof latest?.loopMode === 'number' ? latest.loopMode : 0,
       isShuffled: !!latest?.isShuffled,
       updatedAt: Date.now(),
@@ -79,7 +82,14 @@ async function loadPersistedPlayQueue() {
     const obj = res.data;
     if (!obj || !Array.isArray(obj.queue)) return null;
     logger.log(`[PlayQueue] 从磁盘恢复 ${obj.queue.length} 首歌曲`);
-    return { queue: obj.queue, playIdx: obj.playIdx, loopMode: obj.loopMode, isShuffled: obj.isShuffled, updatedAt: obj.updatedAt };
+    return {
+      queue: obj.queue,
+      playIdx: obj.playIdx,
+      progressSec: Number.isFinite(Number(obj.progressSec)) && Number(obj.progressSec) > 0 ? Number(obj.progressSec) : 0,
+      loopMode: obj.loopMode,
+      isShuffled: obj.isShuffled,
+      updatedAt: obj.updatedAt,
+    };
   } catch (e) {
     logger.warn('播放队列加载失败:', e.message);
     return null;
