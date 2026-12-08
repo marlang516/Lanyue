@@ -41,6 +41,7 @@ import {
 import { call, callSafe } from '../core/bridge';
 import { getPref, getPrefBool, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
+import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
 import { pickHeartbeatSongs, slimHeartbeatSong, queueEndAction } from '../core/heartbeatPick';
@@ -674,7 +675,14 @@ const sourceByKey = new Map<string, string>();
 function rememberMatched(song: Song, matched: { source?: unknown; id?: unknown } | null | undefined): void {
   if (!matched || matched.source == null || matched.id == null) return;
   if (String(matched.source).trim() === '' || String(matched.id).trim() === '') return;
-  song._altSource = { source: String(matched.source), id: String(matched.id) };
+  const alt = { source: String(matched.source), id: String(matched.id) };
+  // song 往往是 normalizeSong 出来的副本：队列里那一份也要写上，并立刻落盘，
+  // 否则下一首 / 重启后仍先打已经失败的源。记忆没变时不重复落盘。
+  const key = songKey(song);
+  const held = player.queue.find((row) => songKey(row) === key);
+  const prev = held ? (held._altSource as { source?: unknown; id?: unknown } | undefined) : undefined;
+  const same = !!(prev && String(prev.source) === alt.source && String(prev.id) === alt.id);
+  if (applyAltSourceToQueue(player.queue, song, alt) && !same) void persistQueue();
 }
 
 function notePlaySource(
@@ -1197,6 +1205,11 @@ export function togglePlay(): void {
   if (xfade) {
     const keep = xfade.metaSwapped ? 'to' : 'from';
     collapseCrossfade(keep, { pause: true });
+    return;
+  }
+  // 队尾停下、正给出「按红心再续一批」：按播放就是接受续播，不把最后一首从头重放。
+  if (player.queueContinueOffer && !player.playing && !player.loading) {
+    void acceptQueueContinue();
     return;
   }
   // 切歌 / 换源还在取流时按暂停：作废这次请求，停在正在听的这首，新歌晚到也不出声。

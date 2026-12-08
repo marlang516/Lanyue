@@ -92,7 +92,10 @@ g.window.__LY_MOCK__ = {
     const id = String(s.id);
     await delay(80);
     if (options && options.avoidSource) {
-      return { url: `https://cdn.example/alt-${id}.mp3`, source: 'kuwo', id };
+      return {
+        url: `https://cdn.example/alt-${id}.mp3`, source: 'kuwo', id,
+        matchedSong: { source: 'kuwo', id: `kw-${id}` },
+      };
     }
     return { url: `https://cdn.example/${id}.mp3`, source: s.source, id };
   },
@@ -108,7 +111,7 @@ g.window.__LY_MOCK__ = {
   async getLyrics() { return { lrc: '' }; },
   async getPref() { return null; },
   async setPref() { return true; },
-  async savePlayQueue() { return true; },
+  async savePlayQueue(payload) { g.__savedQueue = payload; return true; },
   async trayUpdatePlayState() { return null; },
   async syncMiniPlayer() { return null; },
   async syncDesktopLyric() { return null; },
@@ -238,6 +241,10 @@ const altEl = audible();
 altEl.currentTime = 20;
 altEl.emit('timeupdate');
 assert.equal(player.progress, 20, '换源后进度跟着新源');
+// 换源记忆要写到队列里那一份，并且马上落盘
+assert.deepEqual({ ...player.queue[0]._altSource }, { source: 'kuwo', id: 'kw-s1' }, '队列里那首要记住换上的源');
+await waitFor(() => g.__savedQueue && g.__savedQueue.queue[0] && g.__savedQueue.queue[0]._altSource, '换源记忆落盘');
+assert.deepEqual(g.__savedQueue.queue[0]._altSource, { source: 'kuwo', id: 'kw-s1' });
 
 // —— 恢复播放成功后清掉旧错误 ——
 togglePlay();
@@ -259,6 +266,17 @@ await waitFor(() => loopEl.playCount > playsBefore && !loopEl.paused, '列表循
 assert.equal(loopEl.currentTime, 0);
 assert.equal(player.current.id, 'loop1');
 assert.equal(player.playing, true);
+
+// —— 队尾给出「按红心再续一批」时按播放：走续播，不把最后一首从头重放 ——
+togglePlay();
+await waitFor(() => !player.playing, '暂停 loop1');
+player.queueContinueOffer = true;
+const playsAtOffer = loopEl.playCount;
+togglePlay();
+await delay(60);
+assert.equal(loopEl.playCount, playsAtOffer, '有续播提示时按播放不能重放最后一首');
+assert.equal(player.playing, false);
+player.queueContinueOffer = false;
 
 console.log('player queue pause runner ok');
 process.exit(0);

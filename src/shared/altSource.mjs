@@ -7,15 +7,25 @@
  *
  * 用 .mjs 的理由与 playReferer.mjs 相同：渲染层 Vite 要具名导出，
  * 主进程与单测用 require() 加载，.js 里的 export 在本仓库会被当成 CJS。
+ * 渲染层的严格类型检查也会读到这个文件，参数类型写在 JSDoc 里。
  */
 
+/** @typedef {{ source?: unknown, id?: unknown }} AltLike */
+/** @typedef {Record<string, any>} SongRow */
+
+/**
+ * @param {unknown} matched
+ * @returns {matched is AltLike}
+ */
 function validAlt(matched) {
-  return !!(matched && matched.source && matched.id != null);
+  if (!matched || typeof matched !== 'object') return false;
+  const m = /** @type {AltLike} */ (matched);
+  return !!(m.source && m.id != null);
 }
 
 /**
- * @param {Object} song
- * @param {{source?: string, id?: string|number}} matched
+ * @param {SongRow | null | undefined} song
+ * @param {unknown} matched
  * @returns {boolean} 是否写上了
  */
 function assignAltSource(song, matched) {
@@ -24,6 +34,11 @@ function assignAltSource(song, matched) {
   return true;
 }
 
+/**
+ * @param {SongRow | null | undefined} a
+ * @param {SongRow | null | undefined} b
+ * @returns {boolean}
+ */
 function sameTrack(a, b) {
   return !!(a && b && a.source === b.source && String(a.id) === String(b.id));
 }
@@ -33,6 +48,9 @@ function sameTrack(a, b) {
  * 表示调用方应立刻 notify('playQueue')。歌还不在队列里时只改 song，返回 false
  * （随后的 setState('playQueue') 会带上这份记忆）。
  *
+ * @param {unknown} queue
+ * @param {SongRow | null | undefined} song
+ * @param {unknown} matched
  * @returns {boolean}
  */
 function applyAltSourceToQueue(queue, song, matched) {
@@ -47,6 +65,8 @@ function applyAltSourceToQueue(queue, song, matched) {
 
 /**
  * 清掉记忆。队列里有这首歌（或它的另一份对象）时返回 true，调用方应 flush。
+ * @param {unknown} queue
+ * @param {SongRow | null | undefined} song
  * @returns {boolean}
  */
 function clearAltSourceInQueue(queue, song) {
@@ -62,6 +82,7 @@ function clearAltSourceInQueue(queue, song) {
 
 /**
  * 会话快照只留 source 与 id。没有合法记忆时返回 undefined，JSON 会丢掉这个键。
+ * @param {SongRow | null | undefined} song
  * @returns {{source: string, id: string}|undefined}
  */
 function slimAltSource(song) {
