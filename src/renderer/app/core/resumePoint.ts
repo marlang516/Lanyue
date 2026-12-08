@@ -17,6 +17,10 @@ export function createResumePoint() {
       key = String(nextKey || '');
       sec = key ? clampProgressSec(nextSec) : 0;
     },
+    /** 只看不用掉：出声前先把进度停在这一秒。 */
+    peek(nextKey: string): number {
+      return key && nextKey === key ? sec : 0;
+    },
     take(nextKey: string): number {
       if (!key || nextKey !== key || !(sec > 0)) {
         if (key && nextKey && nextKey !== key) {
