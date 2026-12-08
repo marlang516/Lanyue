@@ -4,7 +4,7 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 > **关于历史条目**：本仓库在 v1.0.36 之前没有版本控制，也没有逐版变更记录。下面
-> 「历史版本」一节是依据 `docs/archive/` 里的阶段文档、`docs/CODE_REVIEW_*.md`
+> 「历史版本」一节是依据当时的阶段文档、`docs/CODE_REVIEW_*.md`
 > 三次复审报告与 README 的版本说明重建的**概要**，不是逐提交记录。从 v1.0.36 起
 > 本文件由 `scripts/version-bump.js` 与发版流程共同维护。
 

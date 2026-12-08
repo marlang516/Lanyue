@@ -286,7 +286,7 @@ grep -nE '^(EXIT=|# (tests|pass|fail|cancelled|skipped)|not ok |npm error)' "$LO
 |---|---|---|
 | 验收执行单（含闸门摘要、结论、证据附录、打回单） | `QA-ACCEPT-<需求ID>-r<轮次>-<YYYY-MM-DD>.md` | `docs/process/` |
 | 文本证据（命令输出、日志片段、TAP 片段） | 内联为附录条目，编号 `EV-<需求ID>-<n>` | 执行单「证据附录」段 |
-| 截图证据（界面/日志/安装向导） | `QA-EVID-<需求ID>-<类型>-<YYYY-MM-DD>.png` | `docs/process/`（同 `docs/design/prototype-screenshot.png`：图随文档放） |
+| 截图证据（界面/日志/安装向导） | `QA-EVID-<需求ID>-<类型>-<YYYY-MM-DD>.png` | `docs/process/`（图随文档放） |
 | 完整命令日志（原始数千行） | `verify-<YYYYMMDD-HHMMSS>.log` | 系统临时目录（**不入库**），只在执行单注明路径与抽取行 |
 
 `<需求ID>` 取 `DEMAND.md` §6.3 的 `<YYYYMMDD>-<序号>`；`<类型>` 枚举：`smoke-install` / `smoke-start` / `smoke-search` /
@@ -295,7 +295,7 @@ grep -nE '^(EXIT=|# (tests|pass|fail|cancelled|skipped)|not ok |npm error)' "$LO
 **硬规则**：证据**不得只存在于对话里**。聊天里的截图、临时粘贴的输出、口头描述都不构成证据——它们无法被第三方在仓库里读到，
 也无法在下一轮复测时被检索（`COLLABORATION.md` I1/I2）。
 
-> 为什么文件名要带需求 ID 与日期：`docs/design/prototype-screenshot.png` 这种无归属命名，在第二个原型出现时就分不清谁是谁。
+> 为什么文件名要带需求 ID 与日期：无归属的截图名，在第二个原型出现时就分不清谁是谁。
 > 发版人被问「更新检查那张截图是哪一版」时，答案不该靠回忆。
 
 ---

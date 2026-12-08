@@ -231,7 +231,7 @@ test('<被守的规则>：违规清单必须为空', () => {
 
 **硬约束 2：mask 用 `currentColor`，禁止给图标写死 `color`。** `background-color: currentColor` 让图标跟随文字色，hover/active/禁用态与主题切换全部免费；写死颜色等于把状态色烤进图标（`background-image` 路线就死在这里）。
 
-用法：`<button data-i18n="download.clearDone" data-ico="trash">清空已完成</button>`；纯图标容器加 `data-ico-only`；`24×24 viewBox`、`stroke-width 1.75`、round cap/join；`play`/`heart`/`sparkle` 为实心。迁移动作用 `scripts/migrate-emoji.cjs`（不带 `--write` 只干跑）；两个已知坑：同位置多码位（`⬇️` 与 `⬇` 起始索引相同，须按位置分组取最长）、属性末尾追加会破坏 `[^>]*hidden>` 这类逐字钉。
+用法：`<button data-i18n="download.clearDone" data-ico="trash">清空已完成</button>`；纯图标容器加 `data-ico-only`；`24×24 viewBox`、`stroke-width 1.75`、round cap/join；`play`/`heart`/`sparkle` 为实心。旧层 emoji 迁移脚本已随旧界面删除；两个已知坑：同位置多码位（`⬇️` 与 `⬇` 起始索引相同，须按位置分组取最长）、属性末尾追加会破坏 `[^>]*hidden>` 这类逐字钉。
 > 为什么容易翻车：把 `✕` 换成 `data-ico="x"` 后屏幕阅读器**失去可读名**（原来读的就是字形），必须补 `aria-label="关闭"`；这会改动中文文案，进而触发 `PASSTHROUGH` 台账（`views/playlist.js` 14→16），必须同步改表。
 
 ## 十、`npm run verify` 输出尾部抓取与留档
