@@ -81,7 +81,8 @@ const CHANNELS = {
   'search-music':   { invoke: MAIN, args: [['keyword', t.str(200)], ['source', t.str(32)], ['page', t.int(1, 1000)]] },
   'search-singer':  { invoke: MAIN, args: [['keyword', t.str(200)], ['source', t.str(32)], ['page', t.int(1, 1000)]] },
   'search-album':   { invoke: MAIN, args: [['keyword', t.str(200)], ['source', t.str(32)], ['page', t.int(1, 1000)]] },
-  'get-singer-songs':  { invoke: MAIN, args: [['singerMid', t.str(64)], ['limit', t.int(30, 200)]] },
+  // platform：歌手所属平台。纯数字 mid 在网易云和酷狗之间撞号，不带平台会取到别家同号歌手。
+  'get-singer-songs':  { invoke: MAIN, args: [['singerMid', t.str(64)], ['limit', t.int(30, 200)], ['platform', t.str(32)]] },
   'get-singer-albums': { invoke: MAIN, args: [['singerMid', t.str(64)], ['source', t.str(32)], ['pageNo', t.int(1, 1000)], ['pageSize', t.int(20, 100)]] },
   'get-album-songs':   { invoke: MAIN, args: [['platform', t.str(32)], ['albumMid', t.str(64)], ['limit', t.int(999, 1000)]] },
   'get-playlist-songs':{ invoke: MAIN, args: [['platform', t.str(32)], ['id', t.str(128)], ['limit', t.int(200, 2000)]] },

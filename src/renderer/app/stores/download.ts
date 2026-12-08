@@ -88,6 +88,10 @@ export function initDownloads(): void {
     const p = asRecord(raw) as DownloadProgressEvent | null;
     if (!p || !p.id) return;
     const id = p.id;
+    const item = downloads.queue.find((q) => q.taskId === id);
+    // 迟到的进度事件（节流尾包晚于失败 / 完成快照）不能把终态改回「下载中」，
+    // 也不能再塞回已经清掉的进度缓存。只有等待中的任务才转成下载中。
+    if (item && (item.status === 'done' || item.status === 'error')) return;
     downloads.progress[String(id)] = {
       progress: Number(p.progress) || 0,
       speedBps: Number(p.speedBps) || 0,
@@ -95,8 +99,7 @@ export function initDownloads(): void {
       receivedBytes: Number(p.receivedBytes) || 0,
       totalBytes: Number(p.totalBytes) || 0,
     };
-    const item = downloads.queue.find((q) => q.taskId === id);
-    if (item && item.status !== 'done') item.status = 'downloading';
+    if (item && item.status === 'pending') item.status = 'downloading';
   });
   on('onDownloadError', (raw: unknown) => {
     const e = asRecord(raw) as DownloadErrorEvent | null;

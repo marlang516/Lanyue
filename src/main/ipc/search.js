@@ -130,9 +130,9 @@ function register(deps = {}) {
     }
   });
 
-  handle('get-singer-songs', async (_, singerMid, limit) => {
+  handle('get-singer-songs', async (_, singerMid, limit, platform) => {
     try {
-      return await domain.getSingerSongs({ api, singerMid, limit });
+      return await domain.getSingerSongs({ api, singerMid, limit, platform });
     } catch (e) {
       logger.warn('获取歌手歌曲失败:', e.message);
       return [];

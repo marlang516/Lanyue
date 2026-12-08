@@ -188,6 +188,7 @@
   "pl.card.delete": "删除",
   "pl.card.empty": "暂无歌单",
   "pl.chooseLabel": "选择歌单（{names}）",
+  "pl.chooseMissing": "没有叫「{name}」的歌单，这首没有加入",
   "pl.copiedM3U": "已复制 {n} 首的 M3U 清单",
   "pl.copyFailed": "复制失败",
   "pl.count": "{n} 首",

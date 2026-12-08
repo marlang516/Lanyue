@@ -188,6 +188,7 @@
   "pl.card.delete": "Delete",
   "pl.card.empty": "No playlists yet",
   "pl.chooseLabel": "Choose a playlist ({names})",
+  "pl.chooseMissing": "No playlist named \"{name}\" — the song was not added",
   "pl.copiedM3U": "Copied the M3U list of {n} songs",
   "pl.copyFailed": "Copy failed",
   "pl.count": "{n} songs",

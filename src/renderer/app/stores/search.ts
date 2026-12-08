@@ -317,9 +317,10 @@ export async function downloadSongs(list: unknown): Promise<DownloadOutcome> {
 
 /* ── 专辑 / 歌手详情 ──────────────────────────────────────── */
 
-export async function openAlbum(mid: string, source?: string): Promise<void> {
+export async function openAlbum(mid: string, source?: string, name?: string): Promise<void> {
   const reqId = ++_reqSeq;
-  search.detail = { kind: 'album', id: mid, name: '', source, loading: true, songs: [], error: '' };
+  // 带上专辑名：详情页标题显示专辑本身，而不是笼统的「专辑」。
+  search.detail = { kind: 'album', id: mid, name: name || '', source, loading: true, songs: [], error: '' };
   const d = search.detail;
   search.selected.clear();
   try {
@@ -360,7 +361,8 @@ async function loadSingerDetail(reqId: number): Promise<void> {
   d.error = '';
   try {
     if (search.singerTab === 'songs') {
-      const songs = await call<unknown>('getSingerSongs', d.id, 50);
+      // 带上歌手所属平台：酷狗歌手的数字 id 不带平台会先打到网易云的同号歌手。
+      const songs = await call<unknown>('getSingerSongs', d.id, 50, d.source || '');
       if (reqId !== _reqSeq) return;
       d.songs = normalizeSongs(songs);
       if (!d.songs.length) d.error = t('search.emptySongs');

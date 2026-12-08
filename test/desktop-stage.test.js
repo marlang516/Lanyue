@@ -326,3 +326,28 @@ test('主窗口舞台和全屏歌词在投射时走便宜档，桌面页仍是�
   assert.match(bar, /player\.desktopStage/);
   assert.match(bar, /setDesktopStage/);
 });
+
+test('歌词条锁定 = 正文穿透（移动仍转发），解锁 = 整窗可点；与歌词页 setLocked 约定一致', () => {
+  const { event } = require('./helpers/ipcTrust').install();
+  const win = ipcWindow.createDesktopLyric('lyric');
+  ipcHandlers.get('desktop-lyric-lock')(event, true);
+  assert.equal(win.ignoreMouse, true, '锁定后正文要穿透鼠标');
+  assert.deepEqual(win.calls.at(-1), ['setIgnoreMouseEvents', true, { forward: true }]);
+  ipcHandlers.get('desktop-lyric-lock')(event, false);
+  assert.equal(win.ignoreMouse, false, '解锁后整窗要能点、能拖');
+
+  const desk = read('src/renderer/desktop-lyric.html');
+  assert.match(desk, /let locked = false;\s*\/\/ 锁定 = 正文穿透/);
+  assert.match(desk, /if \(locked\) window\.miniAPI\.send\('desktop-lyric-set-ignore-mouse', true\)/);
+});
+
+test('迷你播放器窗口尺寸与页面 body 一致，按钮和进度条不被裁掉', () => {
+  const src = read('src/main/ipc/window.js');
+  const page = read('src/renderer/mini-player.html');
+  const fn = src.slice(src.indexOf('function createMiniPlayer'));
+  const win = fn.match(/width:\s*(\d+),\s*height:\s*(\d+)/);
+  const body = page.match(/body\s*\{[^}]*?width:\s*(\d+)px;\s*height:\s*(\d+)px/);
+  assert.ok(win && body, '要能读到窗口与 body 的尺寸');
+  assert.equal(Number(win[1]), Number(body[1]));
+  assert.equal(Number(win[2]), Number(body[2]));
+});

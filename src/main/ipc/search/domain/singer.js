@@ -37,14 +37,17 @@ async function searchSinger({ api, keyword, source = 'all', page = 1 }) {
  * @param {Function} deps.api.getSingerSongs
  * @param {string} deps.singerMid - 歌手 id
  * @param {number} [deps.limit] - 条数上限
+ * @param {string} [deps.platform] - 歌手所属平台；给了就直达该源，不按 mid 形状猜
  * @returns {Promise<Array>} 直接返回歌曲数组；失败返回 []
  */
-async function getSingerSongs({ api, singerMid, limit }) {
+async function getSingerSongs({ api, singerMid, limit, platform }) {
   if (!singerMid) {
     return [];
   }
   try {
-    const songs = await api.getSingerSongs(singerMid, limit);
+    const songs = platform
+      ? await api.getSingerSongs(singerMid, limit, platform)
+      : await api.getSingerSongs(singerMid, limit);
     return Array.isArray(songs) ? songs : [];
   } catch (_e) {
     return [];

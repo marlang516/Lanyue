@@ -41,7 +41,7 @@ export interface BridgeMethods {
   "getPref": (key?: string) => Promise<unknown>;
   "getSearchHistory": () => Promise<unknown>;
   "getSingerAlbums": (singerMid?: string, source?: string, pageNo?: number, pageSize?: number) => Promise<unknown>;
-  "getSingerSongs": (singerMid?: string, limit?: number) => Promise<unknown>;
+  "getSingerSongs": (singerMid?: string, limit?: number, platform?: string) => Promise<unknown>;
   "getSongByLink": (text?: string) => Promise<unknown>;
   "getSourceHealth": () => Promise<unknown>;
   "getUserPlaylists": () => Promise<unknown>;

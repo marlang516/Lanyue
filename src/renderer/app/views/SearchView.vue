@@ -151,7 +151,7 @@ async function downloadAllDetail() {
 }
 
 function onAlbumRow(a: SearchAlbum) {
-  openAlbum(a.mid, a.source || search.source || 'qq');
+  openAlbum(a.mid, a.source || search.source || 'qq', String(a.title || ''));
 }
 
 function onSingerRow(s: SearchSinger) {
@@ -198,7 +198,7 @@ function dropBrokenImg(e: Event): void {
           <button class="ly-btn ly-btn-sm ly-btn-primary" type="submit">{{ t('nav.search') }}</button>
 
           <Transition name="ly-pop">
-            <div v-if="showHistory && search.history.length && !search.keyword" class="history" @mousedown.prevent>
+            <div v-if="showHistory && search.history.length && !kwInput.trim()" class="history" @mousedown.prevent>
               <header>
                 <span>{{ t('search.historyTitle') }}</span>
                 <button class="ly-btn ly-btn-sm ly-btn-ghost" type="button" @click="clearSearchHistory">{{ t('home.clear') }}</button>

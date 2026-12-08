@@ -240,7 +240,7 @@ async function songsForSection(sec: string, data: unknown[]): Promise<Song[]> {
   const bundles = await collectDiscoverBundles(refs, (ref) => (
     expand === 'playlist'
       ? call('getPlaylistSongs', ref.source, ref.id, limit)
-      : call('getSingerSongs', ref.id, limit)
+      : call('getSingerSongs', ref.id, limit, ref.source || '')
   ));
   return expandDiscoverFeed(bundles);
 }

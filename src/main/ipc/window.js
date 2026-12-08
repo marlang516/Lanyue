@@ -243,8 +243,9 @@ function createMiniPlayer() {
   }
   const main = getMainWindow();
   const [mx, my] = main ? main.getPosition() : [100, 100];
+  // 尺寸与 mini-player.html 里 body 的 360×80 一致，小了右侧按钮和底部进度条会被裁掉。
   miniPlayerWin = new (_BrowserWindow())({
-    width: 320, height: 72,
+    width: 360, height: 80,
     x: mx, y: my,
     frame: false,
     alwaysOnTop: true,
@@ -343,12 +344,12 @@ function register(opts = {}) {
     }
   });
 
-  // 锁定切换：锁定=拖动条常驻可拖，解锁=正文穿透鼠标、悬停控制条才恢复点击。
-  // 舞台投射整窗穿透，这两条不能把点击或焦点抢回来。
+  // 锁定切换（与歌词页 setLocked 的约定一致）：锁定=正文穿透鼠标、悬停控制条才恢复点击；
+  // 解锁=整窗可点、可拖。舞台投射整窗穿透，这两条不能把点击或焦点抢回来。
   on('desktop-lyric-lock', (_, locked) => {
     if (desktopLyricMode === 'stage') return;
     if (desktopLyricWin && !desktopLyricWin.isDestroyed()) {
-      if (locked === false) {
+      if (locked === true) {
         desktopLyricWin.setIgnoreMouseEvents(true, { forward: true });
       } else {
         desktopLyricWin.setIgnoreMouseEvents(false);

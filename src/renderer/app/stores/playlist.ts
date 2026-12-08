@@ -208,7 +208,14 @@ export async function addSongToPlaylist(song: unknown): Promise<boolean> {
     placeholder: targets[0].name, okText: t('pl.add'),
   });
   if (!name) return false;
-  const target = targets.find((p) => p.name === name.trim()) || targets[0];
+  // 名字对不上时不能悄悄落到第一个歌单：那是写错地方。没有就说明，不加。
+  const wanted = name.trim();
+  const target = targets.find((p) => p.name === wanted)
+    || targets.find((p) => p.name.trim().toLowerCase() === wanted.toLowerCase());
+  if (!target) {
+    toast.warn(t('pl.chooseMissing', { name: wanted }));
+    return false;
+  }
   return addSongTo(target.id, song);
 }
 

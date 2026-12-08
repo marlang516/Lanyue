@@ -67,6 +67,9 @@ export const libraryStats: ComputedRef<{ count: number; size: number; formats: n
   return { count: library.songs.length, size, formats: formats.value.length };
 });
 
+/** 本身就是无损容器的扩展名（码率读不到时也算无损） */
+const LOSSLESS_EXTS = new Set(['.flac', '.wav', '.ape']);
+
 export const filteredSongs: ComputedRef<LocalSong[]> = computed(() => {
   let arr = library.songs;
   const kw = library.keyword.trim().toLowerCase();
@@ -78,8 +81,12 @@ export const filteredSongs: ComputedRef<LocalSong[]> = computed(() => {
   }
   if (library.quality !== 'all') {
     arr = arr.filter((s) => {
-      const lossless = String(s.ext || '').toLowerCase() === '.flac' || Number(s.bitrate) >= 900;
-      return library.quality === 'lossless' ? lossless : Number(s.bitrate) >= 320;
+      // 主进程给的 bitrate 是 bps（music-metadata 原值，列表里显示时才除以 1000）。
+      // 直接拿 900 / 320 比，320kbps 的 MP3 也会被当成无损。
+      const kbps = (Number(s.bitrate) || 0) / 1000;
+      const ext = String(s.ext || '').toLowerCase();
+      const lossless = LOSSLESS_EXTS.has(ext) || kbps >= 900;
+      return library.quality === 'lossless' ? lossless : (lossless || kbps >= 320);
     });
   }
   return sortLocal(arr, library.sort);

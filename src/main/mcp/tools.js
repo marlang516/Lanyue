@@ -55,7 +55,7 @@ const AGENT_TOOLS = [
     name: 'get_singer_songs', channel: 'get-singer-songs', risk: 'read',
     description: '按歌手 mid 拉取其热门歌曲。',
     required: ['singerMid'],
-    paramDocs: { singerMid: '歌手 mid（来自 search_singer）', limit: '数量上限' },
+    paramDocs: { singerMid: '歌手 mid（来自 search_singer）', limit: '数量上限', platform: '歌手所属平台 id（来自 search_singer 的 source；不填按 mid 形状猜）' },
   },
   {
     name: 'get_album_songs', channel: 'get-album-songs', risk: 'read',

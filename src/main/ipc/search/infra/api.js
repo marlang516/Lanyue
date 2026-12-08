@@ -22,8 +22,8 @@ module.exports = {
   searchSinger: (keyword, source, page) =>
     api.searchSinger(keyword, source, page),
 
-  getSingerSongs: (singerMid, limit) =>
-    api.getSingerSongs(singerMid, limit),
+  getSingerSongs: (singerMid, limit, platform) =>
+    api.getSingerSongs(singerMid, limit, platform || ''),
 
   getSingerAlbums: (singerMid, source, pageNo, pageSize) =>
     api.getSingerAlbums(singerMid, source, pageNo, pageSize),
