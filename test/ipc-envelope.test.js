@@ -27,7 +27,7 @@ const logger = require('../src/utils/logger');
 
 // 来源闸：信封测试走真实 ipcMain 监听器，必须带一个已登记的主窗口 sender。
 senderTrust.configure({ appPath: process.cwd() });
-const frame = { url: pathToFileURL(path.join(__dirname, '../dist/renderer/index.html')).href, parent: null };
+const frame = { url: pathToFileURL(path.join(__dirname, '../src/renderer/app/index.html')).href, parent: null };
 const wc = { id: 1, isDestroyed: () => false, mainFrame: frame };
 senderTrust.trust(wc, 'main');
 const mkEvent = () => ({ sender: wc, senderFrame: frame });

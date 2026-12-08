@@ -18,7 +18,7 @@ let _seq = 400;
 function install() {
   senderTrust.configure({ appPath: process.cwd() });
   const frame = {
-    url: pathToFileURL(path.join(process.cwd(), 'dist/renderer/index.html')).href,
+    url: pathToFileURL(path.join(process.cwd(), 'src/renderer/app/index.html')).href,
     parent: null,
   };
   const webContents = { id: _seq++, isDestroyed: () => false, mainFrame: frame };

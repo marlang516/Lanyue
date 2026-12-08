@@ -35,7 +35,7 @@ const senderTrust = require('../src/main/ipc/senderTrust');
 
 // 来源闸：走真实 ipcMain 监听器，必须带已登记的主窗口 sender。
 senderTrust.configure({ appPath: process.cwd() });
-const frame = { url: pathToFileURL(pathMod.join(__dirname, '../dist/renderer/index.html')).href, parent: null };
+const frame = { url: pathToFileURL(pathMod.join(__dirname, '../src/renderer/app/index.html')).href, parent: null };
 const wc = { id: 301, isDestroyed: () => false, mainFrame: frame };
 senderTrust.trust(wc, 'main');
 const mkEvent = () => ({ sender: wc, senderFrame: frame });

@@ -32,7 +32,7 @@ const senderTrust = require('../src/main/ipc/senderTrust');
 
 // 来源闸：send 测试同样走真实监听器，需要已登记的主窗口。
 senderTrust.configure({ appPath: process.cwd() });
-const frame = { url: pathToFileURL(path.join(__dirname, '../dist/renderer/index.html')).href, parent: null };
+const frame = { url: pathToFileURL(path.join(__dirname, '../src/renderer/app/index.html')).href, parent: null };
 const wc = { id: 2, isDestroyed: () => false, mainFrame: frame };
 senderTrust.trust(wc, 'main');
 
