@@ -6,7 +6,7 @@ import {
   platformsWithAll,
   openAlbum, openSinger, switchSingerTab, backToResults, goPage,
   downloadSelected, addSelectedToQueue, clearHistory, removeHistoryItem,
-  downloadSongs,
+  downloadSongs, searchResultSlot,
 } from '../stores/search';
 import type { SearchAlbum, SearchSinger } from '../stores/types';
 import type { SongLike } from '../core/song';
@@ -40,6 +40,7 @@ const SORT_KEYS: Record<string, string> = {
 const sortLabel = computed(() => t(SORT_KEYS[search.sort] || SORT_KEYS.default));
 
 const listForPlay = computed(() => (search.detail ? detailSongs.value : visibleSongs.value));
+const resultSlot = computed(() => searchResultSlot({ keyword: search.keyword, type: search.type }));
 
 const resultTitle = computed(() => {
   const d = search.detail;
@@ -334,16 +335,29 @@ function dropBrokenImg(e: Event): void {
           </div>
         </template>
 
-        <!-- 搜索结果 -->
+        <!-- 搜索结果：没关键词只欢迎；三类列表按类型分开，单曲空结果不再掉进歌手列表 -->
         <template v-else>
+          <div v-if="resultSlot === 'welcome'" class="ly-empty welcome">
+            <Icon name="music" />
+            <b>{{ t('search.welcome.text') }}</b>
+            <p>{{ t('search.welcome.hint') }}</p>
+            <div class="quick">
+              <button v-for="w in QUICK_KEYWORDS" :key="w" class="ly-btn ly-btn-sm" @click="kwInput = w; submit()">{{ w }}</button>
+            </div>
+          </div>
+
           <SongTable
-            v-if="search.type === 'song' && search.songs.length"
+            v-else-if="resultSlot === 'songs' && search.songs.length"
             :songs="visibleSongs" :active-key="currentKey"
             :selected="search.batchMode ? search.selected : null" :batch-mode="search.batchMode"
             @play="playAt" @queue="onQueue" @download="onDownload" @select="toggleSelect"
           />
+          <div v-else-if="resultSlot === 'songs'" class="ly-empty">
+            <Icon name="search" />
+            <b>{{ t('search.noResult') }}</b>
+          </div>
 
-          <div v-else-if="search.type === 'album'" class="album-list">
+          <div v-else-if="resultSlot === 'albums'" class="album-list">
             <button v-for="a in search.albums" :key="a.mid + a.source" class="arow" @dblclick="onAlbumRow(a)" @click="onAlbumRow(a)">
               <div class="acov sm" :class="{ ph: !a.cover }">
                 <img v-if="a.cover" :src="a.cover" alt="" loading="lazy" @error="dropBrokenImg" />
@@ -359,7 +373,7 @@ function dropBrokenImg(e: Event): void {
             <div v-if="!search.albums.length" class="ly-empty"><Icon name="disc" /><b>{{ t('search.noAlbumMatch') }}</b></div>
           </div>
 
-          <div v-else class="singer-list">
+          <div v-else-if="resultSlot === 'singers'" class="singer-list">
             <button v-for="s in search.singers" :key="s.mid + s.source" class="srow" @click="onSingerRow(s)">
               <div class="avatar" :class="{ ph: !s.avatar }">
                 <img v-if="s.avatar" :src="s.avatar" alt="" loading="lazy" @error="dropBrokenImg" />
@@ -373,16 +387,6 @@ function dropBrokenImg(e: Event): void {
               <Icon name="chevron-right" :size="14" class="arrow" />
             </button>
             <div v-if="!search.singers.length" class="ly-empty"><Icon name="mic" /><b>{{ t('search.noSingerMatch') }}</b></div>
-          </div>
-
-          <!-- 欢迎态 -->
-          <div v-if="!search.keyword" class="ly-empty welcome">
-            <Icon name="music" />
-            <b>{{ t('search.welcome.text') }}</b>
-            <p>{{ t('search.welcome.hint') }}</p>
-            <div class="quick">
-              <button v-for="w in QUICK_KEYWORDS" :key="w" class="ly-btn ly-btn-sm" @click="kwInput = w; submit()">{{ w }}</button>
-            </div>
           </div>
         </template>
 

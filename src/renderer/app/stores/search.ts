@@ -84,6 +84,47 @@ export const search = reactive<SearchState>({
 });
 
 let _reqSeq = 0;
+/** 本次搜索各页实际条数，下标 0 是第 1 页。换词、换类型、回到第 1 页时作废。 */
+let _pageLens: number[] = [];
+let _pageScope = '';
+
+/**
+ * 结果区槽位。没有关键词只显示欢迎；有关键词时单曲 / 专辑 / 歌手各看各的，
+ * 单曲空结果不能掉进歌手列表。
+ */
+export function searchResultSlot(state: { keyword?: unknown; type?: unknown }): 'welcome' | 'songs' | 'albums' | 'singers' {
+  if (!String((state && state.keyword) || '').trim()) return 'welcome';
+  if (state.type === 'album') return 'albums';
+  if (state.type === 'singer') return 'singers';
+  return 'songs';
+}
+
+/**
+ * 专辑 / 歌手是否还有下一页。
+ * 有 total：前面各页实际条数之和 + 本页条数 < total（不把页大小写死成 20）。
+ * 无 total：本页条数 ≥ 接口给的 limit / pageSize，没有就退回 PAGE_SIZE。
+ * 本页 0 条一定没有下一页。
+ */
+function hasAnotherPage(count: number, raw: unknown): boolean {
+  if (count <= 0) return false;
+  const scope = `${search.type}\0${search.source}\0${String(search.keyword || '').trim()}`;
+  const page = Math.max(1, Number(search.page) || 1);
+  if (scope !== _pageScope || page <= 1) {
+    _pageScope = scope;
+    _pageLens = [];
+  }
+  const idx = page - 1;
+  let skipped = 0;
+  for (let i = 0; i < idx; i += 1) skipped += _pageLens[i] || 0;
+  _pageLens[idx] = count;
+  _pageLens.length = idx + 1;
+  const rec = raw && typeof raw === 'object' ? raw as Record<string, unknown> : null;
+  const total = Number(rec && rec.total);
+  if (Number.isFinite(total) && total > 0) return skipped + count < total;
+  const limit = Number(rec && (rec.limit ?? rec.pageSize ?? rec.pagesize));
+  const size = Number.isFinite(limit) && limit > 0 ? limit : PAGE_SIZE;
+  return count >= size;
+}
 
 export const selectedCount: ComputedRef<number> = computed(() => search.selected.size);
 
@@ -219,7 +260,7 @@ export async function doSearch(page = 1): Promise<void> {
       search.songs = [];
       search.singers = [];
       search.total = Number(r && r.total) || search.albums.length;
-      search.hasNext = search.albums.length >= PAGE_SIZE;
+      search.hasNext = hasAnotherPage(search.albums.length, r);
       search.failedSources = readFailedSources(r);
       if (!search.albums.length) {
         search.error = (r && r.error) || (search.failedSources.length
@@ -233,7 +274,7 @@ export async function doSearch(page = 1): Promise<void> {
       search.songs = [];
       search.albums = [];
       search.total = Number(r && r.total) || search.singers.length;
-      search.hasNext = search.singers.length >= PAGE_SIZE;
+      search.hasNext = hasAnotherPage(search.singers.length, r);
       if (!search.singers.length) search.error = t('search.noSingerMatch');
     }
     commitHistory(kw);

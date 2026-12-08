@@ -562,10 +562,15 @@ export async function applyMcpPort(): Promise<void> {
   }
 }
 
-/** 启动 / 停止本地服务 */
+/** 启动 / 停止本地服务。看 enabled，不看 running：已启用但端口被占时再发 enabled:true 关不掉。 */
 export async function toggleMcpService(): Promise<void> {
-  const running = !!(settings.mcp.status && settings.mcp.status.running);
-  await applyMcpConfig({ enabled: !running });
+  const enabled = !!(settings.mcp.status && settings.mcp.status.enabled);
+  await applyMcpConfig({ enabled: !enabled });
+}
+
+/** 已启用但没在监听时重试启动。 */
+export async function retryMcpService(): Promise<void> {
+  await applyMcpConfig({ enabled: true });
 }
 
 /** 重置访问令牌：旧令牌立即失效 */

@@ -6,8 +6,9 @@ import {
   removeSongFrom, removeSelected, toggleSelect, toggleSelectAll, downloadActive,
   dedupeActive, exportActiveM3U,
 } from '../stores/playlist';
-import type { Song } from '../core/song';
-import { player, currentKey, playFromList } from '../stores/player';
+import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
+import { downloadSongs } from '../stores/search';
+import type { Song, SongLike } from '../core/song';
 import { toast } from '../core/toast';
 import { t } from '../core/i18n';
 import SongTable from '../components/data/SongTable.vue';
@@ -36,6 +37,15 @@ const playable = computed(() => activeSongs.value);
 
 function onPlay(i: number) {
   if (playable.value[i]) playFromList(playable.value, i);
+}
+
+function onQueue(song: SongLike) {
+  const n = appendToQueue([song]);
+  toast.success(t('search.queued', { n }));
+}
+
+async function onDownload(song: SongLike) {
+  await downloadSongs([song]);
 }
 
 function onRemove(song: Song) {
@@ -134,6 +144,20 @@ function dropBrokenImg(e: Event): void {
       </template>
 
       <!-- 歌单详情 -->
+      <template v-else-if="playlists.loading">
+        <header class="head"><h2>{{ t('pl.loading') }}</h2></header>
+        <div class="body"><div class="ly-empty"><b>{{ t('pl.loading') }}</b></div></div>
+      </template>
+      <template v-else-if="playlists.error">
+        <header class="head"><h2>{{ playlists.error }}</h2></header>
+        <div class="body">
+          <div class="ly-empty">
+            <Icon name="warning" />
+            <b>{{ playlists.error }}</b>
+            <button type="button" class="ly-btn" @click="loadPlaylists">{{ t('pl.retry') }}</button>
+          </div>
+        </div>
+      </template>
       <template v-else>
         <header class="head" v-if="activePlaylist">
           <div class="cover" :class="{ fav: activePlaylist.id === 'favorites' }">
@@ -182,7 +206,7 @@ function dropBrokenImg(e: Event): void {
             :songs="activeSongs" :active-key="currentKey"
             :selected="playlists.batchMode ? playlists.selected : null" :batch-mode="playlists.batchMode"
             :empty-text="t('pl.emptySongs')"
-            @play="onPlay" @select="toggleSelect"
+            @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect"
           />
         </div>
 

@@ -230,17 +230,43 @@ export async function removeSongFrom(playlistId: string, song: unknown): Promise
   }
 }
 
+async function removedOk(playlistId: string, song: { id?: unknown; source?: unknown }): Promise<boolean> {
+  const r = await callSafe<MutationResult | null>(
+    'removeFromUserPlaylist',
+    [playlistId, song.id, song.source],
+    null,
+  );
+  return !!(r && r.success);
+}
+
+function keepFailedSelected(failed: unknown[]): void {
+  playlists.batchMode = true;
+  playlists.selected.clear();
+  for (const s of failed) {
+    const k = songKey(normalizeSong(s));
+    if (k) playlists.selected.add(k);
+  }
+}
+
 export async function removeSelected(): Promise<void> {
   const pl = activePlaylist.value;
   if (!pl) return;
   const songs = activeSongs.value.filter((s) => playlists.selected.has(songKey(s)));
   if (!songs.length) return;
+  const failed: Song[] = [];
+  let ok = 0;
   for (const s of songs) {
-    await callSafe('removeFromUserPlaylist', [pl.id, s.id, s.source], null);
+    if (await removedOk(pl.id, s)) ok += 1;
+    else failed.push(s);
+  }
+  await loadPlaylists();
+  if (failed.length) {
+    keepFailedSelected(failed);
+    toast.error(t('pl.removePartial', { ok, fail: failed.length }));
+    return;
   }
   playlists.selected.clear();
   playlists.batchMode = false;
-  await loadPlaylists();
   toast.success(t('pl.removedCount', { n: songs.length }));
 }
 
@@ -298,10 +324,18 @@ export async function dedupeActive(): Promise<void> {
     title: t('pl.dedupeTitle'), body: t('pl.dedupeBody', { n: dups.length }), okText: t('pl.dedupeOk'),
   });
   if (!ok) return;
+  const failed: SongLike[] = [];
+  let removed = 0;
   for (const s of dups) {
-    await callSafe('removeFromUserPlaylist', [pl.id, s.id, s.source], null);
+    if (await removedOk(pl.id, s)) removed += 1;
+    else failed.push(s);
   }
   await loadPlaylists();
+  if (failed.length) {
+    keepFailedSelected(failed);
+    toast.error(t('pl.removePartial', { ok: removed, fail: failed.length }));
+    return;
+  }
   toast.success(t('pl.dedupedCount', { n: dups.length }));
 }
 

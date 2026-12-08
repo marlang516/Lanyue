@@ -2,9 +2,10 @@
 import { ref, watch, computed } from 'vue';
 import { call } from '../../core/bridge';
 import { normalizeSongs } from '../../core/song';
-import type { Song } from '../../core/song';
+import type { Song, SongLike } from '../../core/song';
 import { errText, toast } from '../../core/toast';
 import { playFromList, appendToQueue } from '../../stores/player';
+import { downloadSongs } from '../../stores/search';
 import type { PlaylistSummary } from '../../stores/types';
 import { platformName } from '../../core/format';
 import { t } from '../../core/i18n';
@@ -74,6 +75,15 @@ function playAt(i: number): void {
   playFromList(songs.value, i);
 }
 
+function onQueue(song: SongLike): void {
+  const n = appendToQueue([song]);
+  toast.success(t('search.queued', { n }));
+}
+
+async function onDownload(song: SongLike): Promise<void> {
+  await downloadSongs([song]);
+}
+
 function queueAll(): void {
   if (!songs.value.length) return;
   const n = appendToQueue(songs.value);
@@ -118,7 +128,7 @@ function dropBrokenImg(e: Event): void {
               <b>{{ error }}</b>
               <button type="button" class="ly-btn ly-btn-sm" @click="loadSongs">{{ t('pl.retry') }}</button>
             </div>
-            <SongTable v-else :songs="songs" compact @play="playAt" />
+            <SongTable v-else :songs="songs" compact @play="playAt" @queue="onQueue" @download="onDownload" />
           </div>
         </div>
       </div>

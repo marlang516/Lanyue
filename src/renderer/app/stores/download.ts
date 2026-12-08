@@ -69,6 +69,8 @@ export const activeQueue: ComputedRef<DownloadTask[]> = computed(
 );
 
 let started = false;
+/** 历史查询序号：只让最后一次请求写 items/total/error/loading。 */
+let _histSeq = 0;
 
 export function initDownloads(): void {
   if (started) return;
@@ -155,6 +157,7 @@ export async function clearAll(): Promise<void> {
 
 export async function loadHistory(page: number = downloads.history.page): Promise<void> {
   const h = downloads.history;
+  const reqId = ++_histSeq;
   h.page = Math.max(1, Number(page) || 1);
   h.loading = true;
   h.error = '';
@@ -167,13 +170,15 @@ export async function loadHistory(page: number = downloads.history.page): Promis
       sort: h.sort,
       markMissing: true,
     });
+    if (reqId !== _histSeq) return;
     h.items = Array.isArray(r && r.items) ? (r.items as DownloadHistoryItem[]) : [];
     h.total = Number(r && r.total) || 0;
     h.deadEntries = Array.isArray(r && r.deadEntries) ? (r.deadEntries as DownloadHistoryItem[]) : [];
   } catch (e) {
+    if (reqId !== _histSeq) return;
     h.error = errText(e, t('download.historyLoadFailed'));
   } finally {
-    h.loading = false;
+    if (reqId === _histSeq) h.loading = false;
   }
 }
 

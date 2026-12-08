@@ -18,6 +18,7 @@ import {
   loadMcp,
   applyMcpPort,
   toggleMcpService,
+  retryMcpService,
   rotateMcpToken,
   copyMcpSnippet,
   clearMcpAudit,
@@ -30,6 +31,9 @@ const portDraft = computed({
   get: () => settings.mcp.portDraft,
   set: (v: string) => { settings.mcp.portDraft = v; },
 });
+
+/** 偏好里是否打开了服务（端口被占时 running 为 false，但仍然是已启用） */
+const enabled = computed(() => !!(settings.mcp.status && settings.mcp.status.enabled));
 
 /** 服务是否正在监听 */
 const running = computed(() => !!(settings.mcp.status && settings.mcp.status.running));
@@ -86,7 +90,10 @@ const auditRows = computed(() => settings.mcp.audit.map((item) => ({
       <label class="lab" for="mcp-token">{{ t('settings.general.mcpTokenLabel') }}</label>
       <input id="mcp-token" class="ly-input token" type="text" readonly :value="tokenText">
       <button class="ly-btn" @click="toggleMcpService">
-        {{ running ? t('settings.general.mcpStop') : t('settings.general.mcpStart') }}
+        {{ enabled ? t('settings.general.mcpStop') : t('settings.general.mcpStart') }}
+      </button>
+      <button v-if="enabled && !running" class="ly-btn" @click="retryMcpService">
+        {{ t('settings.general.mcpRetry') }}
       </button>
       <button class="ly-btn" @click="rotateMcpToken">{{ t('settings.general.mcpRotate') }}</button>
     </div>

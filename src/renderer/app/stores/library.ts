@@ -146,12 +146,26 @@ export async function initLibrary(): Promise<void> {
   if (library.dirPath) void scanLibrary(library.dirPath, true);
 }
 
-export async function scanLibrary(dir: string = library.dirPath, silent = false): Promise<void> {
-  if (!dir || library.scanning) return;
+let scanSeq = 0;
+/** 扫描串行执行。进行中的不能取消，但过期结果不能落地；结束后若还有更新的目录，再扫那一次。 */
+let scanChain: Promise<void> = Promise.resolve();
+
+export function scanLibrary(dir: string = library.dirPath, silent = false): Promise<void> {
+  if (!dir) return Promise.resolve();
+  const seq = ++scanSeq;
+  const job = scanChain.then(() => performScan(seq, dir, silent));
+  scanChain = job.then(() => undefined, () => undefined);
+  return job;
+}
+
+async function performScan(seq: number, dir: string, silent: boolean): Promise<void> {
+  // 排队期间又选了更新的目录：跳过这一次，避免主进程索引停在中间目录。
+  if (seq !== scanSeq) return;
   library.scanning = true;
   if (!silent) library.error = '';
   try {
     const r = await call<ScanLibraryResult>('scanLocalLibrary', dir);
+    if (seq !== scanSeq) return;
     if (r && r.error) {
       library.error = r.error;
     } else {
@@ -166,9 +180,10 @@ export async function scanLibrary(dir: string = library.dirPath, silent = false)
       }
     }
   } catch (e) {
+    if (seq !== scanSeq) return;
     library.error = errText(e, t('local.scanFailed'));
   } finally {
-    library.scanning = false;
+    if (seq === scanSeq) library.scanning = false;
   }
 }
 
