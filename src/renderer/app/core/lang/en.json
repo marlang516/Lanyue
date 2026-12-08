@@ -326,6 +326,7 @@
   "search.errorHint": "Try a shorter keyword, or switch platforms",
   "search.exitSelect": "Exit selection",
   "search.failed": "Search failed",
+  "search.partialFailed": "These platforms didn't respond: {names}",
   "search.historyTitle": "Recent searches",
   "search.keywordLabel": "Search keyword",
   "search.loadFailed": "Failed to load",

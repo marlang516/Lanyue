@@ -326,6 +326,7 @@
   "search.errorHint": "试试更短的关键词，或切换平台",
   "search.exitSelect": "退出选择",
   "search.failed": "搜索失败",
+  "search.partialFailed": "这些平台这次没搜到：{names}",
   "search.historyTitle": "最近搜索",
   "search.keywordLabel": "搜索关键词",
   "search.loadFailed": "加载失败",

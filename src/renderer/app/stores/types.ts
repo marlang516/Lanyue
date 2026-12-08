@@ -289,6 +289,8 @@ export interface SearchSongResult {
   songs?: unknown;
   total?: unknown;
   error?: string;
+  hasMore?: boolean;
+  failed?: unknown;
   [key: string]: unknown;
 }
 

@@ -10,7 +10,7 @@ import { call, callSafe } from '../core/bridge';
 import { normalizeSongs, songKey, sortSongs } from '../core/song';
 import type { Song, SongLike } from '../core/song';
 import { toast, errText } from '../core/toast';
-import { rememberPlatformNames } from '../core/format';
+import { platformName, rememberPlatformNames } from '../core/format';
 import { t, getLang } from '../core/i18n';
 import { getPref } from '../core/prefs';
 import { appendToQueue } from './player';
@@ -45,6 +45,8 @@ interface SearchState {
   hasNext: boolean;
   loading: boolean;
   error: string;
+  /** 聚合搜索里挂掉的平台 id。有结果时只作提示，不当成整次失败。 */
+  failedSources: string[];
   platforms: PlatformInfo[];
   history: string[];
   showHistory: boolean;
@@ -69,6 +71,7 @@ export const search = reactive<SearchState>({
   hasNext: false,
   loading: false,
   error: '',
+  failedSources: [],
   platforms: [],
   history: [],
   showHistory: false,
@@ -159,9 +162,26 @@ export async function removeHistoryItem(kw: string): Promise<void> {
   await callSafe('setSearchHistory', [search.history], null);
 }
 
-/**
- * 发起搜索。detail 存在时先退出详情（除非调用方要求保留）。
- */
+export function readFailedSources(r: { failed?: unknown } | null | undefined): string[] {
+  const raw = r && r.failed;
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const id = String(item || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+export function failedSourceNotice(ids: string[]): string {
+  const names = ids.map((id) => platformName(id)).join('、');
+  return t('search.partialFailed', { names });
+}
+
+/** 发起搜索。detail 存在时先退出详情（除非调用方要求保留）。 */
 export async function doSearch(page = 1): Promise<void> {
   const kw = String(search.keyword || '').trim();
   if (!kw) return;
@@ -169,6 +189,7 @@ export async function doSearch(page = 1): Promise<void> {
   search.page = Math.max(1, Number(page) || 1);
   search.loading = true;
   search.error = '';
+  search.failedSources = [];
   search.detail = null;
   search.selected.clear();
 
@@ -185,7 +206,12 @@ export async function doSearch(page = 1): Promise<void> {
       // 被截成十几条时让翻页请求打回同一页。
       const more = r && r.hasMore;
       search.hasNext = typeof more === 'boolean' ? more : search.songs.length >= PAGE_SIZE;
-      if (!search.songs.length) search.error = (r && r.error) || t('search.noResult');
+      search.failedSources = readFailedSources(r);
+      if (!search.songs.length) {
+        search.error = (r && r.error) || (search.failedSources.length
+          ? failedSourceNotice(search.failedSources)
+          : t('search.noResult'));
+      }
     } else if (search.type === 'album') {
       const r = await call<SearchAlbumResult>(
         'searchAlbum', kw, search.source === 'all' ? 'qq' : search.source, search.page,

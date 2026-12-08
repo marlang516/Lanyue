@@ -385,6 +385,10 @@ function dropBrokenImg(e: Event): void {
             </div>
           </div>
         </template>
+
+        <p v-if="search.failedSources.length && search.songs.length" class="partial" role="status">
+          {{ t('search.partialFailed', { names: search.failedSources.map(platformName).join('、') }) }}
+        </p>
       </div>
 
       <!-- 分页 -->
@@ -445,6 +449,11 @@ function dropBrokenImg(e: Event): void {
 .rh-acts { display: flex; gap: var(--sp-2); flex-shrink: 0; }
 .detail-tabs { display: flex; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hairline); }
 .res-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-3); overflow-y: auto; }
+.partial {
+  margin: var(--sp-2) var(--sp-3) 0;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}
 .skels { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 .album-list, .singer-list { display: flex; flex-direction: column; gap: 2px; }
