@@ -257,6 +257,7 @@
   "player.collapse": "Collapse",
   "player.collapsePage": "Collapse the playback page",
   "player.continueFromFavorites": "Add more from favorites",
+  "player.continueNone": "No more songs to add. Favorites are empty, or you just continued. Try again in a minute.",
   "player.desktopLyric": "Desktop Lyrics",
   "player.desktopStage": "Project the stage to the desktop",
   "player.downloadCurrent": "Download this track",

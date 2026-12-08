@@ -257,6 +257,7 @@
   "player.collapse": "收起",
   "player.collapsePage": "收起播放页",
   "player.continueFromFavorites": "按红心再续一批",
+  "player.continueNone": "没有可续的歌。红心歌单是空的，或刚续过，请稍后再试。",
   "player.desktopLyric": "桌面歌词",
   "player.desktopStage": "舞台投桌面",
   "player.downloadCurrent": "下载本曲",

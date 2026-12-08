@@ -1471,7 +1471,10 @@ async function continueAfterQueueEnd(): Promise<void> {
 export async function acceptQueueContinue(): Promise<void> {
   const before = player.queue.length;
   const added = await refillPlayQueue({ ignorePref: true });
-  if (added <= 0) return;
+  if (added <= 0) {
+    toast.info(t('player.continueNone'));
+    return;
+  }
   player.queueContinueOffer = false;
   const first = before;
   if (first < 0 || first >= player.queue.length) return;

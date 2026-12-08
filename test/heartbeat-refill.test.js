@@ -123,7 +123,7 @@ g.window.musicAPI = {
   async syncMiniPlayer() { return null; },
 };
 
-const { player, refillPlayQueue, next, _resetHeartbeatState } =
+const { player, refillPlayQueue, next, acceptQueueContinue, _resetHeartbeatState } =
   await import('../src/renderer/app/stores/player.ts');
 const { toastState, clearToasts } = await import('../src/renderer/app/core/toast.ts');
 
@@ -145,6 +145,7 @@ function reset() {
   player.mode = 'order';
   player.error = '';
   player.playing = false;
+  player.queueContinueOffer = false;
 }
 
 /** 等一个条件成立（续播是异步的：取流与提示都排在后面） */
@@ -264,4 +265,22 @@ test('循环模式不在队列末尾续播（队列没走空）', async () => {
 
   await waitFor(() => player.queue.length === 2, '循环模式回到队首');
   assert.equal(heartbeatCalls.length, 0, '队列没走空，不该续播');
+});
+
+test('手动续播没有新歌时提示原因，按钮还在，也不打开心动模式', async () => {
+  reset();
+  prefs.set('heartbeatEnabled', false);
+  heartbeatReply = { ok: true, songs: [] };
+  player.queue = [song('a')];
+  player.queueIdx = 0;
+  player.current = song('a');
+  player.queueContinueOffer = true;
+
+  await acceptQueueContinue();
+
+  assert.equal(player.queue.length, 1);
+  assert.equal(player.queueContinueOffer, true);
+  assert.equal(prefs.get('heartbeatEnabled'), false);
+  assert.equal(toastState.items.length, 1);
+  assert.equal(toastState.items[0].message, 'player.continueNone');
 });
