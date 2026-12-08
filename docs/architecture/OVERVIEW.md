@@ -181,8 +181,8 @@ fetch(远端) ──► mergeSnapshotData(本地, 远端) ──► push(If-Matc
 | 更新签名 | 见 `SECURITY.md` 第四节 | 需采购证书；已有 fail-closed 闸门兜底 |
 | 队列终态同步写盘 | 每个终态一次 `writeFileSync` + `renameSync`（整表） | 与「退出 flush」「崩溃窗口不丢终态」两条语义耦合，改异步要重新论证 |
 | 无墓碑合并 | 删除不跨设备传播 | 快照合并方案的固有取舍，改算法要引入墓碑与冲突面，收益不匹配 |
-| `_approved` 只增不删 | 批准目录集合无回收，越用越大 | 每次判定的 `realpathSync` 次数随之线性上升；需要一个「批准集合持久化 + 失效淘汰」的设计 |
-| preload 监听器无注销 | `ipcRenderer.on` 不暴露 `removeListener` | 当前调用点都是页面级一次性注册，尚未累积成实际泄漏 |
+| `_approved` 回收 | 1.1.6 已改为只保留最近 64 个批准目录，重复批准会刷新到最近（见 `CHANGELOG.md`） | 不要再排期做「批准集合只增不删」；漏网路径另开问题 |
+| preload 退订 | `musicAPI` 事件、`ipcRenderer.on`、`miniAPI.on` 已返回退订函数（1.1.6） | 若还有调用点没接退订，单独立项；不要写成架构上做不到 |
 
 ---
 
