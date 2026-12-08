@@ -22,6 +22,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { fileURLToPath } = require('url');
 const { buildContractArg } = require('../shared/ipcContract');
 const senderTrust = require('./ipc/senderTrust');
 
@@ -81,6 +82,54 @@ function resolveRendererEntry({ logger }) {
   } catch (e) {
     logger.warn('[main] 渲染层入口校验失败:', (e && e.message) || String(e));
     return null;
+  }
+}
+
+function _isAsarPath(p) {
+  return /(?:^|[\\/])[^\\/]+\.asar(?:[\\/]|$)/i.test(String(p || ''));
+}
+
+function _realpathForNav(p) {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync(resolved);
+  } catch (e) {
+    // 打包后的 app.asar 是虚拟目录。Electron 的 fs 补丁对归档内 realpath
+    // 可能原样返回，纯 Node 则 ENOENT。归档里没有可逃逸的符号链接，失败时保留词法路径，
+    // 避免正常打包运行被误杀。非 asar 路径解析失败则上抛，由调用方拒绝。
+    if (_isAsarPath(resolved)) return resolved;
+    throw e;
+  }
+}
+
+/**
+ * 主窗口 file: 导航只允许渲染层入口 HTML。
+ * 目标与入口都 realpath，必须是同一个文件，且入口的真实路径仍在应用根内。
+ * realpath 失败（不存在、无权限、链接解不开）则拒绝。
+ * @param {string|URL} rawUrl
+ * @param {string} appRoot app.getAppPath()
+ * @param {string} [entryPath]
+ * @returns {boolean}
+ */
+function isAllowedMainFileNav(rawUrl, appRoot, entryPath = RENDERER_ENTRY) {
+  if (!appRoot || !entryPath) return false;
+  let fp;
+  try {
+    const u = rawUrl instanceof URL ? rawUrl : new URL(String(rawUrl));
+    if (u.protocol !== 'file:') return false;
+    fp = fileURLToPath(u);
+  } catch (_) {
+    return false;
+  }
+  try {
+    const realRoot = _realpathForNav(appRoot);
+    const realEntry = _realpathForNav(entryPath);
+    const realFp = _realpathForNav(fp);
+    if (path.relative(realEntry, realFp) !== '') return false;
+    const rel = path.relative(realRoot, realEntry);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch (_) {
+    return false;
   }
 }
 
@@ -193,17 +242,10 @@ function createWindow({
   win.webContents.on('will-navigate', (event, url) => {
     const u = (() => { try { return new URL(url); } catch (_) { return null; } })();
     if (!u) { denyNav(url); event.preventDefault(); return; }
-    // M1: file: 导航只放行应用自身包内文件 —— 原先任意本机 HTML 都能载入
-    // 这个挂着全量特权 IPC 的窗口（与下载目录写入组合即完整攻击链）
-    const { fileURLToPath } = require('url');
-    const isLocal = (() => {
-      if (u.protocol !== 'file:') return false;
-      try {
-        const fp = fileURLToPath(u);
-        const rel = path.relative(path.resolve(app.getAppPath()), path.resolve(fp));
-        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-      } catch (_) { return false; }
-    })();
+    // file: 只允许入口 HTML，且 realpath 后仍在应用根内（符号链接逃逸拒绝）
+    let appRoot = '';
+    try { appRoot = app.getAppPath(); } catch (_) { appRoot = ''; }
+    const isLocal = u.protocol === 'file:' && isAllowedMainFileNav(u, appRoot);
     // 同源 http(s) 导航放行（dev 模式下 vite 服务器整页刷新）。
     // 不能直接比 u.origin === current.origin：file: 页的 origin 恒为
     // 字符串 'null'，会把所有 file: 导航误判成同源。
@@ -261,4 +303,4 @@ function createWindow({
   return win;
 }
 
-module.exports = { createWindow, resolveRendererEntry };
+module.exports = { createWindow, resolveRendererEntry, isAllowedMainFileNav };

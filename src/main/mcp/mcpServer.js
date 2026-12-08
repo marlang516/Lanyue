@@ -22,6 +22,7 @@ const MCP_PATH = '/mcp';
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const DEFAULT_RATE_LIMIT = { capacity: 120, refillPerSec: 30 };
+const MAX_BATCH = 20;
 
 /** 令牌桶：容量 = 突发上限，refill = 稳态配额。时钟注入以便测试。 */
 function createTokenBucket({ capacity, refillPerSec, now }) {
@@ -106,14 +107,8 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
       return json(res, 403, { error: 'forbidden origin' });
     }
 
-    // 速率限制放在鉴权之后：未过鉴权的请求一律 401/403 且不消耗令牌，
-    // 否则任意本机进程都能用垃圾请求把合法 Agent 的配额吃光（限流反成 DoS 面）。
-    const take = bucket.tryTake(1);
-    if (!take.ok) {
-      if (onRejected) onRejected({ retryAfterSec: take.retryAfterSec });
-      res.setHeader('Retry-After', String(take.retryAfterSec));
-      return json(res, 429, { error: 'rate_limited' });
-    }
+    // 速率限制放在鉴权之后、正文解析之后：未过鉴权的请求一律 401/403 且不消耗令牌，
+    // 批量请求按数组长度扣（见下方）。这里不再预扣 1，否则一批 N 条只花 1 个令牌。
 
     let raw;
     try {
@@ -127,7 +122,30 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
     try {
       msg = JSON.parse(raw);
     } catch (_e) {
+      const take = bucket.tryTake(1);
+      if (!take.ok) {
+        if (onRejected) onRejected({ retryAfterSec: take.retryAfterSec });
+        res.setHeader('Retry-After', String(take.retryAfterSec));
+        return json(res, 429, { error: 'rate_limited' });
+      }
       return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+    }
+
+    if (Array.isArray(msg) && msg.length > MAX_BATCH) {
+      return json(res, 200, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: `batch exceeds ${MAX_BATCH}` },
+      });
+    }
+
+    // 批量按条数扣令牌；不够则整批 429，不执行其中任何一条。
+    const cost = Array.isArray(msg) ? Math.max(1, msg.length) : 1;
+    const take = bucket.tryTake(cost);
+    if (!take.ok) {
+      if (onRejected) onRejected({ retryAfterSec: take.retryAfterSec });
+      res.setHeader('Retry-After', String(take.retryAfterSec));
+      return json(res, 429, { error: 'rate_limited' });
     }
 
     try {
@@ -175,4 +193,4 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
   };
 }
 
-module.exports = { createMcpServer, MCP_PATH, MAX_BODY_BYTES, LOCAL_ORIGIN_RE, DEFAULT_RATE_LIMIT, createTokenBucket };
+module.exports = { createMcpServer, MCP_PATH, MAX_BODY_BYTES, LOCAL_ORIGIN_RE, DEFAULT_RATE_LIMIT, MAX_BATCH, createTokenBucket };

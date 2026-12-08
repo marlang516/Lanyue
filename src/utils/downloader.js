@@ -315,6 +315,29 @@ function cancelDownload(token) {
   return true;
 }
 
+function discardResponse(res) {
+  if (!res) return;
+  try { res.on('error', () => {}); } catch (_) { /* 已结束 */ }
+  try {
+    res.resume();
+  } catch (_) {
+    try { res.destroy(); } catch (_e) { /* 销毁失败不再抛 */ }
+  }
+}
+
+/** @returns {{start:number,end:number,total:number|null}|null} */
+function parseContentRange(header) {
+  const m = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)\s*$/i.exec(String(header || '').trim());
+  if (!m) return null;
+  const start = Number(m[1]);
+  const end = Number(m[2]);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || end < start) return null;
+  if (m[3] === '*') return { start, end, total: null };
+  const total = Number(m[3]);
+  if (!Number.isInteger(total)) return { start, end, total: null };
+  return { start, end, total };
+}
+
 function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redirectCount = 0, options = {}) {
   const MAX_REDIRECTS = 5;
   const speedLimit = options.speedLimit || 0; // bytes/sec, 0 = unlimited
@@ -414,9 +437,36 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
       // 200 = 全量下载；206 = 服务器支持 Range 续传（此前 206 会落到下方的
       // !==200 分支被当错误拒绝，续传从未真正工作过）
       if (res.statusCode !== 200 && res.statusCode !== 206) {
+        discardResponse(res);
         cleanupTmp();  // 修复 P1-9：HTTP 错误也清理 .tmp
         return reject(new Error(`HTTP ${res.statusCode}: 下载失败`));
       }
+
+      // 防"200 + HTML 错误页"陷阱：部分 CDN 出错时不回 4xx/5xx 而是回 200 +
+      // 一段小体积错误页（text/html），不拦截的话会写库成功、嵌完 ID3 才发现
+      // 歌曲损坏。音频/图片二进制响应不会是 text/html，故按 Content-Type 拦截。
+      const contentType = String(res.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        discardResponse(res);
+        cleanupTmp();
+        return reject(new Error(`服务端返回 HTML 而非音频数据（Content-Type: ${contentType.slice(0, 40)}），疑似 CDN 错误页`));
+      }
+
+      // 206 必须核对 Content-Range 起点。对不上（或缺头）就放弃续传、删掉半截，整文件重下。
+      // 不核对就 flags:'a' 会把错位片段拼到前缀后面，文件静默损坏。
+      let resumeRange = null;
+      if (res.statusCode === 206 && resumeOffset > 0) {
+        resumeRange = parseContentRange(res.headers['content-range']);
+        if (!resumeRange || resumeRange.start !== resumeOffset) {
+          discardResponse(res);
+          const nextOpts = { ...options, resumeOffset: 0 };
+          fsa.removeQuiet(tmpPath).catch(() => {}).then(() => (
+            _downloadFileInner(url, savePath, onProgress, extraHeaders, redirectCount, nextOpts)
+          )).then(resolve, reject);
+          return;
+        }
+      }
+
       const isResume = res.statusCode === 206 && resumeOffset > 0;
 
       const totalSize = parseInt(res.headers['content-length'] || '0', 10);
@@ -425,16 +475,10 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
       const isFullResend = res.statusCode === 200 && resumeOffset > 0;
       const startOffset = isResume && !isFullResend ? resumeOffset : 0;
       let downloaded = startOffset;
-      const fullSize = totalSize > 0 ? totalSize + startOffset : 0;
-
-      // 防"200 + HTML 错误页"陷阱：部分 CDN 出错时不回 4xx/5xx 而是回 200 +
-      // 一段小体积错误页（text/html），不拦截的话会写库成功、嵌完 ID3 才发现
-      // 歌曲损坏。音频/图片二进制响应不会是 text/html，故按 Content-Type 拦截。
-      const contentType = String(res.headers['content-type'] || '').toLowerCase();
-      if (contentType.includes('text/html')) {
-        cleanupTmp();
-        return reject(new Error(`服务端返回 HTML 而非音频数据（Content-Type: ${contentType.slice(0, 40)}），疑似 CDN 错误页`));
-      }
+      const rangedTotal = resumeRange && resumeRange.total > 0 ? resumeRange.total : 0;
+      const fullSize = rangedTotal > 0
+        ? rangedTotal
+        : (totalSize > 0 ? totalSize + startOffset : 0);
 
       writeStream = fs.createWriteStream(tmpPath, { flags: isResume ? 'a' : 'w' });
 
@@ -686,7 +730,9 @@ async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = 
 function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, options = {}) {
   const maxRetry = (typeof options.maxRetry === 'number' && options.maxRetry >= 0) ? options.maxRetry : 2;
   let attempt = 0;
-  let resumeOffset = 0; // 瞬时错误重试时带上已落盘的 .tmp 偏移，从断点续传而非从零重下
+  let resumeOffset = (typeof options.resumeOffset === 'number' && options.resumeOffset > 0)
+    ? options.resumeOffset
+    : 0;
   // P2-14（2026-10-13 复审）：.tmp 只对**本次调用内**的重试有意义 ——
   // resumeOffset 是这里的局部变量，下一次任务（新的一次调用）一律从 0 开始，
   // 请求不带 Range，写入用 'w' 覆盖。所以重试耗尽（或用户取消）之后，这个 .tmp
@@ -705,10 +751,10 @@ function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, opt
         throw e;
       }
       attempt++;
-      // 判据搬到 src/shared/netClass.js。原先这里手抄了一份只列 Node socket 码的
-      // 正则，Chromium 抛的 net::ERR_* 一族一条都不匹配 —— 断网时的传输失败既不退避
-      // 也不续传，直接判死。code 也要看：网络错误的 message 常是 'aborted' 这类无信息文本。
-      if (attempt <= maxRetry && isTransportFailure(e)) {
+      // 短包同样留下了 .tmp。只对传输失败续传的话，Content-Length 没收满会在这里
+      // dropTmp，下一次从 0 重下。短包按已落盘大小续传，只有最终放弃才删 .tmp。
+      const canResume = isTransportFailure(e) || !!(e && e.shortRead);
+      if (attempt <= maxRetry && canResume) {
         // 只有成功写入过部分数据才值得续传；用已落盘 .tmp 大小作为偏移
         const tmpStat = await fsa.statOrNull(savePath + '.tmp');
         resumeOffset = tmpStat ? tmpStat.size : 0;
@@ -716,7 +762,8 @@ function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, opt
           logger.info(`[downloadFileWithRetry] 检测到已下载 ${resumeOffset} 字节，将尝试断点续传`);
         }
         const delay = Math.min(1000 * Math.pow(2, attempt - 1), 8000);
-        logger.warn(`[downloadFileWithRetry] 第 ${attempt} 次传输失败（瞬时错误），${delay}ms 后重试:`, e.message);
+        const why = (e && e.shortRead) ? '短包' : '瞬时错误';
+        logger.warn(`[downloadFileWithRetry] 第 ${attempt} 次传输失败（${why}），${delay}ms 后重试:`, e.message);
         await new Promise(r => setTimeout(r, delay));
         return tryOnce();
       }

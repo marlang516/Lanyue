@@ -142,8 +142,11 @@ const downloadProgressPort = {
 // atomicWriteJson 防文件损坏但不防后写覆盖先写，两个窗口的队列会互相清空。
 // 全局媒体键也只有一份归属（register 后到的静默失败），按键会打到错误实例。
 // 因此第二次启动直接退出，并把焦点还给已开着的窗口。
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  // app.quit() 会异步走 will-quit / window-all-closed，第二进程仍会 flush，
+  // 抢写 queue.json / play-queue.json / prefs。exit 不发这些事件。
+  app.exit(0);
 } else {
   app.on('second-instance', () => {
     if (!mainWindow) return;
@@ -185,6 +188,7 @@ module.exports = { updateTrayMenu: trayMod.updateTrayMenu };
 // ─── 应用菜单已抽到 main/appMenu.js（buildAppMenu）─────────────────
 
 app.whenReady().then(async () => {
+  if (!gotSingleInstanceLock) return;
   try {
   // 启动耗时：模块加载到 app ready（[perf] window-ready 在同一基准上收尾）
   logger.log(`[perf] app-ready ${Date.now() - bootT0}ms`);
@@ -432,6 +436,9 @@ function flushBeforeExit() {
   try { logger.flushSyncOnExit(); } catch (_e) { /* 退出路径不再抛 */ }
 }
 
+// 没拿到单实例锁的进程不得登记这些钩子：否则 exit 若没能立刻停住事件循环，
+// will-quit / window-all-closed 仍会 flush，和第二实例抢写同一批 json。
+if (gotSingleInstanceLock) {
 // 任何来源的 app.quit()（托盘退出、quitAndInstall、系统信号）都先标记「正在退出」，
 // 否则主窗口的 close 会被改成藏到托盘，preventDefault 直接把这次退出取消掉。
 app.on('before-quit', () => { trayMod.markQuitting(); });
@@ -447,6 +454,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) openMainWindow(); });
+}
 
 // ─── 下载队列调度（Sprint C：已抽到 main/downloadQueue.js）───────────────────
 // processQueue / processOneSong / sanitizeFilename 的完整实现见

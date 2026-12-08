@@ -67,7 +67,12 @@ test('downloadFile: 206 续传 → 追加写，最终文件 = 旧前缀 + 剩余
     const range = req.headers['range'];
     assert.ok(range, 'resumeOffset>0 时应发送 Range 头');
     assert.strictEqual(range, `bytes=${prefix.length}-`);
-    res.writeHead(206, { 'Content-Type': 'audio/mpeg', 'Content-Length': rest.length });
+    const total = prefix.length + rest.length;
+    res.writeHead(206, {
+      'Content-Type': 'audio/mpeg',
+      'Content-Length': rest.length,
+      'Content-Range': `bytes ${prefix.length}-${total - 1}/${total}`,
+    });
     res.end(rest);
   });
   const savePath = tmpFile('resume.bin');
@@ -170,7 +175,13 @@ test('downloadFileWithRetry: 瞬时中断后保留 .tmp，重试带 Range 断点
       // 首段写完后强制断开 socket → 客户端 ECONNRESET（瞬时错误）
       setTimeout(() => res.socket.destroy(), 30);
     } else {
-      res.writeHead(206, { 'Content-Type': 'audio/mpeg', 'Content-Length': part2.length });
+      const start = parseInt(String(req.headers.range || '').replace(/^bytes=/i, ''), 10);
+      const total = start + part2.length;
+      res.writeHead(206, {
+        'Content-Type': 'audio/mpeg',
+        'Content-Length': part2.length,
+        'Content-Range': `bytes ${start}-${total - 1}/${total}`,
+      });
       res.end(part2);
     }
   });

@@ -23,6 +23,7 @@
 'use strict';
 
 const path = require('path');
+const fs = require('fs');
 const { fileURLToPath } = require('url');
 const { CHANNELS } = require('../../shared/ipcContract');
 
@@ -67,12 +68,30 @@ function reset() {
   trusted.clear();
 }
 
+function _isAsarPath(p) {
+  return /(?:^|[\\/])[^\\/]+\.asar(?:[\\/]|$)/i.test(String(p || ''));
+}
+
+function _realpathForTrust(p) {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync(resolved);
+  } catch (e) {
+    // asar 归档内 realpath 在非 Electron 的 fs 上会失败；打包运行不能因此把
+    // 包内页面全部拒掉。归档不是可被符号链接穿越的目录，失败时保留词法路径。
+    if (_isAsarPath(resolved)) return resolved;
+    throw e;
+  }
+}
+
 function _isInsideAppPath(u) {
   // 未配置包根时（例如纯逻辑单测）只按协议判定，不做路径收窄。
   if (!appPath) return true;
   try {
     const fp = path.resolve(fileURLToPath(u));
-    const rel = path.relative(appPath, fp);
+    const realBase = _realpathForTrust(appPath);
+    const realFp = _realpathForTrust(fp);
+    const rel = path.relative(realBase, realFp);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   } catch (_) {
     return false;

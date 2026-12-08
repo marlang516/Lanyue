@@ -52,14 +52,13 @@ test('主窗口：非法 URL 分支会 preventDefault（迁至 createWindow.js�
   assert.ok(m, 'URL 解析失败时必须 event.preventDefault() 拒绝导航');
 });
 
-test('主窗口：file: 导航经 fileURLToPath + path.relative 收窄到应用包内（M1，迁至 createWindow.js）', () => {
+test('主窗口：file: 导航只允许入口 HTML，且 realpath 后仍在应用根内', () => {
   assert.ok(/require\('url'\)/.test(CREATE) && /fileURLToPath/.test(CREATE),
     '必须用 fileURLToPath 把 file: URL 还原成真实路径');
-  assert.match(CREATE, /path\.relative\(\s*path\.resolve\(app\.getAppPath\(\)\)/,
-    '必须相对 app.getAppPath() 计算，禁止任意本机 file: 路径');
-  // 收窄判据：相对路径不以 .. 开头且不是绝对路径
-  assert.match(CREATE, /!rel\.startsWith\('\.\.'\)/, '包外路径（以 .. 开头）必须被排除');
-  assert.match(CREATE, /!path\.isAbsolute\(rel\)/, '跨盘符绝对路径必须被排除');
+  assert.match(CREATE, /function isAllowedMainFileNav/, 'file: 导航必须走 isAllowedMainFileNav');
+  assert.match(CREATE, /fs\.realpathSync/, '必须 realpath，不能只做词法 path.relative');
+  assert.match(CREATE, /isAllowedMainFileNav\(u,\s*appRoot\)/, '导航判定必须用应用根');
+  assert.match(CREATE, /realpath 失败|catch \(_\) \{\s*return false/, 'realpath 失败必须拒绝');
 });
 
 test('主窗口：同源判断不是 u.origin === cur.origin（file: 页 origin 恒为 "null"，迁至 createWindow.js）', () => {

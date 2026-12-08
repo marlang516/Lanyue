@@ -35,7 +35,7 @@ function _BrowserWindow() {
 }
 function _dialog() {
   const d = _port.dialog;
-  if (d && typeof d.showOpenDialog === 'function') return d;
+  if (d && (typeof d.showOpenDialog === 'function' || typeof d.showMessageBox === 'function')) return d;
   return require('electron').dialog;
 }
 function _shell() {
@@ -441,23 +441,53 @@ function register(opts = {}) {
     return { cleared: true };
   });
 
-  // 队列完成后动作：只接受枚举白名单，命令全部为常量，无任何用户可控拼接
-  handle('system-power', async (_event, action) => {
+  // 队列完成后动作：只接受枚举白名单，命令全部为常量，无任何用户可控拼接。
+  // shutdown / sleep 会动系统电源，必须先在发送方窗口上确认，默认按钮是取消。
+  // quit 仍直接退出（托盘/菜单的「退出」语义，不关机）。
+  // 睡眠定时器通道已随旧渲染层删除，没有到点自动调用方，确认框不需要倒计时。
+  handle('system-power', async (event, action) => {
     if (action === 'quit') {
       _app().quit();
       return { ok: true };
     }
     if (process.platform !== 'win32') return { ok: false, error: '仅 Windows 支持关机/睡眠' };
+    if (action !== 'shutdown' && action !== 'sleep') return { ok: false, error: '未知动作' };
+    const dialog = _dialog();
+    if (!dialog || typeof dialog.showMessageBox !== 'function') {
+      return { ok: false, error: '无法确认操作' };
+    }
+    const verb = action === 'shutdown' ? '关机' : '睡眠';
+    const opts = {
+      type: 'warning',
+      buttons: ['取消', verb],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: '揽乐',
+      message: `确定要${verb}吗？`,
+    };
+    let parent = null;
+    try {
+      const BW = _BrowserWindow();
+      if (BW && typeof BW.fromWebContents === 'function' && event && event.sender) {
+        parent = BW.fromWebContents(event.sender) || null;
+      }
+    } catch (_) { parent = null; }
+    let choice;
+    try {
+      choice = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+    } catch (e) {
+      logger.warn('[system-power] 确认框失败:', e && e.message);
+      return { ok: false, error: '无法确认操作' };
+    }
+    if (!choice || choice.response !== 1) return { ok: false, error: '已取消' };
     const { exec } = require('child_process');
     if (action === 'shutdown') {
       exec('shutdown /s /t 0', (err) => { if (err) logger.warn('[system-power] 关机调用失败:', err.message); });
       return { ok: true };
     }
-    if (action === 'sleep') {
-      exec('rundll32.exe powrprof.dll,SetSuspendState 0,1,0', (err) => { if (err) logger.warn('[system-power] 睡眠调用失败:', err.message); });
-      return { ok: true };
-    }
-    return { ok: false, error: '未知动作' };
+    exec('rundll32.exe powrprof.dll,SetSuspendState 0,1,0', (err) => { if (err) logger.warn('[system-power] 睡眠调用失败:', err.message); });
+    return { ok: true };
   });
 }
 

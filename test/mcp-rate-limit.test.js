@@ -6,7 +6,7 @@
  * 触发下载/改库。这里补上令牌桶把它闭合（§4 现为事实描述），钉四条：
  *   ① 桶满必拒（429 + Retry-After）；② 时间推进后自动恢复；
  *   ③ 未通过鉴权的请求不吃桶 —— 否则任何人都能用垃圾请求把合法客户端饿死；
- *   ④ 批量 JSON-RPC 按整批计一次（协议层已把数组拆开分发，计量口径要钉住）。
+ *   ④ 批量 JSON-RPC 按数组长度扣令牌，不足则整批 429；单条仍扣 1。
  * 时钟注入（now）保证不靠 sleep 测限流。
  */
 const test = require('node:test');
@@ -82,12 +82,12 @@ test('鉴权失败不吃桶：错 token 连打 100 次后，合法请求仍有�
   } finally { await h.stop(); }
 });
 
-test('批量请求整批计一次（计量口径钉死）', async () => {
+test('批量请求按条数扣令牌，不足则整批 429', async () => {
   const h = await serve({ rateLimit: { capacity: 2, refillPerSec: 1 } });
   try {
     const res = await post(h.url, [init, init, init]);
-    assert.strictEqual(res.status, 200, '3 条一批发 200 —— 批次只扣 1 个令牌');
-    assert.strictEqual((await post(h.url, init)).status, 200);
+    assert.strictEqual(res.status, 429, '3 条一批但容量只有 2，整批拒绝');
+    assert.strictEqual((await post(h.url, [init, init])).status, 200);
     assert.strictEqual((await post(h.url, init)).status, 429);
   } finally { await h.stop(); }
 });
