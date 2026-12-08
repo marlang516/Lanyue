@@ -394,7 +394,8 @@ async function consumeSearchBody(url, options = {}) {
   const badStatus = Number.isFinite(st) && st >= 400;
   const badBody = result == null || typeof result !== 'object';
   if (badStatus || badBody) {
-    const err = new Error(`搜索失败: HTTP ${Number.isFinite(st) ? st : 'n/a'}`);
+    const empty = typeof result === 'string' && result.trim() === '';
+    const err = new Error(`搜索失败: HTTP ${Number.isFinite(st) ? st : 'n/a'}${empty ? '（响应为空）' : ''}`);
     if (Number.isFinite(st)) err.statusCode = st;
     err.code = 'BAD_SEARCH_PAYLOAD';
     throw err;
