@@ -261,6 +261,15 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
     return r && Array.isArray(r.albums) ? r : EMPTY.albumResult();
   }
 
+  /** 专辑搜索不吞错。聚合路径靠它区分「没有专辑」和「这个源挂了」。 */
+  async function searchAlbumRaw(platformId, keyword, page = 1) {
+    const plugin = pluginOf(platformId);
+    if (!plugin || typeof plugin.searchAlbum !== 'function') {
+      throw new Error(`平台 ${platformId} 不存在或无 searchAlbum 能力`);
+    }
+    return plugin.searchAlbum(keyword, page);
+  }
+
   /**
    * 取专辑曲目。返回歌曲数组。
    * 走统一入口以便带上登录态（见 COOKIE_LAST_ARG_METHODS）。
@@ -449,6 +458,7 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
     getSongDetail,
     verifyCookie,
     searchAlbum,
+    searchAlbumRaw,
     getAlbumSongs,
     searchSinger,
     getSingerSongs,

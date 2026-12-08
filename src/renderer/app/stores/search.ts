@@ -213,16 +213,19 @@ export async function doSearch(page = 1): Promise<void> {
           : t('search.noResult'));
       }
     } else if (search.type === 'album') {
-      const r = await call<SearchAlbumResult>(
-        'searchAlbum', kw, search.source === 'all' ? 'qq' : search.source, search.page,
-      );
+      const r = await call<SearchAlbumResult>('searchAlbum', kw, search.source, search.page);
       if (reqId !== _reqSeq) return;
       search.albums = Array.isArray(r && r.albums) ? (r.albums as SearchAlbum[]) : [];
       search.songs = [];
       search.singers = [];
       search.total = Number(r && r.total) || search.albums.length;
       search.hasNext = search.albums.length >= PAGE_SIZE;
-      if (!search.albums.length) search.error = (r && r.error) || t('search.noAlbumMatch');
+      search.failedSources = readFailedSources(r);
+      if (!search.albums.length) {
+        search.error = (r && r.error) || (search.failedSources.length
+          ? failedSourceNotice(search.failedSources)
+          : t('search.noAlbumMatch'));
+      }
     } else {
       const r = await call<SearchSingerResult>('searchSinger', kw, search.source, search.page);
       if (reqId !== _reqSeq) return;

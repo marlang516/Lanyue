@@ -386,7 +386,7 @@ function dropBrokenImg(e: Event): void {
           </div>
         </template>
 
-        <p v-if="search.failedSources.length && search.songs.length" class="partial" role="status">
+        <p v-if="search.failedSources.length && (search.songs.length || search.albums.length)" class="partial" role="status">
           {{ t('search.partialFailed', { names: search.failedSources.map(platformName).join('、') }) }}
         </p>
       </div>

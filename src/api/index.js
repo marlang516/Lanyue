@@ -140,11 +140,15 @@ async function searchAlbum(keyword, source = 'qq', page = 1) {
 
   // all: 并行搜索所有支持专辑的平台（能力由 registry 推导）
   const ids = gateway.platformsWith('album');
-  const results = await gateway.fanOut(ids, (id) => gateway.searchAlbum(id, keyword, page));
+  const results = await gateway.fanOut(ids, (id) => gateway.searchAlbumRaw(id, keyword, page));
+  const failed = [];
   const allAlbums = [];
   const seen = new Set();
   for (const r of results) {
-    if (!r.ok || !r.value || !Array.isArray(r.value.albums)) continue;
+    if (!r.ok || !r.value || !Array.isArray(r.value.albums)) {
+      if (r && r.platform) failed.push(r.platform);
+      continue;
+    }
     for (const a of r.value.albums) {
       if (a.mid && seen.has(a.mid)) continue;
       if (a.mid) seen.add(a.mid);
@@ -157,7 +161,7 @@ async function searchAlbum(keyword, source = 'qq', page = 1) {
     if (!b.publishTime) return -1;
     return b.publishTime.localeCompare(a.publishTime);
   });
-  return { albums: allAlbums, total: allAlbums.length, page };
+  return { albums: allAlbums, total: allAlbums.length, page, failed };
 }
 
 // ─── 下载 URL 聚合（插件架构版）────────────────────────────

@@ -299,6 +299,7 @@ export interface SearchAlbumResult {
   albums?: unknown;
   total?: unknown;
   error?: string;
+  failed?: unknown;
   [key: string]: unknown;
 }
 
