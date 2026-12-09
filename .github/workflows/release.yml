@@ -56,6 +56,9 @@ jobs:
       channel: ${{ steps.channel.outputs.channel }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # 手动发版（workflow_dispatch）必须检出输入的 tag 而非默认分支 main；tag 推送时 github.ref 即该 tag
+          ref: "${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}"
 
       - id: check
         name: 版本必须三方一致（tag / package.json / package-lock.json）
@@ -65,6 +68,12 @@ jobs:
           # workflow_dispatch 时 ref 不是 tag，从 inputs 取
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag }}"
+          fi
+          # 显式向远端复核 tag 存在（checkout 的 ref 已钉到该 tag；tag 不存在时 checkout
+          # 本身也会失败，这里把「发版必须基于真实 tag」这条不变量在脚本里统一断言一次）。
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::远端不存在 tag $TAG；请先创建并推送该 tag，或改用 tag 推送触发发版。"
+            exit 1
           fi
           PKG=$(node -p "require('./package.json').version")
           LOCK=$(node -p "require('./package-lock.json').version")
@@ -133,6 +142,9 @@ jobs:
     needs: verify-version
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # 手动发版（workflow_dispatch）必须检出输入的 tag 而非默认分支 main；tag 推送时 github.ref 即该 tag
+          ref: "${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -228,6 +240,9 @@ jobs:
       version: ${{ needs.verify-version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # 手动发版（workflow_dispatch）必须检出输入的 tag 而非默认分支 main；tag 推送时 github.ref 即该 tag
+          ref: "${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -275,6 +290,9 @@ jobs:
       # 没有源码目录 —— `[ -f CHANGELOG.md ]` 恒为假，抽取分支从来没机会执行，
       # Release notes 每次都落到兜底文案（1.0.36 首跑即如此）。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # 手动发版（workflow_dispatch）必须检出输入的 tag 而非默认分支 main；tag 推送时 github.ref 即该 tag
+          ref: "${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
