@@ -1,50 +1,66 @@
 # 揽乐 Lanyue
 
-> 原名 MusicDL / 音乐下载器（v1.0.31 及更早的发布仍用旧名）
+> 原名 MusicDL / 音乐下载器（v1.0.31 及更早的发布仍使用旧名）。
 
-多平台音乐下载桌面应用，支持**网易云音乐**、**QQ音乐**、**哔哩哔哩**、**酷狗音乐**、**酷我音乐**、**咪咕音乐**、**汽水音乐**、**5sing** 共 8 个音源。
+揽乐是一款面向桌面的多平台音乐下载与播放应用。它聚合 **网易云音乐、QQ 音乐、哔哩哔哩、酷狗音乐、酷我音乐、咪咕音乐、汽水音乐、5sing** 共 8 个音源，在一个界面里完成搜索、试听、下载、歌词、歌单管理与多设备同步。
 
-## What's New
+| | |
+|---|---|
+| 运行平台 | Windows 桌面（正式发布）；Linux / macOS 仅有未发布的验证产物 |
+| 技术栈 | Electron + Vue 3 + TypeScript |
+| 许可 | MIT |
 
-- **心动模式** — 播放队列自然播完时，按「当前歌曲 + 红心歌单」生成相似歌并追加到队尾继续播（只追加不替换，默认关闭，设置 → 播放 开启）
-- **MCP 本地服务** — 外部 AI Agent 可直接驱动本应用：搜索 / 歌词 / 歌单 / 入队等工具（破坏性动作与纯播放控制不开放），仅监听 127.0.0.1 + 令牌鉴权（见设置页，默认关闭），含调用审计与一键接入配置
-- **WebDAV 云同步** — 多设备双向合并歌单/下载模板/下载历史（ETag 乐观锁，见设置页）
-- **下载历史 SQLite 化** — `node:sqlite` 零依赖后端，即时落盘，旧 history.json 自动迁移
-- **酷狗逐字歌词（KRC）** — 解密为逐字时间戳结构，同时兼容合成 LRC
-- **换源 Range 预检** — 换源前对候选音源做可播性探测，不再逐个试错整条取流链
-- **队列强化** — 分平台并发钳制（防源风控）+ 终态立即落盘（防丢任务）
+## 功能
 
-## 源状态
+### 搜索与发现
+
+- 8 源聚合搜索，保留搜索历史
+- 首页推荐、排行榜、歌手 / 专辑 / 歌单浏览
+- 粘贴分享链接即可识别曲目
+
+### 下载与队列
+
+- 标准 / 高品质 / 无损三档音质（取决于平台授权），支持全局音质策略
+- 自动写入 ID3 元数据（标题、艺术家、专辑、封面、歌词），歌词另存 LRC 旁文件
+- 下载队列：全局与分平台并发控制、断点续传、重启后恢复、终态即时落盘
+- 智能换源：取流失败时自动跨源换源，换源前做 Range 预检并按源健康度排序
+
+### 播放
+
+- 内置播放器：歌词滚动、逐字歌词（酷狗 KRC）、桌面歌词、迷你播放器
+- 心动模式：队列播完后，按当前歌曲与红心歌单续播相似歌曲
+- 可选单源交接与交叉淡入淡出档位
+
+### 曲库与同步
+
+- 本地曲库索引、用户歌单与红心收藏
+- WebDAV 云同步：多设备快照合并（ETag 乐观锁），支持 JSON 导入 / 导出
+- 下载历史：基于 `node:sqlite` 的零原生依赖 SQLite
+
+### 扩展与集成
+
+- 本机 MCP 服务（Streamable HTTP，默认关闭）：仅回环监听 + 令牌鉴权 + 限流 + 调用审计，AI Agent 可搜索音乐、查询歌词、加入下载队列、管理歌单
+- 自动更新：GitHub Releases 检查与安装
+- 用户音源脚本：静态校验 + 受限宿主 API
+
+## 音源支持
 
 | 源 | 搜索 | 取流下载 | 歌词 | 跨源换源 | 登录 Cookie | 备注 |
 |---|---|---|---|---|---|---|
 | 网易云音乐 | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| QQ音乐 | ✅ | ✅ | ✅ | ✅ | ✅ | 高音质需会员 Cookie |
+| QQ 音乐 | ✅ | ✅ | ✅ | ✅ | ✅ | 高音质需会员 Cookie |
 | 哔哩哔哩 | ✅ | ✅ | ✅ | — | ✅ | 不参与跨源换源 |
 | 酷狗音乐 | ✅ | ✅ | ✅ | ✅ | — | 逐字歌词（KRC 解密） |
 | 酷我音乐 | ✅ | ✅ | ✅ | ✅ | — | |
 | 咪咕音乐 | ✅ | ✅ | ✅ | ✅ | — | |
 | 汽水音乐 | ✅ | ✅ | ✅ | ✅ | — | |
-| 5sing | ✅ | ✅ | ✅ | ✅ | — | 国风/翻唱 |
+| 5sing | ✅ | ✅ | ✅ | ✅ | — | 国风 / 翻唱 |
 
-> 源可用性可在 设置 → 平台账号 → 源可用性 实测探测。探测结果只在设置页展示，不参与换源排序；真正取流失败才会降低该源的排序（见 `src/utils/sourceHealth.js`）。一次实测把所有源打成失败，不应把换源候选整表沉底。
-
-## 功能
-
-- 🔍 **多平台搜索** — 8 源聚合搜索 + 搜索历史
-- ⬇ **高品质下载** — 支持标准 / 高品质 / 无损（视平台授权），全局音质档位设置
-- 🏷 **ID3 元数据** — 自动嵌入标题、艺术家、专辑、封面图、歌词
-- 📝 **歌词下载** — 自动获取 LRC 歌词并生成独立文件；酷狗支持逐字歌词
-- 🎵 **内置播放器** — 试听、歌词滚动、桌面歌词、Media Session
-- 💗 **心动模式** — 队列播完自动续播相似歌曲（当前歌 + 红心歌手 + 热歌榜兜底）
-- 📋 **下载队列** — 并发可控 + 分平台限流，进度实时显示，重启续传
-- 🔀 **智能换源** — 取流失败自动跨源换源（Range 预检 + 源健康度排序）
-- ❤ **歌单与收藏** — 用户歌单、红心收藏
-- 💾 **云同步** — WebDAV 快照多设备合并；手动导出/导入 JSON 备份
-- 🤖 **MCP 服务** — 本机暴露 MCP Server（Streamable HTTP），AI Agent 可搜索音乐、查歌词、加下载队列、管理歌单；令牌桶限流 + 本机调用审计
-- ⬆ **自动更新** — GitHub Releases 检查与安装
+> **关于源健康度**：设置 → 平台账号 → 源可用性 可实测探测各源。探测结果只在设置页展示，不参与换源排序；只有真正取流失败才会降低该源的排序（见 `src/utils/sourceHealth.js`）。因此，一次把所有源都探成失败，不应把换源候选整表沉底。
 
 ## 快速开始
+
+要求：Node.js >= 22.12（见 `package.json` 的 `engines`），Windows 用于开发与打包。
 
 ```bash
 # 安装依赖
@@ -59,33 +75,44 @@ npm start
 # 构建前端产物（vite + postbuild，不生成安装包）
 npm run build
 
-# 打包（Windows 安装包）
+# 打包 Windows 安装包
 npm run package
 ```
 
-## 目录结构
+常用质量命令：`npm run lint`、`npm test`、`npm run verify`（含构建与 asar 冒烟）。
+
+## 技术架构
+
+应用分为 Electron 主进程、渲染层（Vue 3）与两个最小特权的二级窗口（迷你播放器 / 桌面歌词）。几条核心设计：
+
+- **IPC 单一契约**：所有通道在 `src/shared/ipcContract.js` 声明一次，preload 白名单、参数校验与 MCP 工具面全部由它派生。
+- **平台插件 v3**：每个音源一个自描述 manifest，搜索 / 取流 / 歌词 / 换源等能力由方法存在性推导，新增平台无需改动网关或界面。
+- **安全模型**：`contextIsolation` + 沙箱窗口、SSRF 防护（DNS 固定与逐跳复检）、路径沙箱、DPAPI 凭据加密、脱敏日志。
+- **可观测性**：分级日志、崩溃归口、诊断包导出。
+
+完整说明见 [架构全景](docs/architecture/OVERVIEW.md)。
+
+## 项目结构
 
 ```
 Lanyue/
 ├── src/
 │   ├── main/            # Electron 主进程（下载队列、各 IPC 模块、更新器）
-│   │   └── ipc/         # 按域拆分的 IPC 处理器（下载/历史/云同步/歌单…）
+│   │   └── ipc/         # 按域拆分的 IPC 处理器（下载 / 历史 / 云同步 / 歌单…）
 │   ├── api/
-│   │   ├── platforms/   # 8 个平台插件：自描述 manifest + 检索/取流/歌词实现
+│   │   ├── platforms/   # 8 个平台插件：自描述 manifest + 检索 / 取流 / 歌词实现
 │   │   ├── gateway.js   # 平台无关调用网关（能力推导 / 限频 / SSRF 白名单）
 │   │   └── pluginRegistry.js  # 插件注册中心（单一事实来源）
 │   ├── renderer/        # 渲染层（Vue 3 + TypeScript）
 │   │   ├── app/         # 主窗口渲染层（唯一入口）：views / components / stores / core
 │   │   └── windows/     # 独立窗口页（迷你播放器 / 桌面歌词）共用样式
 │   └── utils/           # 下载器 / SQLite 历史 / 歌词解码 / WebDAV 同步等
-├── test/                # node:test 单元/集成测试（npm test）
+├── test/                # node:test 单元 / 集成测试（npm test）
 ├── build/               # electron-builder 配置与安装图
 └── package.json
 ```
 
-> 旧渲染层（原生 ES Module 版，`src/renderer/js/`）已整层删除。主窗口现在只有
-> `src/renderer/app/` 这一个入口，构建产物也只有 `dist/renderer` 一份 ——
-> 没有第二个候选，也就没有「按环境变量切渲染层」这个开关。
+> 旧渲染层（原生 ES Module 版）已整层删除：主窗口只有 `src/renderer/app/` 一个入口，构建产物也只有 `dist/renderer` 一份。
 
 ## 依赖
 
@@ -93,43 +120,36 @@ Lanyue/
 |---|---|
 | electron | 桌面应用框架 |
 | electron-updater | GitHub Releases 自动更新 |
-| music-metadata | 音频元数据读取（MP3/FLAC/M4A 全格式） |
-| @neteasecloudmusicapienhanced/api | 网易云音乐 API（社区活跃维护 fork；原包上游已停更删库） |
+| music-metadata | 音频元数据读取（MP3 / FLAC / M4A 等） |
+| @neteasecloudmusicapienhanced/api | 网易云音乐 API（社区维护 fork；原包上游已停更删库） |
 | qq-music-api | QQ 音乐 API |
 | node-id3 | MP3 ID3 标签写入 |
 | iconv-lite | GBK 编码歌词解码（Windows 兼容） |
 
-> 数据库使用 Node 内置 `node:sqlite`（Electron 内嵌 Node 24 起支持），零原生依赖。
+> 数据库使用 Node 内置的 `node:sqlite`（Electron 内嵌 Node 24 起支持），没有原生模块依赖。
 
 ## 发布节奏
 
-- **每月 1 个稳定版**：稳定版版本号是 `X.Y.Z`，每月一个。
-- **按需补丁**：修 bug 或需要抢发时可以随时发预发布版 `X.Y.Z-beta.N` / `X.Y.Z-rc.N`。
-  流水线按版本形态自动分流：预发布会被标成 **pre-release**，不进自动更新通道，不会推给已装用户。
-- **发布即草稿**：流水线只生成**草稿 Release**，由人确认后再 publish —— 安装包一旦挂上
-  GitHub Releases，electron-updater 会立刻把它推给所有已装用户，没有反悔余地。
-- **版本号三方一致**：tag、`package.json`、`package-lock.json` 对不上，流水线直接失败
-  （改版本用 `node scripts/version-bump.js`，它会同步 lock）。
-- **每个版本都要有 CHANGELOG 条目**，否则流水线不放行。
+- **每月一个稳定版**：稳定版版本号为 `X.Y.Z`。
+- **按需补丁**：可随时发布预发布版 `X.Y.Z-beta.N` / `X.Y.Z-rc.N`，流水线会自动标为 pre-release，不进入自动更新通道。
+- **发布即草稿**：流水线只生成草稿 Release，由人确认后再 publish（安装包一旦挂上 Releases，自动更新会立即推送给已安装用户）。
+- **版本号三方一致**：tag、`package.json` 与 `package-lock.json` 不一致时流水线直接失败（用 `node scripts/version-bump.js` 改版本）。
+- **每个版本必须有 CHANGELOG 条目**。
 
 详见 [发版手册](docs/RELEASING.md)。
-
----
-
-## 声明
-
-本项目仅供学习研究使用，请遵守各平台服务条款。
-
----
 
 ## 文档
 
 | 文档 | 什么时候读它 |
 |---|---|
-| [架构全景](docs/architecture/OVERVIEW.md) | **第一次读这个仓库**；或要改某个链路但不确定边界在哪 |
-| [贡献指南](CONTRIBUTING.md) | 第一次提交前（「铁律」一节是重点，不是风格偏好） |
-| [安全策略](SECURITY.md) | 报告漏洞前；想知道自己暴露面在哪 |
+| [架构全景](docs/architecture/OVERVIEW.md) | 第一次读这个仓库；或要改某个链路但不确定边界在哪 |
+| [贡献指南](CONTRIBUTING.md) | 第一次提交前（「铁律」一节是重点） |
+| [安全策略](SECURITY.md) | 报告漏洞前；想了解暴露面与已知未闭合项 |
 | [更新日志](CHANGELOG.md) | 用户可感知的变化 |
 | [发版手册](docs/RELEASING.md) | 要发一个版本时（节奏、tag、打包、跨平台边界） |
-| 平台接入 / 插件契约 | [ADD-A-PLATFORM](docs/architecture/ADD-A-PLATFORM.md) · [platform-plugin-v3](docs/architecture/platform-plugin-v3.md) |
-| 代码复审报告 | [2026-10-13](docs/CODE_REVIEW_2026-10-13.md)（含历史对账与修复记录）· [2026-09-28](docs/CODE_REVIEW_2026-09-28.md) · [2026-09-17](docs/CODE_REVIEW_2026-09-17.md) |
+| [平台接入](docs/architecture/ADD-A-PLATFORM.md) · [插件契约](docs/architecture/platform-plugin-v3.md) | 接入新平台或修改插件接口 |
+| [代码复审](docs/CODE_REVIEW_2026-10-13.md) | 历史复审结论与修复对账（另见 2026-09-28 / 2026-09-17） |
+
+## 声明
+
+本项目仅供学习研究使用，请遵守各平台服务条款。代码以 [MIT](LICENSE) 许可发布。
