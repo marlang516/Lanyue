@@ -162,7 +162,7 @@ const CHANNELS = {
   'read-local-metadata':  { invoke: MAIN, args: [['filePath', t.str(1024)]] },
   'read-local-lrc':       { invoke: MAIN, args: [['filePath', t.str(1024)]] },
   'write-local-lrc':      { invoke: MAIN, args: [['filePath', t.str(1024)], ['lrc', t.str(2000000)]] },
-  'update-id3-tags':      { invoke: MAIN, args: [['filePath', t.str(1024)], ['tags', t.shape({ fields: {}, required: [] })]] },
+  'update-id3-tags':      { invoke: MAIN, args: [['filePath', t.str(1024)], ['tags', t.shape({ fields: { title: t.str(500), artist: t.str(500), album: t.str(500), year: t.any(), genre: t.str(200) }, required: [] })]] },
   'update-id3-cover':     { invoke: MAIN, args: [['filePath', t.str(1024)], ['imageBase64', t.str(25000000)]] },
   'fetch-online-cover':   { invoke: MAIN, args: [['title', t.str(200)], ['artist', t.str(200)]] },
   'batch-fetch-lyrics':   { invoke: MAIN, args: [['songs', t.arr(5000)]] },
@@ -213,12 +213,12 @@ const CHANNELS = {
   'export-all-data':    { invoke: MAIN },
   'import-all-data':    { invoke: MAIN },
   'cloud-sync-config-get': { invoke: MAIN },
-  'cloud-sync-config-set': { invoke: MAIN, args: [['cfg', t.shape({ fields: {}, required: [] })]] },
+  'cloud-sync-config-set': { invoke: MAIN, args: [['cfg', t.shape({ fields: { url: t.str(2048), user: t.str(512), pass: t.str(1024), allowInsecure: t.bool() }, required: [] })]] },
   'cloud-sync-now':     { invoke: MAIN },
 
   // ── MCP 本地服务（invoke）─────────────────────────
   'mcp-status':     { invoke: MAIN },
-  'mcp-set-config': { invoke: MAIN, args: [['cfg', t.shape({ fields: {}, required: [] })]] },
+  'mcp-set-config': { invoke: MAIN, args: [['cfg', t.shape({ fields: { enabled: t.bool(), port: t.int(0, 65535), rotateToken: t.bool() }, required: [] })]] },
   'mcp-audit':      { invoke: MAIN, args: [['opts', t.shape({ fields: { limit: t.int(50, 1000) }, required: [] })]] },
   'mcp-audit-clear': { invoke: MAIN },
   'mcp-connect-snippet': { invoke: MAIN },

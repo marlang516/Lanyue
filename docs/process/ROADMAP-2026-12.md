@@ -38,7 +38,7 @@
 
 ### P0 — 安全收尾与发版卫生
 
-- [ ] **契约开放对象补字段级校验**：`src/shared/ipcContract.js` 中 `mcp-set-config.cfg`、`cloud-sync-config-set.cfg`、`update-id3-tags.tags`、`convert-audio.params` 等仍是 `t.shape({ fields: {} })` 自由形状；按域补 `fields` 运行时钳制，避免「统一参数钳制」对这些写通道偏浅。
+- [x] **契约开放对象补字段级校验**：`mcp-set-config.cfg`（enabled/port/rotateToken）、`cloud-sync-config-set.cfg`（url/user/pass/allowInsecure）、`update-id3-tags.tags`（title/artist/album/year/genre）已在 `src/shared/ipcContract.js` 补字段级 shape，白名单外字段 / 类型不符在进 handler 前拒绝，回归见 `test/ipc-contract.test.js`（2026-12-09，全量 2459/2459 通过）。`convert-audio.params` 在当前契约与 handler 中已不存在（随旧层移除或改名），无需处理；`proxy-play` 的取流 options 与 `aggregate-cross-source` 的只读 opts 维持开放 shape。
 - [ ] **完整 verify**：在装好依赖的环境跑 `npm ci && npm run verify`（lint + 双 typecheck + 全量 test + build + asar smoke），CI 绿后再发版。
 - [ ] （可选纵深）登录分区 `session.webRequest.onBeforeRequest` 对 mainFrame 白名单兜底，与 `will-redirect` 形成双保险。
 - [ ] （可选）`release.yml` 手动发版进一步校验 tag 的 peeled commit SHA 等于检出 `HEAD`；当前已由 checkout `ref` 钉 tag + 三方版本一致 + tag 存在性断言保证。

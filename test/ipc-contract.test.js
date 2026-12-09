@@ -318,6 +318,89 @@ test('normalizeArgs: get-download-url-smart 的 options 走字段级 shape', () 
   assert.strictEqual(notObj.ok, false);
 });
 
+// ── 4d. 字段级 shape（批次2：mcp-set-config / cloud-sync-config-set / update-id3-tags） ──
+// 这三个写通道原先是 t.shape({ fields: {} }) 开放对象（等价 t.obj），统一钳制偏浅。
+// 现在按 handler 实际读取 / 落库的字段开白名单：合法字段原样通过，未知字段与类型不符
+// 在进 handler 前就拒绝；required 留空，缺字段的产品级提示仍由 handler 回。
+
+test('normalizeArgs: mcp-set-config 的 cfg 走字段级 shape', () => {
+  const good = { enabled: true, port: 42000, rotateToken: false };
+  const ok = normalizeArgs('mcp-set-config', [good]);
+  assert.strictEqual(ok.ok, true);
+  assert.deepStrictEqual(ok.args[0], good);
+
+  // 增量更新：只带部分字段 / 空对象都合法（handler 按存在的键写）
+  assert.strictEqual(normalizeArgs('mcp-set-config', [{ port: 9000 }]).ok, true);
+  assert.strictEqual(normalizeArgs('mcp-set-config', [{ rotateToken: true }]).ok, true);
+  assert.strictEqual(normalizeArgs('mcp-set-config', [{}]).ok, true);
+
+  const unknown = normalizeArgs('mcp-set-config', [{ enabled: true, evil: 1 }]);
+  assert.strictEqual(unknown.ok, false);
+  assert.match(unknown.error, /mcp-set-config/);
+  assert.match(unknown.error, /evil/);
+
+  // port 必须是数字（shape 字段只判不转，不静默把 "42000" 数字符串化）
+  const badPort = normalizeArgs('mcp-set-config', [{ port: '42000' }]);
+  assert.strictEqual(badPort.ok, false);
+  assert.match(badPort.error, /port/);
+
+  const badEnabled = normalizeArgs('mcp-set-config', [{ enabled: 'yes' }]);
+  assert.strictEqual(badEnabled.ok, false);
+  assert.match(badEnabled.error, /enabled/);
+});
+
+test('normalizeArgs: cloud-sync-config-set 的 cfg 走字段级 shape', () => {
+  const good = { url: 'https://dav.example.com/remote.php/dav', user: 'alice', pass: 'secret', allowInsecure: false };
+  const ok = normalizeArgs('cloud-sync-config-set', [good]);
+  assert.strictEqual(ok.ok, true);
+  assert.deepStrictEqual(ok.args[0], good);
+
+  // 部分字段 / 空对象合法：缺 pass 表示保持原密码、空串表示清除，语义在 handler
+  assert.strictEqual(normalizeArgs('cloud-sync-config-set', [{ url: 'http://127.0.0.1:8080' }]).ok, true);
+  assert.strictEqual(normalizeArgs('cloud-sync-config-set', [{}]).ok, true);
+
+  // hasPass / lastSyncAt 是 config-get 的只读回显，不是写入字段：整包回传也拒绝，
+  // 避免读接口的派生字段被当成配置落库。
+  const echo = normalizeArgs('cloud-sync-config-set', [{ url: 'https://x', hasPass: true, lastSyncAt: 1 }]);
+  assert.strictEqual(echo.ok, false);
+  assert.match(echo.error, /cloud-sync-config-set/);
+  assert.match(echo.error, /hasPass|lastSyncAt/);
+
+  const badAllow = normalizeArgs('cloud-sync-config-set', [{ allowInsecure: 1 }]);
+  assert.strictEqual(badAllow.ok, false);
+  assert.match(badAllow.error, /allowInsecure/);
+
+  const badUrl = normalizeArgs('cloud-sync-config-set', [{ url: 42 }]);
+  assert.strictEqual(badUrl.ok, false);
+  assert.match(badUrl.error, /url/);
+});
+
+test('normalizeArgs: update-id3-tags 的 tags 走字段级 shape', () => {
+  const good = { title: '歌名', artist: '歌手', album: '专辑', year: '2024', genre: 'Rock' };
+  const ok = normalizeArgs('update-id3-tags', ['F:/Music/a.mp3', good]);
+  assert.strictEqual(ok.ok, true);
+  assert.deepStrictEqual(ok.args[1], good);
+
+  // year 跨 string|number：domain 用 String(year) 归一，数字年份不能被契约误拒
+  assert.strictEqual(normalizeArgs('update-id3-tags', ['F:/a.mp3', { year: 2024 }]).ok, true);
+  // 只改一个字段 / 空 tags 也合法
+  assert.strictEqual(normalizeArgs('update-id3-tags', ['F:/a.mp3', { title: 'x' }]).ok, true);
+  assert.strictEqual(normalizeArgs('update-id3-tags', ['F:/a.mp3', {}]).ok, true);
+
+  const unknown = normalizeArgs('update-id3-tags', ['F:/a.mp3', { title: 'x', evil: 1 }]);
+  assert.strictEqual(unknown.ok, false);
+  assert.match(unknown.error, /update-id3-tags/);
+  assert.match(unknown.error, /evil/);
+
+  const badTitle = normalizeArgs('update-id3-tags', ['F:/a.mp3', { title: 42 }]);
+  assert.strictEqual(badTitle.ok, false);
+  assert.match(badTitle.error, /title/);
+
+  const badArtist = normalizeArgs('update-id3-tags', ['F:/a.mp3', { artist: 123 }]);
+  assert.strictEqual(badArtist.ok, false);
+  assert.match(badArtist.error, /artist/);
+});
+
 test('normalizeArgs: check-local-exists 的 payload 走字段级 shape', () => {
   // 合法字段原样通过（不复制、不改写）
   const good = { saveDir: 'C:/music', items: [1, 2, 3] };
