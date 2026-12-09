@@ -76,7 +76,7 @@
     "vite-plugin-electron": "^1.0.4",
     "vite-plugin-electron-renderer": "^1.0.0",
     "vue": "^3.5.47",
-    "vue-tsc": "^2.2.12"
+    "vue-tsc": "^3.4.1"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "^4.42.0",
