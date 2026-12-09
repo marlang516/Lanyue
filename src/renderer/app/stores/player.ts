@@ -33,6 +33,7 @@ import {
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import { createElementOwnership } from '../core/elementOwnership';
 import { createColdSwitch } from '../core/coldSwitch';
+import { createOpeningSlot } from '../core/openingSlot';
 import {
   awaitWithin,
   humanPlayFailure,
@@ -183,7 +184,7 @@ let handoffSeal = false;
 /** 冷切 / 换源期间的封印状态（字段语义见 core/coldSwitch 头注）。 */
 const coldSwitch = createColdSwitch<HTMLAudioElement>();
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
-let openingEl: HTMLAudioElement | null = null;
+const opening = createOpeningSlot<HTMLAudioElement>();
 
 interface CrossfadeClock {
   now: number;
@@ -491,15 +492,14 @@ function ensureActive(): HTMLAudioElement {
   return activeEl;
 }
 
-/** 冷切 / 换源时 play() 还挂着的元素 → 发起它的请求序号。只有那次请求能收回它。 */
-const openingReq = new WeakMap<HTMLAudioElement, number>();
+
 
 /**
  * 不能被预取表回收的元素：正在听的、正在打开的、交叉的两路。
  * 打开中的元素被拿去预热别的歌，挂起的 play() 会被打断，这次点击就白点了。
  */
 function isPinned(el: HTMLAudioElement): boolean {
-  if (el === activeEl || el === openingEl || openingReq.has(el)) return true;
+  if (el === activeEl || opening.isOpening(el)) return true;
   return !!(xfade && (el === xfade.fromEl || el === xfade.toEl));
 }
 
@@ -511,7 +511,7 @@ function isPinned(el: HTMLAudioElement): boolean {
 function prime(el: HTMLAudioElement): void {
   if (el === activeEl) return;
   audibleSlots.hiddenWarmup(elementId(el), undefined, {
-    stayHidden: () => el !== activeEl && el !== openingEl && !(xfade && el === xfade.toEl),
+    stayHidden: () => el !== activeEl && !opening.isOpening(el) && !(xfade && el === xfade.toEl),
   });
 }
 
@@ -635,7 +635,7 @@ function beginHandoff(
   song: Song,
   index: number,
 ): boolean {
-  openingEl = toEl;
+  opening.begin(toEl);
   handoffSeal = true;
   try {
     const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
@@ -660,7 +660,7 @@ function beginHandoff(
     }
     return true;
   } finally {
-    openingEl = null;
+    opening.settle(toEl);
     handoffSeal = false;
   }
 }
@@ -1111,8 +1111,7 @@ async function activateOnSpare(
   key: string | null,
   reqId: number,
 ): Promise<boolean> {
-  openingEl = el;
-  openingReq.set(el, reqId);
+  opening.begin(el, reqId);
   try {
     if (elements.urlOf(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
     // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
@@ -1164,18 +1163,13 @@ async function activateOnSpare(
     if (!isBenignPlayError(e)) throw e;
     return false;
   } finally {
-    if (openingReq.get(el) === reqId) {
-      openingReq.delete(el);
-      if (openingEl === el) openingEl = null;
-    }
+    opening.release(el, reqId);
   }
 }
 
 /** 过期或失败的打开：只有发起它的那次请求能收回元素，后来的同曲请求可能正在用它。 */
 function dropOpening(el: HTMLAudioElement, reqId: number): void {
-  if (openingReq.get(el) !== reqId) return;
-  openingReq.delete(el);
-  if (openingEl === el) openingEl = null;
+  if (!opening.release(el, reqId)) return;
   if (isPinned(el)) return;
   elements.recycleElement(el);
 }
