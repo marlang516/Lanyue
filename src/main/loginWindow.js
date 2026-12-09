@@ -96,6 +96,11 @@ function hostAllowed(u, config) {
     host === d.replace(/^\./, '') || host.endsWith(d));
 }
 
+// 已挂过 webRequest 兜底的登录分区会话：同一 partition（如 login-qq）在重复打开
+// 登录窗时复用同一个 Session，onBeforeRequest 重复注册会叠加监听器；按会话去重。
+// 监听器闭包用的 config 来自稳定的 LOGIN_CONFIGS[platform]，跨次开窗是同一引用。
+const hookedLoginSessions = new WeakSet();
+
 /**
  * 打开登录子窗口
  * @param {string} platform  平台标识 (qq / netease / bilibili)
@@ -173,6 +178,29 @@ async function openLoginWindow(platform, parentWindow) {
     await ses.clearStorageData({ cookies: true });
   } catch (e) {
     logger.warn('[loginWindow] clearStorageData failed:', e.message);
+  }
+
+  // 网络层兜底（与 will-navigate / will-redirect 复用同一个 hostAllowed 判据）：
+  // webContents 事件对程序化 loadURL 起始导航、某些逐跳 30x / 开放重定向不保证都触发，
+  // 在登录分区 webRequest 上对主框架请求再拦一次，外域在发出前 cancel。只盯 mainFrame：
+  // 子框架 iframe、验证码、脚本 / 图片 / XHR 等子资源不能被这层误伤。
+  if (!hookedLoginSessions.has(ses)) {
+    hookedLoginSessions.add(ses);
+    try {
+      ses.webRequest.onBeforeRequest((details, callback) => {
+        if (details.resourceType !== 'mainFrame') { callback({}); return; }
+        // 浏览器初始空文档不是网络请求、也无 https 域，放行以免干扰窗口创建。
+        if (details.url === 'about:blank') { callback({}); return; }
+        let ok = false;
+        try { ok = hostAllowed(new URL(details.url), config); } catch (_e) { ok = false; }
+        if (ok) { callback({}); return; }
+        logger.warn('[loginWindow] 网络层拒绝越域主框架请求:', details.url);
+        callback({ cancel: true });
+      });
+    } catch (e) {
+      hookedLoginSessions.delete(ses);
+      logger.warn('[loginWindow] onBeforeRequest 兜底注册失败:', e && e.message);
+    }
   }
 
   // 加载登录页

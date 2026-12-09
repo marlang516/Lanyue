@@ -75,6 +75,18 @@ jobs:
             echo "::error::远端不存在 tag $TAG；请先创建并推送该 tag，或改用 tag 推送触发发版。"
             exit 1
           fi
+          # 检出的 HEAD 必须等于该 tag 剥到的提交：annotated tag 指向 tag 对象，
+          # ^{commit} 统一剥到 commit（轻量 tag 为 no-op）。checkout 的 ref 虽已钉到
+          # tag，这里再显式断言一次，防同名分支 / ref 解析差异让手动发版构建错提交。
+          TAG_COMMIT=$(git rev-parse "$TAG^{commit}" 2>/dev/null) || {
+            echo "::error::本地缺少 tag $TAG 的引用，无法剥到 commit（checkout 是否钉到 refs/tags/$TAG？）"
+            exit 1
+          }
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$TAG_COMMIT" != "$HEAD_SHA" ]; then
+            echo "::error::tag $TAG 的 peeled 提交 $TAG_COMMIT 与检出 HEAD $HEAD_SHA 不一致，拒绝发版。"
+            exit 1
+          fi
           PKG=$(node -p "require('./package.json').version")
           LOCK=$(node -p "require('./package-lock.json').version")
 
