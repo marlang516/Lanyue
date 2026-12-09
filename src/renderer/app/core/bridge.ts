@@ -135,13 +135,16 @@ export async function callSafe<T = any, F = null>(method: BridgeMethodName, args
  * 仍走 preload 的 invoke 白名单，组件不得自行访问 ipcRenderer。
  */
 export async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+  // 与 call 同一条深拆：mcp-* 等直连通道也可能收到 Vue reactive 代理（如设置表单），
+  // 不拆会在 ipcRenderer.invoke 结构化克隆时抛 DataCloneError；mock/生产两侧保持一致。
+  const plain = cloneForIpc(args);
   const mockMethod = window.__LY_MOCK__?.[channel];
   if (typeof mockMethod === 'function') {
-    return mockMethod(...args) as T;
+    return (mockMethod as (...a: unknown[]) => unknown)(...plain) as T;
   }
   const r = window.ipcRenderer;
   if (!r || typeof r.invoke !== 'function') throw new Error('ipcRenderer 未注入（preload 缺失？）');
-  return r.invoke(channel, ...args) as T;
+  return r.invoke(channel, ...plain) as T;
 }
 
 /**

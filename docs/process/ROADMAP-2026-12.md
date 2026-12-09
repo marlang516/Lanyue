@@ -71,3 +71,33 @@ node --test test/webdav.test.js test/urlGuard.test.js test/webdav-grants.test.js
 # 全量（需先 npm ci；含 electron 依赖的集成测试与构建 / asar 冒烟）
 npm run verify
 ```
+
+---
+
+## 四、前端复审追加（2026-12-09）
+
+复审范围：`src/renderer` 73 文件（Vue3+TS 新渲染层 + 迷你播放器 / 桌面歌词两个原生窗）+ `preload.js` / `preload-secondary.js` 桥。结论：无高危 XSS / RCE / 凭据泄漏 / 越权 IPC；问题集中在纵深防御一致性、播放大 store 可维护性与类型覆盖盲区。
+
+### 已修复
+
+- **`bridge.invoke` 与 `call` 对齐深拆**（`src/renderer/app/core/bridge.ts`）：直连通道（`mcp-*` 等）原先不经过 `cloneForIpc`，把 Vue reactive 代理传给 `ipcRenderer.invoke` 有 DataCloneError 脚枪；现 mock 与真实 `ipcRenderer` 两分支都走同一条 reactive→纯对象深拆。回归测试 `test/bridge-invoke-clone.test.js`（mock / ipcRenderer 两分支 + 嵌套代理）。
+
+### P2 — 二级窗 CSP 外置（需手动 QA，勿盲改）
+
+现状：`mini-player.html` / `desktop-lyric.html` 的 CSP 仍含 `script-src 'self' 'unsafe-inline'`（内联 `<script>`，mini 还有 `onclick=`）。当前**无可达注入点**：远端标题 / 艺术家 / 歌词 / 逐字歌词 / 时间 / 音质全部 `textContent` + `createElement('span')`，`innerHTML` 仅两处静态 SVG 常量，控制通道名固定、封面受 `img-src http(s)/data:` 限制。故仅纵深防御，非现存漏洞。
+
+约束：两窗刻意内联成单文件、不走 Vite、`file://` 不加载模块；`scripts/postbuild.js` 在构建时把 `coverParticles.js` / `spectrumAtmosphere.js` 剥 `export` 包 IIFE 注入 desktop-lyric 的 `/*__*_RUNTIME__*/` 标记，且 postbuild 不拷贝 renderer 侧 `.js`。
+
+稳妥步骤（单独 PR + 真机点测透明 / 鼠标穿透 / 舞台投影 / 锁定 / 微尘 / 频谱）：
+
+1. mini-player：内联脚本与 4 个 `onclick=` 外移到 `mini-player.js`（改 `data-act` + 事件委托 / `addEventListener`），postbuild 增加“同名伴生 `.js` 拷贝”，CSP 改 `script-src 'self'`。
+2. desktop-lyric：主逻辑外移为 `.js`，并让 postbuild 把两段 runtime 注入该 `.js`（或拷贝产物）而非 HTML 标记，再收 CSP。
+3. 验证：`npm run build` + `csp-stream-scheme` / `navigation-guard` / `desktop-stage` / `cover-particles` / `stage-spectrum` / `main-hardening` 测试，打包后手动冒烟两窗。
+
+### P1/P2 — `player.ts` 播放状态机收敛（架构，非现存 bug）
+
+`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。建议**增量**而非大重写：先抽“元素归属与回收”（`owners` / `keyOfEl` / `spares` / `isPinned` / `recycleElement`）为独立模块，再把切换封印收敛为显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
+
+### P3 — 类型覆盖盲区
+
+`src/renderer/app/core/lyricMotion.js`、`spectrumAtmosphere.js`、`coverParticles.js` 仍为 `.js`；两个原生窗内联 JS 在 vue-tsc / checkJs 之外。方向：给三个 `.js` 开 JSDoc / checkJs 或转 `.ts`；桌面歌词的纯逻辑（`desktopTrackSignature`、二分 `locate`、舞台时钟、频谱 / 微尘 packet 判定）随 CSP 外置一并抽成可单测模块。
