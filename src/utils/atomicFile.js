@@ -41,7 +41,7 @@ function atomicWriteJson(file, data, space = 2) {
  * @param {string} file - 目标文件绝对路径
  * @param {Object} [opts]
  * @param {boolean} [opts.backupOnCorrupt=true] - parse 失败时备份 file.bak
- * @returns {{ ok: boolean, data?: *, empty: boolean }} ok=false 表示损坏
+ * @returns {{ ok: boolean, data?: *, empty?: boolean }} ok=false 表示损坏；空文件/不存在时 empty=true
  */
 function safeReadJson(file, opts = {}) {
   const { backupOnCorrupt = true } = opts;
@@ -88,7 +88,7 @@ async function atomicWriteJsonAsync(file, data, space = 2) {
  * @param {string} file
  * @param {Object} [opts]
  * @param {boolean} [opts.backupOnCorrupt=true]
- * @returns {Promise<{ ok: boolean, data?: *, empty: boolean }>}
+ * @returns {Promise<{ ok: boolean, data?: *, empty?: boolean }>}
  */
 async function safeReadJsonAsync(file, opts = {}) {
   const fsp = require('fs').promises;

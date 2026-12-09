@@ -220,7 +220,7 @@ function _ensure() {
   } else {
     _importLegacy(_db, path.join(_userDataPath, 'history.json'));
   }
-  _count = _db.prepare('SELECT count(*) AS c FROM history').get().c;
+  _count = Number(_db.prepare('SELECT count(*) AS c FROM history').get().c);
 }
 
 function init(userDataPath) {

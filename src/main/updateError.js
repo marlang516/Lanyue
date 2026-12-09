@@ -50,7 +50,7 @@ function manualDownloadHint(opts) {
  * 把裸的网络错误翻译成用户能行动的一句话。
  *
  * @param {Error|string|null} err
- * @param {{mirrorTried?:boolean, mirrorBlocked?:boolean}} [opts]
+ * @param {{mirrorTried?:boolean, mirrorBlocked?:boolean, manualAvailable?:boolean}} [opts]
  *        mirrorTried —— 镜像兜底是否真的跑过；措辞必须跟着事实走，
  *        否则「已自动重试多次」会在用户面前变成假话（实际还试了镜像）。
  *        mirrorBlocked —— 镜像是被信任闸门拦下的（产物未签名，签名校验空转），

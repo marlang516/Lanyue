@@ -45,6 +45,7 @@ function analyzeProbe(out) {
   const rawBps = Number(audio.bit_rate || (out.format && out.format.bit_rate) || 0);
   const bitrateKbps = Number.isFinite(rawBps) && rawBps > 0 ? Math.round(rawBps / 1000) : null;
   const sampleRate = Number(audio.sample_rate) > 0 ? Number(audio.sample_rate) : null;
+  /** @type {'lossless'|'suspicious'|'lossy'} */
   let verdict;
   if (!LOSSLESS_RE.test(codec)) verdict = 'lossy';
   else if (bitrateKbps !== null && bitrateKbps < 400) verdict = 'suspicious';
@@ -55,7 +56,7 @@ function analyzeProbe(out) {
 /**
  * 实测单个文件。resolveFfprobe 注入以便单测换假实现。
  * @param {string} filePath
- * @param {{resolveFfprobe?: Function, timeoutMs?: number}} [deps]
+ * @param {{resolveFfprobe?: Function, timeoutMs?: number, ffprobePath?: string}} [deps]
  */
 async function probeAudioFile(filePath, deps = {}) {
   const { timeoutMs = 8000 } = deps;

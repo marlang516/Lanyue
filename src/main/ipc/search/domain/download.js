@@ -5,11 +5,8 @@
 
 /**
  * 获取歌曲下载 URL。
- * @param {Object} deps
- * @param {Function} deps.api.getDownloadUrl
- * @param {string} deps.id - 歌曲 id
- * @param {string} deps.source - 平台来源
- * @param {string} [deps.quality] - 音质
+ * @param {{ api: { getDownloadUrl: Function }, id: string, source: string, quality?: string }} deps
+ *   id 歌曲 id；source 平台来源；quality 音质
  * @returns {Promise<{url, ext, error}>}
  */
 async function getDownloadUrl({ api, id, source, quality }) {
@@ -29,8 +26,7 @@ async function getDownloadUrl({ api, id, source, quality }) {
  * 搜索通=源可达；取流通=源健康。结果记入 sourceHealth 滑动窗口。
  * 返回形状与旧 IPC handler 完全一致：{ probes, health }。
  *
- * @param {Object} deps
- * @param {Object} deps.api - { getProbeSources, searchMusic, getDownloadUrl, recordProbeResult, getSourceHealthMap }
+ * @param {{ api: { getProbeSources?: Function, searchMusic: Function, getDownloadUrl: Function, recordProbeResult: Function, getSourceHealthMap: Function } }} deps
  * @returns {Promise<{probes:Array, health:Object}>}
  */
 async function probeSources({ api }) {

@@ -16,9 +16,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }

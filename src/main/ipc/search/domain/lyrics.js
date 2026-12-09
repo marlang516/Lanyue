@@ -5,12 +5,8 @@
 
 /**
  * 执行获取歌词业务流程。
- * @param {Object} deps
- * @param {Function} deps.api.getLyrics - 调用 api.getLyrics
- * @param {string} deps.id - 歌曲 id
- * @param {string} deps.source - 平台来源
- * @param {string} [deps.title] - 歌名（兜底搜索用）
- * @param {string} [deps.artist] - 歌手（兜底搜索用）
+ * @param {{ api: { getLyrics: Function }, id: string, source: string, title?: string, artist?: string }} deps
+ *   id 歌曲 id；source 平台来源；title/artist 兜底搜索用
  * @returns {Promise<{lrc, error}>}
  */
 async function getLyrics({ api, id, source, title, artist }) {

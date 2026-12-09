@@ -38,7 +38,7 @@
 
 /** @typedef {{ invoke?: string[], send?: string[], receive?: string[], args?: ArgSpec[] }} ChannelEntry */
 
-/** @typedef {{ ok: true, args: any[] } | { ok: false, error: string }} NormalizeResult */
+/** @typedef {{ ok: boolean, args?: any[], error?: string }} NormalizeResult */
 
 /** @typedef {{ v: number, win: string, invoke: string[], send: string[], receive: string[], envKey: string, methods: Record<string, string>, events: Record<string, string> }} ContractPayload */
 

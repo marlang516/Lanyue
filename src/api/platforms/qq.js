@@ -26,9 +26,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -980,11 +978,10 @@ async function qqGetPlaylistSongs(id, limit = 200) {
     // 在调用方看来完全一样。跨源聚合据此把该源记进 failed 提示用户，
     // 吞成空列表则用户看到的是"聚合成功，就是没歌"——失败被伪装成了空数据。
     logger.warn('[qqGetPlaylistSongs] 失败:', e.message);
-    const err = new Error(`QQ 歌单拉取失败（歌单 ${id}）：${e && e.message}`);
-    err.source = 'qq';
-    err.playlistId = id;
-    err.cause = e;
-    throw err;
+    throw Object.assign(
+      new Error(`QQ 歌单拉取失败（歌单 ${id}）：${e && e.message}`),
+      { source: 'qq', playlistId: id, cause: e },
+    );
   }
 }
 

@@ -12,11 +12,8 @@ const { validateKeyword } = require('./search');
 
 /**
  * 搜索歌手。
- * @param {Object} deps
- * @param {Function} deps.api.searchSinger
- * @param {string} deps.keyword - 关键词
- * @param {string} [deps.source='all'] - 平台来源
- * @param {number} [deps.page=1] - 页码
+ * @param {{ api: { searchSinger: Function }, keyword: string, source?: string, page?: number }} deps
+ *   keyword 关键词；source 平台来源（默认 all）；page 页码
  * @returns {Promise<Object>} 直接返回搜索结果；失败返回 { singers: [], total: 0 }
  */
 async function searchSinger({ api, keyword, source = 'all', page = 1 }) {
@@ -33,11 +30,8 @@ async function searchSinger({ api, keyword, source = 'all', page = 1 }) {
 
 /**
  * 获取歌手歌曲。
- * @param {Object} deps
- * @param {Function} deps.api.getSingerSongs
- * @param {string} deps.singerMid - 歌手 id
- * @param {number} [deps.limit] - 条数上限
- * @param {string} [deps.platform] - 歌手所属平台；给了就直达该源，不按 mid 形状猜
+ * @param {{ api: { getSingerSongs: Function }, singerMid: string, limit?: number, platform?: string }} deps
+ *   singerMid 歌手 id；limit 条数上限；platform 歌手所属平台（给了就直达该源，不按 mid 形状猜）
  * @returns {Promise<Array>} 直接返回歌曲数组；失败返回 []
  */
 async function getSingerSongs({ api, singerMid, limit, platform }) {
@@ -56,12 +50,8 @@ async function getSingerSongs({ api, singerMid, limit, platform }) {
 
 /**
  * 获取歌手专辑。
- * @param {Object} deps
- * @param {Function} deps.api.getSingerAlbums
- * @param {string} deps.singerMid - 歌手 id
- * @param {string} [deps.source] - 平台来源
- * @param {number} [deps.pageNo=1] - 页码
- * @param {number} [deps.pageSize] - 每页条数
+ * @param {{ api: { getSingerAlbums: Function }, singerMid: string, source?: string, pageNo?: number, pageSize?: number }} deps
+ *   singerMid 歌手 id；source 平台来源；pageNo 页码；pageSize 每页条数
  * @returns {Promise<Object>} 直接返回专辑列表；失败返回 { albums: [], total: 0 }
  */
 async function getSingerAlbums({ api, singerMid, source, pageNo = 1, pageSize }) {

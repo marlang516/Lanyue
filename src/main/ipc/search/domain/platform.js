@@ -9,8 +9,7 @@
 
 /**
  * 获取平台列表（供渲染层下拉）。
- * @param {Object} deps
- * @param {Function} deps.api.getPlatforms - 等价 api.registry.toClientPayload()
+ * @param {{ api: { getPlatforms: Function } }} deps  getPlatforms 等价 api.registry.toClientPayload()
  * @returns {Promise<Array>} 直接返回平台清单数组；失败返回 []
  */
 async function getPlatforms({ api }) {
@@ -23,9 +22,7 @@ async function getPlatforms({ api }) {
 
 /**
  * 获取源健康度快照。
- * @param {Object} deps
- * @param {Function} deps.api.getSourceHealthMap
- * @param {Array<string>} [deps.sources]
+ * @param {{ api: { getSourceHealthMap: Function }, sources?: string[] }} deps
  * @returns {Promise<Object>} 直接返回健康度映射对象；失败返回 {}
  */
 async function getSourceHealth({ api, sources }) {
@@ -38,10 +35,7 @@ async function getSourceHealth({ api, sources }) {
 
 /**
  * 记录探针结果。
- * @param {Object} deps
- * @param {Function} deps.api.recordProbeResult
- * @param {string} deps.source
- * @param {boolean} deps.ok
+ * @param {{ api: { recordProbeResult: Function }, source: string, ok: boolean }} deps
  * @returns {Promise<{ok, error}>}
  */
 async function recordProbeResult({ api, source, ok }) {
@@ -55,8 +49,7 @@ async function recordProbeResult({ api, source, ok }) {
 
 /**
  * 获取可探测的源列表。
- * @param {Object} deps
- * @param {Function} deps.api.getProbeSources
+ * @param {{ api: { getProbeSources: Function } }} deps
  * @returns {Promise<Array<string>>} 直接返回源名数组；失败返回 []
  */
 async function getProbeSources({ api }) {

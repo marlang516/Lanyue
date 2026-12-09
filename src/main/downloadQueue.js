@@ -131,6 +131,7 @@ function applyStatus(song, to, reason) {
  * @param {Object} [deps.downloader] 下载器（默认 utils/downloader），需含 downloadFileWithRetry / embedId3Tags
  * @param {(dir:string) => boolean} [deps.isSaveDirAllowed] C1: 渲染层传入 saveDir 的沙箱校验（默认不限制，单测用）
  * @param {() => string} [deps.getDefaultDownloadDir] 未设 prefs.saveDir 时的默认下载目录
+ * @param {Function} [deps.getPolicyFacts] already_have 规则的本地曲库判据（缺省则该规则不命中）
  *   （必须与 get-default-dir 展示给 UI 的值同源；缺省回落 userData，仅单测路径）
  * @returns {Object} 引擎实例
  */
@@ -146,7 +147,7 @@ function createDownloadQueueEngine({
   fsa = fsaDefault,
   downloader = downloaderDefault,
   getPolicyFacts,
-} = {}) {
+} = /** @type {any} */ ({})) {
   if (typeof userDataDir !== 'function') throw new Error('[DownloadQueue] 必须注入 userDataDir');
   if (!progress) throw new Error('[DownloadQueue] 必须注入 progress');
   if (typeof getDownloadUrlSmart !== 'function') throw new Error('[DownloadQueue] 必须注入 getDownloadUrlSmart');

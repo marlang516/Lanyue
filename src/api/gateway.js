@@ -67,9 +67,8 @@ function normalizeLyricResult(raw) {
  * 依赖注入而非直接 require defaultRegistry —— 让测试可以传入
  * 只注册了桩平台的独立 registry，无需加载真实平台与网络。
  *
- * @param {Object} deps
- * @param {import('./pluginRegistry').PluginRegistry} deps.registry 平台注册中心
- * @param {(platformId: string) => string} [deps.getCookie] 读取平台 Cookie
+ * @param {{registry?: import('./pluginRegistry').PluginRegistry, getCookie?: (platformId: string) => string}} [deps]
+ *   registry 平台注册中心（缺失时运行期抛错）；getCookie 读取平台 Cookie
  * @returns {Object} gateway
  */
 function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
@@ -425,9 +424,7 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
     let timer = null;
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => {
-        const err = new Error(`fanOut 单源超过 ${ms}ms`);
-        err.code = 'ETIMEDOUT';
-        reject(err);
+        reject(Object.assign(new Error(`fanOut 单源超过 ${ms}ms`), { code: 'ETIMEDOUT' }));
       }, ms);
     });
     const work = Promise.resolve(promise).finally(() => {

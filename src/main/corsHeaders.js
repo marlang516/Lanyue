@@ -32,8 +32,10 @@ function installCorsHeaders() {
     const headers = { ...details.responseHeaders };
     const hasACAO = Object.keys(headers).some(k => k.toLowerCase() === 'access-control-allow-origin');
     if (isAllowed && !hasACAO) {
-      const initiator = details.initiator && /^https?:\/\//.test(details.initiator)
-        ? new URL(details.initiator).origin
+      // Electron 的类型声明里没有 details.initiator，但运行时 WebRequest 详情会带它
+      const rawInitiator = /** @type {any} */ (details).initiator;
+      const initiator = rawInitiator && /^https?:\/\//.test(rawInitiator)
+        ? new URL(rawInitiator).origin
         : 'null';
       headers['Access-Control-Allow-Origin'] = [initiator];
       headers['Access-Control-Allow-Methods'] = ['GET', 'HEAD', 'OPTIONS'];

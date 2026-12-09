@@ -20,7 +20,7 @@ const logger = require('../../utils/logger');
 /**
  * @param {{
  *   getFavorites?: () => Array<object> | Promise<Array<object>>,
- *   gateway: object,
+ *   gateway?: object,
  * }} deps
  */
 function register(deps = {}) {

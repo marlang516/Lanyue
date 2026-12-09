@@ -54,7 +54,7 @@ const PROGRESS_THROTTLE_MS = 120;
  *   dispose: () => void,
  * }} 事件实例
  */
-function createEvents({ getQueue, progress, persistQueue } = {}) {
+function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ ({})) {
   if (typeof getQueue !== 'function') throw new Error('[Events] 必须注入 getQueue');
   if (!progress || typeof progress !== 'object') throw new Error('[Events] 必须注入 progress');
   if (typeof persistQueue !== 'function') throw new Error('[Events] 必须注入 persistQueue');

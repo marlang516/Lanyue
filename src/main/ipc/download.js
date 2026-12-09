@@ -17,7 +17,7 @@ const queue = require('./download/queue');
 const exportPlaylist = require('./download/exportPlaylist');
 
 /**
- * @param {{ queue?: Object }} [opts] 队列域依赖，形状见 ipc/download/queue.js 的 QueueDeps
+ * @param {{ queue?: Object, port?: Object }} [opts] 队列/导出域依赖，形状见 ipc/download/queue.js 的 QueueDeps
  */
 function register(opts = {}) {
   stream.register();

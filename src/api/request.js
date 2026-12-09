@@ -15,6 +15,8 @@
  * @property {Object} [headers]
  * @property {string|Buffer} [body]
  * @property {number} [timeout]  - 单次请求超时 ms，默认 8000
+ * @property {number} [deadline] - 整个重定向链的绝对总截止 ms
+ * @property {number} [maxBytes] - 响应体上限字节数，默认 2 MiB
  * @property {number} [retries]  - 重试次数，默认 1
  * @property {number} [retryDelay] - 第一次重试延迟 ms，默认 200（之后 ×3 指数）
  */
@@ -253,10 +255,10 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
         const data = Buffer.concat(chunks).toString('utf8');
         if (isRetriableStatus(res.statusCode)) {
           // 5xx / 429 → 伪装成错误让外层 retry 捕获
-          const err = new Error(`HTTP ${res.statusCode}: ${data.slice(0, 200)}`);
-          err.statusCode = res.statusCode;
-          err.responseBody = data;
-          return bad(err);
+          return bad(Object.assign(
+            new Error(`HTTP ${res.statusCode}: ${data.slice(0, 200)}`),
+            { statusCode: res.statusCode, responseBody: data },
+          ));
         }
         // 4xx / 3xx（已重定向完）/ 2xx → resolve，调用方按业务判断
         try { ok({ status: res.statusCode, data: JSON.parse(data) }); }
@@ -395,10 +397,11 @@ async function consumeSearchBody(url, options = {}) {
   const badBody = result == null || typeof result !== 'object';
   if (badStatus || badBody) {
     const empty = typeof result === 'string' && result.trim() === '';
-    const err = new Error(`搜索失败: HTTP ${Number.isFinite(st) ? st : 'n/a'}${empty ? '（响应为空）' : ''}`);
-    if (Number.isFinite(st)) err.statusCode = st;
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(
+      new Error(`搜索失败: HTTP ${Number.isFinite(st) ? st : 'n/a'}${empty ? '（响应为空）' : ''}`),
+      { code: 'BAD_SEARCH_PAYLOAD' },
+      Number.isFinite(st) ? { statusCode: st } : {},
+    );
   }
   return result;
 }
@@ -503,7 +506,7 @@ async function _probeAudio(url, method, headers, timeout, redirectLeft, skipSsrf
  * 音频直链可用性预检
  *
  * @param {string} url
- * @param {{headers?: Object, timeout?: number}} [opts]
+ * @param {{headers?: Object, timeout?: number, skipSsrfCheck?: boolean}} [opts]
  * @returns {Promise<{ok:boolean, status?:number|null, contentType?:string, sizeBytes?:number|null, ext?:string, reason?:string}>}
  */
 async function testAudioLink(url, opts = {}) {

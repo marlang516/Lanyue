@@ -186,6 +186,7 @@ function register(deps = {}) {
 
     const groups = [];
     const failed = [];
+    /** @type {Object<string, number>} */
     const fetched = {};
 
     const wantSources = Array.isArray(o.sources) && o.sources.length

@@ -81,7 +81,7 @@ function detectImageMime(buf) {
  * 通过 QQ 音乐搜索封面（异步）
  * @param {string} title - 歌曲名
  * @param {string} artist - 歌手（可选）
- * @returns {Promise<{coverBase64: string, mime: string, sourceUrl: string} | null>}
+ * @returns {Promise<{coverBase64: string, mime: string, sourceUrl: string, size?: number, source?: string} | null>}
  */
 async function fetchCoverFromQQ(title, artist = '') {
   if (!title) return null;
@@ -132,7 +132,7 @@ async function fetchCoverFromQQ(title, artist = '') {
  * 酷狗搜索不要求 cookie，封面 URL 可直接下载
  * @param {string} title - 歌曲名
  * @param {string} artist - 歌手（可选）
- * @returns {Promise<{coverBase64: string, mime: string, sourceUrl: string} | null>}
+ * @returns {Promise<{coverBase64: string, mime: string, sourceUrl: string, size?: number, source?: string} | null>}
  */
 async function fetchCoverFromKugou(title, artist = '') {
   if (!title) return null;

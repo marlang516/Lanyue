@@ -11,12 +11,8 @@ const { validateKeyword } = require('./search');
 
 /**
  * 执行搜索业务流程。
- * @param {Object} deps
- * @param {Function} deps.api.searchMusic - 调用 api.searchMusic
- * @param {string} deps.keyword - 用户输入的关键词
- * @param {string} [deps.source='all'] - 平台来源
- * @param {number} [deps.page=1] - 页码
- * @param {Object} [deps.opts] - 透传选项（loggedIn 等）
+ * @param {{ api: { searchMusic: Function }, keyword: string, source?: string, page?: number, opts?: Object }} deps
+ *   keyword 用户输入的关键词；source 平台来源（默认 all）；page 页码；opts 透传选项（loggedIn 等）
  * @returns {Promise<Object>} 直接返回 api.searchMusic 的原始结果；失败返回 { error, songs: [] }
  */
 async function searchMusic({ api, keyword, source = 'all', page = 1, opts }) {

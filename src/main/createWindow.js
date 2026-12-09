@@ -138,7 +138,7 @@ function isAllowedMainFileNav(rawUrl, appRoot, entryPath = RENDERER_ENTRY) {
  *
  * @param {object} deps
  * @param {object} deps.app                electron app（getAppPath 用）
- * @param {Function} deps.BrowserWindow    electron BrowserWindow 构造器
+ * @param {any} deps.BrowserWindow         electron BrowserWindow 构造器（注入的是 class，Function 类型不可 new）
  * @param {object} deps.logger             日志器
  * @param {Function} deps.safeSend         统一投递（首屏队列快照补发）
  * @param {Function} deps.getDownloadQueue 返回当前下载队列数组

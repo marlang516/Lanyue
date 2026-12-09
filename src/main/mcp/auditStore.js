@@ -89,6 +89,7 @@ function createAuditStore({ filePath, maxEntries = 200 }) {
     });
   }
 
+  /** @param {{limit?: number}} [opts] */
   async function list({ limit } = {}) {
     const all = await _readRaw();
     const n = Number(limit);

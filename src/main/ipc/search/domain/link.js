@@ -8,9 +8,8 @@
 
 /**
  * 解析音乐链接。
- * @param {Object} deps
- * @param {Function} deps.api.getSongByLink
- * @param {string} deps.text - 用户输入文本
+ * @param {{ api: { getSongByLink: Function }, text: string }} deps
+ *   text 用户输入文本
  * @returns {Promise<Object>} 直接返回识别结果；失败返回 { matched: false, error }
  */
 async function getSongByLink({ api, text }) {

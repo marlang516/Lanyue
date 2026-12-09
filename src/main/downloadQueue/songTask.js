@@ -57,6 +57,7 @@ const { transportCode } = require('../../shared/netClass');
 /** 阶段继续（无信号）——与「终止」区分开，避免用 undefined 表达两种语义。 */
 const CONTINUE = null;
 /** 终止整条流水线并返回业务值（P3 skip 的返回值要透传给调用方）。 */
+/** @returns {{action: 'finish', value: any}} */
 function finish(value) {
   return { action: 'finish', value };
 }
@@ -115,7 +116,7 @@ function createSongTask({
   embedId3Tags,
   waitRetryBackoff,
   logger,
-} = {}) {
+} = /** @type {any} */ ({})) {
   if (typeof getQueue !== 'function') throw new Error('[SongTask] 必须注入 getQueue');
   if (typeof transition !== 'function') throw new Error('[SongTask] 必须注入 transition');
   if (typeof notify !== 'function') throw new Error('[SongTask] 必须注入 notify');

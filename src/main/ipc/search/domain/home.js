@@ -11,8 +11,7 @@
 
 /**
  * 获取首页推荐。
- * @param {Object} deps
- * @param {Function} deps.api.getHomeRecommendations
+ * @param {{ api: { getHomeRecommendations: Function } }} deps
  * @returns {Promise<Object>} 直接返回推荐数据；失败返回兜底形状
  */
 async function getHomeRecommendations({ api }) {
@@ -29,9 +28,8 @@ async function getHomeRecommendations({ api }) {
 
 /**
  * 获取首页分区内容。
- * @param {Object} deps
- * @param {Function} deps.api.getHomeSection
- * @param {string} deps.section - 分区名
+ * @param {{ api: { getHomeSection: Function }, section: string }} deps
+ *   section 分区名
  * @returns {Promise<Object>} 直接返回分区数据；失败返回 { ok: false, section, data: [], error }
  */
 async function getHomeSection({ api, section }) {

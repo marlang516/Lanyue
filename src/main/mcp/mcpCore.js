@@ -97,8 +97,8 @@ function createMcpHandler({ tools, serverVersion, callTool, onCall = null, sourc
         const r = namedToPositional(tool.channel, named);
         if (!r.ok) {
           // 被契约拒掉的调用也是事实：审计里没有它，「有人试过但没权限」就查不到
-          audit(base, named, false, r.error);
-          return toolText(id, true, r.error);
+          audit(base, named, false, /** @type {any} */ (r).error);
+          return toolText(id, true, /** @type {any} */ (r).error);
         }
         let result;
         try {

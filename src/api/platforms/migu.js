@@ -43,9 +43,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -124,7 +122,7 @@ async function miguSearch(keyword, page = 1) {
     ua: API_UA,
     version: API_VERSION,
     text: keyword,
-    pageNo: String(Math.max(1, parseInt(page, 10) || 1)),
+    pageNo: String(Math.max(1, parseInt(String(page), 10) || 1)),
     pageSize: String(SEARCH_PAGE_SIZE),
     searchSwitch,
   });
@@ -181,7 +179,7 @@ function headLocation(url, timeout = 8000) {
  *
  * @param {string} id - contentId
  * @param {string} [quality] - lossless | hq | standard（免登录下服务端不区分）
- * @returns {Promise<{url,ext,br,via}|{error,code,fatal}>}
+ * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
  */
 async function miguGetUrl(id, quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };

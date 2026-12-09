@@ -17,7 +17,7 @@
  * @returns {{page:number, slots:Array<{id:string, limit:number}>}}
  */
 function planAggregateSearch(plugins, page) {
-  const parsed = parseInt(page, 10);
+  const parsed = parseInt(String(page), 10);
   const pageNo = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
   const slots = (Array.isArray(plugins) ? plugins : []).map((pl) => {
     const raw = pl && pl._policies ? Number(pl._policies.aggregateLimit) : 0;

@@ -74,7 +74,7 @@ async function loadIndex() {
 
 /**
  * 保存索引（原子写：先写 .tmp 再 rename，避免进程被杀时留下半个 JSON）
- * @param {{ dirPath: string, songs: Array, lastScan: number }} index
+ * @param {{ dirPath: string, songs: Array, lastScan: number, fileMap?: Object }} index
  * @returns {Promise<boolean>} 是否写入成功
  */
 async function saveIndex(index) {

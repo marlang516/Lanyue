@@ -16,7 +16,7 @@ const META_CACHE_MAX = 2000;
  * 修复 P1-4：旧实现是同步递归 + 同步 statSync，5000+ 歌曲时会卡 UI 几秒
  *
  * @param {string} dirPath - 起始目录
- * @param {(progress: {scanned: number, currentDir: string}) => void} [onProgress] - 进度回调（每 50 个文件触发一次）
+ * @param {(progress: {scanned: number, currentDir: string, done?: boolean}) => void} [onProgress] - 进度回调（每 50 个文件触发一次；扫完时 done=true）
  * @returns {Promise<string[]>} 音频文件绝对路径数组
  */
 async function scanDirectory(dirPath, onProgress) {
@@ -120,8 +120,8 @@ async function _decodeAudioMetadata(filePath, stat) {
   try {
     const mm = require('music-metadata');
     const meta = await mm.parseFile(filePath, { duration: true, skipCovers: false });
-    const cm = meta.common || {};
-    const fmt = meta.format || {};
+    const cm = /** @type {import('music-metadata').IAudioMetadata['common']} */ (meta.common || {});
+    const fmt = /** @type {import('music-metadata').IAudioMetadata['format']} */ (meta.format || {});
     title = cm.title || '';
     artist = cm.artist || '';
     album = cm.album || '';
@@ -244,6 +244,8 @@ async function _decodeAudioMetadata(filePath, stat) {
 
 /**
  * 写入 ID3 标签（MP3 用 node-id3，M4A/FLAC 用 Python mutagen）
+ * @param {string} filePath
+ * @param {{title?: string, artist?: string, album?: string, year?: string|number, genre?: string}} [tags]
  */
 async function writeAudioMetadata(filePath, { title, artist, album, year, genre } = {}) {
   try {
@@ -256,6 +258,9 @@ async function writeAudioMetadata(filePath, { title, artist, album, year, genre 
       if (album !== undefined) tags.album = album;
       if (year !== undefined) tags.year = String(year);
       if (genre !== undefined) tags.genre = genre;
+      // node-id3 的类型声明与运行时不一致（传路径成功时返回 true，见其 writeSync 实现），
+      // 且 const 会按初始值收窄，标成联合类型也没用 —— 这里按运行时契约判断，类型交给 any。
+      /** @type {any} */
       const result = NodeID3.update(tags, filePath);
       return { success: result === true || result === null };
     } else {
@@ -282,6 +287,9 @@ async function writeAudioCover(filePath, imageBase64) {
       const tags = {
         image: { mime, type: { id: 3, name: 'front cover' }, description: 'Album Cover', imageBuffer: buffer },
       };
+      // node-id3 的类型声明与运行时不一致（传路径成功时返回 true，见其 writeSync 实现），
+      // 且 const 会按初始值收窄，标成联合类型也没用 —— 这里按运行时契约判断，类型交给 any。
+      /** @type {any} */
       const result = NodeID3.update(tags, filePath);
       return { success: result === true || result === null };
     } else {

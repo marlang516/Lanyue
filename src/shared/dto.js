@@ -111,6 +111,9 @@ function normalizeSong(song) {
  * @property {Song}   [matchedSong] 换源命中的候选歌曲（换源成功时）
  * @property {string} [matchedFrom] 换源前请求的平台 id（换源成功时）
  * @property {boolean} [fromAltMemory] true = 由 _altSource 记忆直接命中
+ * @property {number}  [status]      平台透出的 HTTP 状态码（换源判定用）
+ * @property {boolean} [degradedLocal] true = 回退到本地同曲文件
+ * @property {Object}  [localFile]    回退命中的本地曲目信息
  */
 
 /**

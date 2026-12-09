@@ -21,7 +21,7 @@ const { handle } = require('./register');
  * @param {Object} deps.domain - 搜索域业务函数集合（来自 domain/index.js）
  * @param {Object} deps.infra  - 搜索域基础设施适配器（来自 infra/createInfra()）
  */
-function register(deps = {}) {
+function register(deps = /** @type {any} */ ({})) {
   const { domain, infra } = deps;
 
   // 注册期 fail-fast：缺失必填依赖立即抛错，避免拖到首个 IPC 调用才暴露

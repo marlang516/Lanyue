@@ -56,7 +56,7 @@ function makeKey() {
  *        同源重取回调：签名 URL 403 时由主进程调用，拿一条新的上游 URL。
  *        缺省表示这条流没有重取能力（本地 file:// 或旧调用方），
  *        403 时如实失败，不做别的动作。
- * @param {{url:URL, ips:string[]}} [check]
+ * @param {{ok?:boolean, url?:URL, ips?:string[], reason?:string}} [check]
  *        调用方**已经完成**的那次 SSRF 校验结果（ipc/download.js 的 proxy-play
  *        在登记前就校验过同一个 URL）。带上它是为了省掉流代理里的第二次校验 ——
  *        此前同一次播放要解析两次 DNS，而第一次的结果被丢掉了（见 streamProtocol

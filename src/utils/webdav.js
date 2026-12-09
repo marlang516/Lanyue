@@ -66,17 +66,19 @@ function _assertHttpUrl(url, opts = {}) {
   }
   // 元数据 / 链路本地 / 保留段永远不是合法的用户存储服务器（即使 allowInsecure 也不放行）
   if (isForbiddenEndpointIP(u.hostname)) {
-    const err = new Error(`同步地址指向元数据/链路本地/保留地址，不允许作为 WebDAV 服务器: ${u.hostname}`);
-    err.code = ERR_ENDPOINT_FORBIDDEN;
-    throw err;
+    throw Object.assign(
+      new Error(`同步地址指向元数据/链路本地/保留地址，不允许作为 WebDAV 服务器: ${u.hostname}`),
+      { code: ERR_ENDPOINT_FORBIDDEN },
+    );
   }
   if (opts.credentials && u.protocol === 'http:' && !isLoopbackHost(u.hostname) && !opts.allowInsecure) {
-    const err = new Error(
-      '同步地址是明文 http，密码会以可被嗅探的形式经过网络。'
-      + '请改用 https，或在设置中显式允许不安全连接',
+    throw Object.assign(
+      new Error(
+        '同步地址是明文 http，密码会以可被嗅探的形式经过网络。'
+        + '请改用 https，或在设置中显式允许不安全连接',
+      ),
+      { code: ERR_INSECURE_CREDENTIALS },
     );
-    err.code = ERR_INSECURE_CREDENTIALS;
-    throw err;
   }
   return u;
 }
@@ -93,10 +95,10 @@ async function defaultTransport({ method, url, headers, body }) {
   // 保留段不是合法同步服务器；解析出的 IP 钉进 lookup，校验与连接用同一批地址。
   const guard = await resolveUserEndpointSafe(url);
   if (!guard.ok) {
-    const err = new Error(guard.reason || '同步地址被安全策略拒绝');
-    err.code = ERR_ENDPOINT_FORBIDDEN;
-    err.ssrfBlocked = true;
-    throw err;
+    throw Object.assign(new Error(guard.reason || '同步地址被安全策略拒绝'), {
+      code: ERR_ENDPOINT_FORBIDDEN,
+      ssrfBlocked: true,
+    });
   }
   const u = guard.url;
   const pinnedIps = guard.ips;
@@ -120,11 +122,10 @@ async function defaultTransport({ method, url, headers, body }) {
       const declared = Number(res.headers['content-length']);
       if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
         res.destroy();
-        const err = new Error(
-          `WebDAV 响应过大（声明 ${declared} 字节，上限 ${MAX_RESPONSE_BYTES}）`,
-        );
-        err.code = ERR_RESPONSE_TOO_LARGE;
-        reject(err);
+        reject(Object.assign(
+          new Error(`WebDAV 响应过大（声明 ${declared} 字节，上限 ${MAX_RESPONSE_BYTES}）`),
+          { code: ERR_RESPONSE_TOO_LARGE },
+        ));
         return;
       }
       const chunks = [];
@@ -137,9 +138,10 @@ async function defaultTransport({ method, url, headers, body }) {
           // 未声明长度 / 声明长度说谎 → 边收边数，超限立刻断流
           aborted = true;
           res.destroy();
-          const err = new Error(`WebDAV 响应超过上限 ${MAX_RESPONSE_BYTES} 字节，已中止`);
-          err.code = ERR_RESPONSE_TOO_LARGE;
-          reject(err);
+          reject(Object.assign(
+            new Error(`WebDAV 响应超过上限 ${MAX_RESPONSE_BYTES} 字节，已中止`),
+            { code: ERR_RESPONSE_TOO_LARGE },
+          ));
           return;
         }
         chunks.push(c);
@@ -185,15 +187,14 @@ async function fetchSnapshot(cfg, opts = {}) {
   });
   if (res.status === 404) return { exists: false };
   if (res.status < 200 || res.status > 299) {
-    const err = new Error(`WebDAV 读取失败（HTTP ${res.status}）`);
-    err.status = res.status;
-    throw err;
+    throw Object.assign(new Error(`WebDAV 读取失败（HTTP ${res.status}）`), { status: res.status });
   }
   // 注入型 transport（单测）也要受同一上限约束，别让上限只活在默认实现里
   if (typeof res.body === 'string' && Buffer.byteLength(res.body, 'utf8') > MAX_RESPONSE_BYTES) {
-    const err = new Error(`WebDAV 响应超过上限 ${MAX_RESPONSE_BYTES} 字节，已拒绝解析`);
-    err.code = ERR_RESPONSE_TOO_LARGE;
-    throw err;
+    throw Object.assign(
+      new Error(`WebDAV 响应超过上限 ${MAX_RESPONSE_BYTES} 字节，已拒绝解析`),
+      { code: ERR_RESPONSE_TOO_LARGE },
+    );
   }
   let snapshot;
   try {
@@ -222,9 +223,7 @@ async function pushSnapshot(cfg, snapshot, opts = {}) {
   });
   if (res.status >= 200 && res.status <= 299) return { ok: true };
   if (res.status === 412) return { ok: false, conflict: true };
-  const err = new Error(`WebDAV 写入失败（HTTP ${res.status}）`);
-  err.status = res.status;
-  throw err;
+  throw Object.assign(new Error(`WebDAV 写入失败（HTTP ${res.status}）`), { status: res.status });
 }
 
 module.exports = {

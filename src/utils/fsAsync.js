@@ -96,7 +96,7 @@ async function removeQuiet(p) {
 async function tryReadText(p, encoding = 'utf8') {
   if (!_isPath(p)) return null;
   try {
-    return await fsp.readFile(p, encoding);
+    return await fsp.readFile(p, /** @type {BufferEncoding} */ (encoding));
   } catch {
     return null;
   }
@@ -134,7 +134,7 @@ async function writeJson(p, data, space = 2) {
  * @param {string} [encoding='utf8']
  */
 async function writeText(p, data, encoding = 'utf8') {
-  await fsp.writeFile(p, data, encoding);
+  await fsp.writeFile(p, data, /** @type {BufferEncoding} */ (encoding));
 }
 
 /** 目录是否存在（且确实是目录） */

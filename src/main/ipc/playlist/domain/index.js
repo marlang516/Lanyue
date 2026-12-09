@@ -51,7 +51,7 @@ function listPlaylists(playlists, opts) {
  * 新建或更新歌单。
  * @param {Array} playlists
  * @param {Object} playlist
- * @returns {{success, playlist?, playlists, error?}}
+ * @returns {{success, playlist?, playlists, error?, notFound?}}
  */
 function savePlaylist(playlists, playlist) {
   if (!playlist || !playlist.name) return { success: false, error: '歌单名称不能为空', playlists };
@@ -88,7 +88,7 @@ function savePlaylist(playlists, playlist) {
  * @param {Array} trash
  * @param {string} playlistId
  * @param {number} _now
- * @returns {{success, playlists, trash, purged?, error?}}
+ * @returns {{success, playlists, trash, purged?, error?, notInList?, moveToTrash?}}
  */
 function deletePlaylist(playlists, trash, playlistId, _now) {
   if (!playlistId) return { success: false, error: '缺少歌单ID', playlists, trash };
@@ -201,7 +201,5 @@ module.exports = {
   removeFromPlaylist,
   toggleFavorite,
 };
-// 重新导出 constants 以保持兼容
-module.exports.FAVORITES_ID = FAVORITES_ID;
-module.exports.FAVORITES_NAME = FAVORITES_NAME;
-module.exports.TRASH_KEY = TRASH_KEY;
+// 注：FAVORITES_ID / FAVORITES_NAME / TRASH_KEY 已在上面对象字面量里导出，
+// 原先又逐条重赋一次（TS 判为重复导出）。重复赋值与字面量等价，已删。

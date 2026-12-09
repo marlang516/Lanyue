@@ -104,7 +104,9 @@ function createThrottleStream(bytesPerSec) {
       draining = false;
       tryFlush(this);
     },
-    _destroy(err, cb) {
+    // 选项名必须是 destroy 而不是 _destroy：Node 只认 options.destroy（实测 _destroy 会被忽略，
+    // 于是这里的清理从未执行过）。方法体语义不变。
+    destroy(err, cb) {
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       pending = null;
       currentDone = null;
@@ -309,7 +311,7 @@ const _inflightReqs = new Map();
 function cancelDownload(token) {
   const req = _inflightReqs.get(String(token));
   if (!req) return false;
-  req._cancelled = true;
+  /** @type {any} */ (req)._cancelled = true;
   _inflightReqs.delete(String(token));
   req.destroy();
   return true;
@@ -385,7 +387,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
     const failTransfer = (e) => {
       if (transferFailed) return;
       transferFailed = true;
-      if (e && req._cancelled) e.cancelled = true;
+      if (e && /** @type {any} */ (req)._cancelled) Object.assign(e, { cancelled: true });
       // destroy() 只关句柄不删文件：.tmp 前缀留给断点续传。
       // 不 destroy 则每次失败/取消泄漏一个 fd（Windows 上还占着 .tmp）。
       if (writeStream) writeStream.destroy();
@@ -412,9 +414,8 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
           if (cancelToken && _inflightReqs.get(cancelToken) === redirectGuard) _inflightReqs.delete(cancelToken);
         };
         return assertPublicHttpUrl(nextUrl).then(check => {
-          if (redirectGuard._cancelled || req._cancelled) {
-            const e = new Error('下载已取消');
-            e.cancelled = true;
+          if (redirectGuard._cancelled || /** @type {any} */ (req)._cancelled) {
+            const e = Object.assign(new Error('下载已取消'), { cancelled: true });
             reject(e);
             return;
           }
@@ -529,8 +530,10 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
         // 歌，且去重与历史都会认为「已下载」，再也不会重下。这里按缺字节数报错，
         // 且**保留 .tmp**：downloadFileWithRetry 正是拿 .tmp 大小发 Range 续传。
         if (fullSize > 0 && downloaded < fullSize) {
-          const e = new Error(`下载不完整：收到 ${downloaded} 字节，应为 ${fullSize} 字节`);
-          e.shortRead = true;
+          const e = Object.assign(
+            new Error(`下载不完整：收到 ${downloaded} 字节，应为 ${fullSize} 字节`),
+            { shortRead: true },
+          );
           reject(e);
           return;
         }
@@ -648,6 +651,9 @@ function downloadBuffer(url, extraHeaders = {}, redirectCount = 0, _ssrfChecked 
  * 下载到 .tmp 文件，再把 tmp 路径作为 cover_path 传给 Python，避免：
  *   1) Python 端网络超时（urllib 默认无超时）阻塞整个写入流程
  *   2) 封面下载失败但 tags 仍被写入，导致半成品元数据
+ *
+ * @param {string} filePath
+ * @param {{title?: string, artist?: string, album?: string, coverUrl?: string, lrc?: string}} [tags]
  */
 async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = {}) {
   try {

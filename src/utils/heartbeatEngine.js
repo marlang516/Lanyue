@@ -199,7 +199,7 @@ function collectToplist(rec) {
  *   currentSong?: object|null,
  *   favorites?: Array<object>,
  *   exclude?: Array<object>,     // 调用方额外要排除的歌（当前播放队列等）
- *   gateway: { getHomeRecommendations?: Function, searchSinger?: Function, getSingerSongs?: Function },
+ *   gateway?: { getHomeRecommendations?: Function, searchSinger?: Function, getSingerSongs?: Function },
  *   limit?: number,
  * }} params
  * @returns {Promise<Array<object>>} 规范化后的候选歌（带 score），最多 limit 首

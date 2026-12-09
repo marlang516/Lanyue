@@ -37,7 +37,7 @@ const logger = require('../../../utils/logger');
 /**
  * @param {QueueDeps} [queueDeps]
  */
-function register(queueDeps = {}) {
+function register(queueDeps = /** @type {any} */ ({})) {
   const { getQueue, persistQueue, processQueue, requestCancel, setPaused, isPaused, progress } = queueDeps;
 
   // 装配期 fail-fast：这几个是每个 handler 都要用的必填依赖

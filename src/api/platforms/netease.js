@@ -17,6 +17,15 @@ const { AppError } = require('../../shared/errors');
 const SEARCH_PAGE_SIZE = 30;
 
 /**
+ * SDK 返回体的统一放宽。
+ * @neteasecloudmusicapienhanced/api 只声明 Response<APIBaseResponse>，body 是 unknown；
+ * 各接口的真实形状由平台服务端决定，在消费点收成 any 比逐字段断言更不易漂移。
+ * @param {any} res
+ * @returns {any}
+ */
+function bodyOf(res) { return (res && res.body) || {}; }
+
+/**
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page
@@ -31,7 +40,7 @@ async function neteaseSearch(keyword, page = 1, cookie = '') {
     offset: (page - 1) * SEARCH_PAGE_SIZE,
     ...(cookie ? { cookie } : {}),
   });
-  const songs = res?.body?.result?.songs || [];
+  const songs = bodyOf(res).result?.songs || [];
   return songs.map((s) => asSong({
     id: String(s.id),
     title: s.name,
@@ -121,7 +130,8 @@ async function neteaseGetSongDetail(id) {
 async function neteaseGetLyrics(id) {
   try {
     const res = await ncm.lyric({ id: parseInt(id) });
-    if (res?.body?.lrc?.lyric) return res.body.lrc.lyric;
+    const body = bodyOf(res);
+    if (body.lrc?.lyric) return body.lrc.lyric;
   } catch (e) {
     logger.warn('[netease] getLyrics 失败:', e.message);
   }
@@ -131,12 +141,12 @@ async function neteaseGetLyrics(id) {
 /**
  * 验证 Cookie
  * @param {string} cookie
- * @returns {Promise<{valid, nickname, vip}>}
+ * @returns {Promise<{valid: boolean, nickname?: string, vip?: boolean}>}
  */
 async function neteaseVerifyCookie(cookie) {
   try {
     const res = await ncm.login_status({ cookie });
-    const profile = res?.body?.profile;
+    const profile = bodyOf(res).profile;
     if (profile && profile.userId) {
       return { valid: true, nickname: profile.nickname || '用户', vip: false };
     }
@@ -153,12 +163,14 @@ async function neteaseVerifyCookie(cookie) {
  * @returns {Promise<Array>}
  */
 async function neteaseGetPlaylistDetail(id, limit = 200, cookie = '') {
-  const res = await ncm.playlist_detail({
+  // SDK 的 playlist_detail 参数类型没有 limit（接口本身也不认它，取回后再 slice），
+  // 但保留传参不改运行时行为，故在此就地放宽。
+  const res = await ncm.playlist_detail(/** @type {any} */ ({
     id: parseInt(id),
     limit,
     ...(cookie ? { cookie } : {}),
-  });
-  const tracks = (res?.body?.playlist?.tracks || []).slice(0, limit);
+  }));
+  const tracks = (bodyOf(res).playlist?.tracks || []).slice(0, limit);
   return tracks.map(t => ({
     id: String(t.id),
     title: t.name,
@@ -190,7 +202,8 @@ async function neteaseGetTopList(name, limit = 10) {
 async function neteaseGetRecommendPlaylists(limit = 6) {
   try {
     const res = await ncm.personalized({ limit });
-    const rawList = res?.body?.result || res?.result || res?.body || [];
+    const body = bodyOf(res);
+    const rawList = body.result || /** @type {any} */ (res)?.result || body || [];
     return (Array.isArray(rawList) ? rawList : []).map(p => ({
       id: String(p.id),
       name: p.name,
@@ -217,8 +230,9 @@ async function neteaseSearchAlbum(keyword, page = 1) {
     limit: 30,
     offset: (page - 1) * 30,
   });
-  const albums = res?.body?.result?.albums || [];
-  const total = res?.body?.result?.albumCount || 0;
+  const body = bodyOf(res);
+  const albums = body.result?.albums || [];
+  const total = body.result?.albumCount || 0;
   return {
     albums: albums.map(a => ({
       id: String(a.id),
@@ -248,8 +262,9 @@ async function neteaseSearchSinger(keyword, page = 1) {
     limit: 20,
     offset: (page - 1) * 20,
   });
-  const artists = res?.body?.result?.artists || [];
-  const total = res?.body?.result?.artistCount || 0;
+  const body = bodyOf(res);
+  const artists = body.result?.artists || [];
+  const total = body.result?.artistCount || 0;
   return {
     singers: artists.map(a => ({
       id: String(a.id),
@@ -270,12 +285,13 @@ async function neteaseSearchSinger(keyword, page = 1) {
  * 获取歌手热门歌曲（前 50 首）
  */
 async function neteaseGetSingerSongs(singerId, limit = 50, cookie = '') {
-  const res = await ncm.artists({
+  // 同 playlist_detail：参数类型未声明 limit，接口实际支持，保留传参、就地放宽。
+  const res = await ncm.artists(/** @type {any} */ ({
     id: parseInt(singerId),
     limit: Math.min(limit, 100),
     ...(cookie ? { cookie } : {}),
-  });
-  const songs = res?.body?.hotSongs || [];
+  }));
+  const songs = bodyOf(res).hotSongs || [];
   return songs.slice(0, limit).map(s => ({
     id: String(s.id),
     title: s.name,
@@ -297,8 +313,9 @@ async function neteaseGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
     limit: pageSize,
     offset: (pageNo - 1) * pageSize,
   });
-  const albums = res?.body?.hotAlbums || [];
-  const total = res?.body?.artist?.albumSize || albums.length;
+  const body = bodyOf(res);
+  const albums = body.hotAlbums || [];
+  const total = body.artist?.albumSize || albums.length;
   return {
     albums: albums.map(a => ({
       id: String(a.id),
@@ -323,7 +340,7 @@ async function neteaseGetAlbumSongs(albumId, limit = 999, cookie = '') {
     id: parseInt(albumId),
     ...(cookie ? { cookie } : {}),
   });
-  const songs = res?.body?.songs || [];
+  const songs = bodyOf(res).songs || [];
   return songs.slice(0, limit).map(s => ({
     id: String(s.id),
     title: s.name,

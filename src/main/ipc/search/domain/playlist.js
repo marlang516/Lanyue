@@ -9,11 +9,8 @@
 
 /**
  * 获取歌单曲目。
- * @param {Object} deps
- * @param {Function} deps.api.getPlaylistSongs
- * @param {string} deps.platform - 平台 id
- * @param {string} deps.id - 歌单 id
- * @param {number} [deps.limit] - 条数上限
+ * @param {{ api: { getPlaylistSongs: Function }, platform: string, id: string, limit?: number }} deps
+ *   platform 平台 id；id 歌单 id；limit 条数上限
  * @returns {Promise<Array>} 直接返回歌曲数组；失败返回 []
  */
 async function getPlaylistSongs({ api, platform, id, limit }) {
@@ -30,11 +27,8 @@ async function getPlaylistSongs({ api, platform, id, limit }) {
 
 /**
  * 获取专辑曲目。
- * @param {Object} deps
- * @param {Function} deps.api.getAlbumSongs
- * @param {string} deps.platform - 平台 id
- * @param {string} deps.albumMid - 专辑 id
- * @param {number} [deps.limit] - 条数上限
+ * @param {{ api: { getAlbumSongs: Function }, platform: string, albumMid: string, limit?: number }} deps
+ *   platform 平台 id；albumMid 专辑 id；limit 条数上限
  * @returns {Promise<Array>} 直接返回歌曲数组；失败返回 []
  */
 async function getAlbumSongs({ api, platform, albumMid, limit }) {

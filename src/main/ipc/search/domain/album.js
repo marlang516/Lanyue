@@ -10,11 +10,8 @@ const { validateKeyword } = require('./search');
 
 /**
  * 搜索专辑。
- * @param {Object} deps
- * @param {Function} deps.api.searchAlbum
- * @param {string} deps.keyword - 关键词
- * @param {string} [deps.source='qq'] - 平台来源
- * @param {number} [deps.page=1] - 页码
+ * @param {{ api: { searchAlbum: Function }, keyword: string, source?: string, page?: number }} deps
+ *   keyword 关键词；source 平台来源（默认 qq）；page 页码
  * @returns {Promise<{albums, total, error?}>} 直接返回 { albums, total }；失败返回 { albums: [], total: 0, error }
  */
 async function searchAlbum({ api, keyword, source = 'qq', page = 1 }) {

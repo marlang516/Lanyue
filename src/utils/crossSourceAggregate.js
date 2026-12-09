@@ -209,6 +209,7 @@ function isSourceTruncated(source, songs, opts) {
  * @returns {{truncated: Object<string, number>}} source -> 实际取到的条数
  */
 function markTruncation(songs, opts) {
+  /** @type {Object<string, number>} */
   const truncated = {};
   for (const s of new Set((songs || []).map((x) => x && x.source).filter(Boolean))) {
     if (!isSourceTruncated(s, songs, opts)) continue;
@@ -236,6 +237,7 @@ function isUsableSong(song) {
  * @param {Array<{source:string, songs:Array}>} groups 按来源分组的曲目
  * @param {Object} [opts]
  * @param {boolean} [opts.markDuplicates=true] 是否标记跨源同曲
+ * @param {Object<string, number>} [opts.fetched] 各源本次拉取上限（截断提示用，见 isSourceTruncated）
  * @returns {{songs:Array, stats:{total:number, sources:number, duplicates:number, groups:number, undecidable:number}}}
  *   命中标记的曲目会多出：
  *     _dupOf: string[]     同曲的其他条目 key（跨源重复时才有）

@@ -22,9 +22,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -516,7 +514,7 @@ async function kugouGetTopList(name, limit = 30) {
  * 硬编码映射一旦过期就会静默返回空榜单 —— 这个方法让「榜单还有效吗」
  * 可被主动查询，而不是只能靠用户发现首页空了。
  *
- * @returns {Promise<Array<{id:string,name:string,cover:string}>>}
+ * @returns {Array<Object>} 扁平的节点数组（同步返回，不是 Promise）
  */
 function flattenRankNodes(nodes, out = []) {
   for (const node of nodes || []) {

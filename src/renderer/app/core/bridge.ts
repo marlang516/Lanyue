@@ -25,6 +25,7 @@ const OMIT = Symbol('ipc-omit');
  * bridge 只做转发，无法在通道层给出统一结构，因此参数保持宽松；
  * 需要字段时由订阅方自行收窄。
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 事件参数形状由各事件决定，统一收窄成 unknown 会把压力推给每个订阅方
 export type EventListener = (...args: any[]) => void;
 
 /** 契约探测：主窗口有 preload，二级窗口走最小契约 */
@@ -122,6 +123,7 @@ export async function call<T = unknown>(method: BridgeMethodName, ...args: unkno
  * 桥接层无法收敛成统一结构；需要类型时显式传 T（见 core/prefs.ts）。
  * @param fallback 失败时的返回值（类型参与返回值推导）
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- 默认 any 是刻意的：调用方是未迁移的 JS store，需要类型时显式传 T（见上方 JSDoc）
 export async function callSafe<T = any, F = null>(method: BridgeMethodName, args: unknown[] = [], fallback: F = null as F): Promise<T | F> {
   try {
     return await call<T>(method, ...args);

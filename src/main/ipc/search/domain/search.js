@@ -8,7 +8,7 @@ const MAX_KEYWORD_LEN = 200;
 /**
  * 校验搜索关键词，返回 { ok, keyword } 或 { ok: false, error }。
  * @param {string} keyword
- * @returns {{ok:true, keyword:string}|{ok:false, error:string}}
+ * @returns {{ok:boolean, keyword?:string, error?:string}} 扁平形状：strictNullChecks 关闭时判别联合不会窄化，字段按 ok 取值
  */
 function validateKeyword(keyword) {
   if (typeof keyword !== 'string' || !keyword.trim()) {

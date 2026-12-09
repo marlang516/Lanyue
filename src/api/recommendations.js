@@ -286,6 +286,9 @@ async function getAlbumSongs(platform, albumMid, limit = 999) {
  *   - 单平台：源不支持时返回 { singers: [], total: 0, page }（原实现同）
  *   - 'all'：并发搜索**所有**具备 singer 能力的平台并按 mid@source 去重
  *     （原实现硬编码 qq / netease / kugou 三家 ⇒ 新平台不可达；现改为派生）
+ * @param {string} keyword
+ * @param {string} [source]
+ * @param {number} [page]
  */
 async function searchSinger(keyword, source = SOURCE_PREFERENCE.defaultSingerSearch, page = 1) {
   if (!keyword || typeof keyword !== 'string') return { singers: [], total: 0, page };

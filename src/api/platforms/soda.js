@@ -54,9 +54,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -159,7 +157,7 @@ function mapTrack(tk) {
  */
 async function sodaSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
-  const p = Math.max(1, parseInt(page, 10) || 1);
+  const p = Math.max(1, parseInt(String(page), 10) || 1);
   const query = buildQuery({
     ...CLIENT_PARAMS,
     q: keyword,
@@ -366,8 +364,8 @@ function isImpliedBitrateImpossible(sizeBytes, durationSec) {
  * 让上层 getDownloadUrlSmart 能触发换源，而不是把坏链丢给下载器。
  *
  * @param {string} id - track id
- * @param {string} [quality] - 免登录下服务端只有一档，本参数不产生差异
- * @returns {Promise<{url,ext,size,br,via}|{error,code,fatal}>}
+ * @param {string} [_quality] - 免登录下服务端只有一档，本参数不产生差异
+ * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
  */
 async function sodaGetUrl(id, _quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };

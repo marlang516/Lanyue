@@ -57,8 +57,8 @@ function isInsideDir(base, target) {
 
 /**
  * 绝对模板路径 → 相对下载根目录的片段
- * @returns {string} 在内（含正好是根目录 → ''）
- * @returns {null} 参数不全或不在根目录内
+ * @returns {string|null} 在内（含正好是根目录 → ''）
+ *   参数不全或不在根目录内时返回 null（与上一条合并为 string|null）
  */
 function subpathFromAbsolute(absPath, saveDir) {
   if (typeof absPath !== 'string' || !absPath.trim()) return null;

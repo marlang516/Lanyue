@@ -89,8 +89,9 @@ function parseRange(header, totalSize) {
     end = e === '' ? '' : Number(e);
   }
   if (!Number.isFinite(start) || start < 0) return null;
-  if (end !== '' && (!Number.isFinite(end) || end < start)) return null;
-  return { start, end };
+  if (end !== '' && (!Number.isFinite(end) || Number(end) < start)) return null;
+  // end 为 '' 表示开区间（bytes=start-），沿用既有运行时形状；上层按数字消费。
+  return { start, end: /** @type {number} */ (end) };
 }
 
 /**
@@ -342,9 +343,9 @@ function createUpstreamBody(res, maxBytes) {
  * 注册流式 scheme
  *
  * @param {object} protocol Electron 的 protocol 模块
- * @param {(url:string)=>({referer?:string}|null)} resolveMeta
- *        从 lanyue-stream://… 反解出 { url, referer }。参照者信息只在
- *        取流那一刻有效，所以必须由调用方登记，本模块不持久化。
+ * @param {(url:string)=>({url?:string, referer?:string, check?:{url:string, ips:string[]}, usedCount?:number}|null)} resolveMeta
+ *        从 lanyue-stream://… 反解出 { url, referer, check, usedCount }。参照者信息与
+ *        SSRF 校验结果只在取流那一刻有效，所以必须由调用方登记，本模块不持久化。
  * @returns {string} scheme 名
  */
 function registerStreamScheme(protocol, resolveMeta) {
@@ -452,7 +453,8 @@ function registerStreamScheme(protocol, resolveMeta) {
 
     const body = createUpstreamBody(res, MAX_BYTES);
 
-    return new Response(body, {
+    // undici 的 BodyInit 类型不含 Node Readable，但运行时接受任意可读流（Electron 的 fetch 实现）。
+    return new Response(/** @type {any} */ (body), {
       status: partial ? 206 : 200,
       headers: buildResponseHeaders(res, partial, contentLength),
     });

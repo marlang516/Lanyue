@@ -51,7 +51,9 @@ function buildAppMenu({ getMainWindow }) {
       submenu: [{ role: 'minimize', label: '最小化' }, { role: 'close', label: '关闭' }],
     },
   ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  // Electron 的 MenuItemConstructorOptions 是联合类型，模板数组里的字面量会被放宽成 string，
+  // 类型层面收不住；只在这里放宽，运行时由 Electron 自己校验。
+  Menu.setApplicationMenu(Menu.buildFromTemplate(/** @type {any} */ (template)));
 }
 
 module.exports = { buildAppMenu };

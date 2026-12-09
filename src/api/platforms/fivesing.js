@@ -45,9 +45,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -159,7 +157,7 @@ async function fivesingSearch(keyword, page = 1) {
   const params = new URLSearchParams({
     keyword,
     sort: '1',
-    page: String(Math.max(1, parseInt(page, 10) || 1)),
+    page: String(Math.max(1, parseInt(String(page), 10) || 1)),
     filter: '0',
     type: '0',
   });
@@ -176,7 +174,7 @@ async function fivesingSearch(keyword, page = 1) {
  *
  * @param {string} id - `<songId>_<typeEname>`
  * @param {string} [quality] - lossless | hq | standard
- * @returns {Promise<{url,ext,size,br,via}|{error,code,fatal}>}
+ * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
  */
 async function fivesingGetUrl(id, quality = 'standard') {
   const parsed = decodeId(id);

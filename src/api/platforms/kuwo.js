@@ -22,9 +22,7 @@ async function readSearchJson(url, options) {
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {
-    const err = new Error('搜索失败：响应不是对象');
-    err.code = 'BAD_SEARCH_PAYLOAD';
-    throw err;
+    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
   }
   return result;
 }
@@ -81,7 +79,7 @@ async function kuwoSearch(keyword, page = 1) {
 
 /**
  * 中转无损解析（当前失效，保留作恢复位——中转站复活后无需改代码自动生效）
- * @returns {Promise<{url,ext,size}|null>}
+ * @returns {Promise<{url,ext,size,via}|null>}
  */
 async function relayLossless(id) {
   try {
@@ -127,7 +125,7 @@ async function antiserverMp3(id) {
  * 品质策略：lossless/hq 先试中转无损（失败自动落到官方 128k），standard 直接官方
  * @param {string} id
  * @param {string} quality - lossless | hq | standard
- * @returns {Promise<{url,ext,size,via}|{error,code,fatal}>}
+ * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
  */
 async function kuwoGetUrl(id, quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };

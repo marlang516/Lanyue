@@ -217,6 +217,10 @@ function isPreviewClip(result, durationMs) {
  *        匹配口径由注入方决定（api 层用跨源同曲严格判定：歌名+歌手+时长 5s 容差）。
  *        **与跨源总开关的关系**：本地文件不是「别家平台冒充」，是用户自己的副本，
  *        总开关关闭时依然生效——断网/下架时能听比诚实失败更重要（产品语义见台账 005）。
+ * @param {number} [deps.switchDeadlineMs] 单次换源的截止预算（ms）
+ * @param {number} [deps.resolveDeadlineMs] 整次解析的截止预算（ms）
+ * @param {number} [deps.previewClipTtlMs] 试听片段判定的记忆时长（ms）
+ * @param {() => number} [deps.now] 时钟注入（测试用；缺省 Date.now）
  * @returns {Object} 冻结的服务实例
  */
 function createResolveTrackService({
@@ -233,7 +237,7 @@ function createResolveTrackService({
   resolveDeadlineMs,
   previewClipTtlMs,
   now,
-} = {}) {
+} = /** @type {any} */ ({})) {
   if (typeof getUrl !== 'function') throw new Error('[ResolveTrack] 必须注入 getUrl');
   if (typeof findCandidates !== 'function') throw new Error('[ResolveTrack] 必须注入 findCandidates');
   if (!sourceHealth || typeof sourceHealth.recordResult !== 'function') {
@@ -349,6 +353,7 @@ function createResolveTrackService({
    * @param {Function} [verify] 成功后的追加校验（async，返回 reject 对象=判死、null=接受）。
    *        判死时记健康度失败并返回失败对象 —— 错误码仅供内部，不外泄
    *        （全候选被否决时 resolve 返回的是本源错误）。
+   * @param {number} [declaredMs] 声明时长（ms），用于试听片段缓存键
    * @returns {Promise<Object|null>} 成功返回结果，失败返回 null（错误由调用方从 result 取）
    */
   async function trySource(id, source, quality, verify, declaredMs) {

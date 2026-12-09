@@ -175,7 +175,9 @@ async function openLoginWindow(platform, parentWindow) {
   // 内存分区会话天然无历史 Cookie；仍显式清一次以防同窗口期残留
   const ses = loginWin.webContents.session;
   try {
-    await ses.clearStorageData({ cookies: true });
+    // clearStorageData 的选项是 { storages: [...] }；未识别键会被忽略而清空全部存储。
+    // 这里只清 Cookie，与注释里的意图一致。
+    await ses.clearStorageData({ storages: ['cookies'] });
   } catch (e) {
     logger.warn('[loginWindow] clearStorageData failed:', e.message);
   }

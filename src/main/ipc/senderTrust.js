@@ -34,6 +34,9 @@ const trusted = new Map();
 let appPath = null;
 let devOrigin = null;
 
+/**
+ * @param {{appPath?: string, devOrigin?: string}} [opts]
+ */
 function configure({ appPath: ap, devOrigin: origin } = {}) {
   appPath = ap ? path.resolve(ap) : null;
   try {

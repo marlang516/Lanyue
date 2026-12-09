@@ -66,7 +66,7 @@ function createScheduler({
   readPrefs,
   cancelDownload,
   logger,
-} = {}) {
+} = /** @type {any} */ ({})) {
   if (typeof getQueue !== 'function') throw new Error('[Scheduler] 必须注入 getQueue');
   if (typeof runSong !== 'function') throw new Error('[Scheduler] 必须注入 runSong');
   if (typeof transition !== 'function') throw new Error('[Scheduler] 必须注入 transition');

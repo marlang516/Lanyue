@@ -168,6 +168,8 @@ function stripStrings(src) {
  * @param {string} script  用户粘贴的 JS 源码
  * @param {object} [opts]
  * @param {number} [opts.minHostVersion]  声明的最低宿主版本（可选）
+ * @param {string} [opts.id]   用户源 id（写审计 / manifest 用）
+ * @param {string} [opts.name] 用户源显示名
  * @returns {{ok: boolean, manifest?: object|null, errors: Array<{line:number,name:string,reason:string}>, warnings: string[]}}
  */
 function analyzeUserSource(script, opts = {}) {

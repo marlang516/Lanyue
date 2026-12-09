@@ -86,7 +86,7 @@ function normalizeRule(rule) {
  * 规则队列归一（prefs 垃圾值 → 空队列）
  * 宽容度参照 normalizeDisabledPlatforms：数组/单对象/JSON 串都收，坏元素丢弃。
  * @param {*} raw prefs 里存的原始值
- * @returns {Array<{id:string, enabled:boolean, params:object}>}
+ * @returns {Array<{id:string, enabled:boolean, params?:object}>}
  */
 function normalizeRules(raw) {
   let list = raw;

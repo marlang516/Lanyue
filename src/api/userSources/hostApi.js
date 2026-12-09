@@ -56,7 +56,7 @@ function createHostApi({ gateway, logger = null, redact = null, sourceId = 'unkn
     ? (msg) => { try { logger.log(msg); } catch (_) { /* 日志不可用不影响取流 */ } }
     : () => {};
   const warn = logger
-    ? (msg) => { try { logger.warn(msg); } catch (_) { /* 同上 */ } }
+    ? (msg, ...args) => { try { logger.warn(msg, ...args); } catch (_) { /* 同上 */ } }
     : () => {};
 
   // ── 每个方法的实现 ────────────────────────────────

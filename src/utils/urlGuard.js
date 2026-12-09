@@ -33,9 +33,7 @@ function lookupAll(host, timeoutMs) {
   let timer = null;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      const err = new Error(`DNS 查询超时: ${host}`);
-      err.code = 'ETIMEOUT';
-      reject(err);
+      reject(Object.assign(new Error(`DNS 查询超时: ${host}`), { code: 'ETIMEOUT' }));
     }, ms);
   });
   return Promise.race([

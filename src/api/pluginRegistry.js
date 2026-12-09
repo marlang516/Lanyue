@@ -68,10 +68,31 @@ const PLATFORMS_DIR = path.join(__dirname, 'platforms');
  * @property {string} [icon]
  * @property {{bg:string,fg:string,border:string}} [badge]
  * @property {{origins:string[], originSuffixes?:string[]}} hosts
- * @property {Array<{type:string, re:RegExp}>} [linkPatterns]
+ * @property {Array<{type:string, re:RegExp, extract?:Function}>} [linkPatterns]
  * @property {Object} policies
  * @property {Function} search
  * @property {Function} getUrl
+ * // 以下能力位由方法是否存在推导（见 CAPABILITY_METHODS），故全部可选
+ * @property {Function} [getLyrics]
+ * @property {Function} [getLyricsByTitle]
+ * @property {Function} [getSongDetail]
+ * @property {Function} [verifyCookie]
+ * @property {Function} [searchAlbum]
+ * @property {Function} [getAlbumSongs]
+ * @property {Function} [searchSinger]
+ * @property {Function} [getSingerSongs]
+ * @property {Function} [getSingerAlbums]
+ * @property {Function} [getPlaylistSongs]
+ * @property {Function} [getTopList]
+ * @property {Function} [getRecommendPlaylists]
+ * @property {Function} [getCategoryPlaylists]
+ * @property {Function} [getNewSongs]
+ * @property {Function} [getRadioStations]
+ * @property {Function} [getHotSingers]
+ * @property {Function} [getRanking]
+ * // decorate() 用 defineProperty 挂上的派生字段，不可枚举但存在
+ * @property {Object} [_caps]
+ * @property {Object} [_policies]
  */
 
 /**
@@ -258,7 +279,7 @@ class PluginRegistry {
   /**
    * 汇总所有平台的链接识别模式，供 utils/linkParser 使用
    * ⚠️ extract 必须一并带出 —— parseMusicLink 靠它从匹配结果里取 id
-   * @returns {Array<{platform:string, type:string, re:RegExp, extract:(m:RegExpMatchArray)=>string}>}
+   * @returns {Array<{platform:string, type:string, re:RegExp, extract?:Function}>}
    */
   getLinkPatterns() {
     const out = [];
@@ -279,7 +300,7 @@ class PluginRegistry {
     const origins = new Set();
     const suffixes = new Set();
     for (const plugin of this.getAll()) {
-      const hosts = plugin.hosts || {};
+      const hosts = /** @type {{origins?: string[], originSuffixes?: string[]}} */ (plugin.hosts || {});
       for (const o of hosts.origins || []) origins.add(o);
       for (const s of hosts.originSuffixes || []) suffixes.add(s);
     }

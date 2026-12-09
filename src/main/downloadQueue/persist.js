@@ -64,7 +64,7 @@ function sanitizeRestoredTask(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const { id, status } = raw;
   if (typeof id !== 'string' && typeof id !== 'number') return null;
-  if (typeof status !== 'string' || !QUEUE_STATUSES.has(status)) return null;
+  if (typeof status !== 'string' || !QUEUE_STATUSES.has(/** @type {any} */ (status))) return null;
   // 瞬态调度标记不应跨重启存活（持久化文件可能携带）
   delete raw._processing;
   delete raw._cancelRequested;
@@ -95,7 +95,7 @@ function createPersistence({
   transition,
   onTrim = null,
   logger = defaultLogger,
-} = {}) {
+} = /** @type {any} */ ({})) {
   let queuePersistTimer = null;
 
   const QUEUE_FILE = () => path.join(userDataDir(), 'queue.json');

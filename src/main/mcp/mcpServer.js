@@ -63,7 +63,7 @@ function json(res, status, payload) {
  * @param {{capacity:number,refillPerSec:number}} [deps.rateLimit] 令牌桶参数
  * @param {() => number} [deps.now] 时钟注入（测试用固定时钟，不靠 sleep）
  * @param {(info:{retryAfterSec:number}) => void} [deps.onRejected] 限流计数回调
- * @returns {{start:(port:number)=>Promise<{port:number}>, stop:()=>Promise<void>, listening:boolean}}
+ * @returns {{start:(port:number)=>Promise<{port:number}>, stop:()=>Promise<void>, listening:boolean, port:number}}
  */
 function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT, now = Date.now, onRejected = null }) {
   const bucket = createTokenBucket({ ...DEFAULT_RATE_LIMIT, ...rateLimit, now });
@@ -79,9 +79,7 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
         // 超限：耗尽流再回 413，避免客户端收到 ECONNRESET 以外的困惑行为
         req.on('error', () => {});
         req.resume();
-        const err = new Error('PAYLOAD_TOO_LARGE');
-        err.code = 'EBODYTOOLARGE';
-        throw err;
+        throw Object.assign(new Error('PAYLOAD_TOO_LARGE'), { code: 'EBODYTOOLARGE' });
       }
       chunks.push(chunk);
     }
