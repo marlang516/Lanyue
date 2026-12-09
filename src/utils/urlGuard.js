@@ -260,6 +260,143 @@ async function assertPublicHttpUrl(rawUrl, opts) {
 }
 
 /**
+ * 是否为回环主机（127/8、::1、localhost）。注意与「内网」区分：RFC1918 局域网
+ * NAS 不算回环 —— 回环上的 http 凭据不出本机，局域网明文 http 仍需用户授权。
+ * 入参可为 URL.hostname（IPv6 带方括号亦可）或裸主机名。
+ */
+function isLoopbackHost(rawHost) {
+  const host = normalizeHost(rawHost);
+  if (!host) return false;
+  if (host === 'localhost') return true;
+  const ver = net.isIP(host);
+  if (ver === 4) {
+    const parts = host.split('.').map(Number);
+    return parts.length === 4 && parts[0] === 127
+      && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
+  }
+  if (ver === 6) return host === '::1';
+  return false;
+}
+
+// ── 用户自配端点策略（WebDAV 等）──────────────────────────────
+// 与 assertPublicHttpUrl 的「必须公网」不同：WebDAV 同步服务器常常是用户自己的
+// NAS / 局域网 / Tailscale / 本机回环，不能把 RFC1918、ULA、CGNAT、127/8 一刀切。
+// 但云元数据地址、链路本地、未指定 / 组播 / 保留段永远不会是合法的用户存储服务器，
+// 也是 SSRF 打内网与云凭据的最高价值目标 —— 这些即使在「允许私网」的端点策略下仍拒绝。
+const FORBIDDEN_ENDPOINT_V4_CIDRS = [
+  '0.0.0.0/8',        // 未指定 / 「本网络」，作为目的地址在部分系统上会连到本机
+  '169.254.0.0/16',   // 链路本地 + 多数云厂商元数据 169.254.169.254
+  '224.0.0.0/4',      // 组播
+  '240.0.0.0/4',      // 保留（含有限广播 255.255.255.255）
+];
+// 落在「允许的私网大段」里、但本身是云元数据服务的精确地址：
+const FORBIDDEN_ENDPOINT_V4_HOSTS = new Set([
+  '100.100.100.200',  // 阿里云元数据（位于 CGNAT 100.64/10；Tailscale/CGNAS 也用该段，故只拦精确 IP）
+]);
+const FORBIDDEN_ENDPOINT_V6_HOSTS = new Set([
+  'fd00:ec2::254',    // AWS 实例元数据 IPv6（位于 ULA fc00::/7；局域网 v6 NAS 也用该段，故只拦精确地址）
+]);
+const FORBIDDEN_ENDPOINT_V4_RANGES = FORBIDDEN_ENDPOINT_V4_CIDRS.map(cidrToRange).filter(Boolean);
+
+function isForbiddenEndpointIPv4(ip) {
+  if (FORBIDDEN_ENDPOINT_V4_HOSTS.has(ip)) return true;
+  const long = ipToLong(ip);
+  if (long === null) return true; // 解析不了 fail-closed
+  return FORBIDDEN_ENDPOINT_V4_RANGES.some((r) => long >= r.start && long <= r.end);
+}
+
+function isForbiddenEndpointIPv6(ip) {
+  const norm = String(ip || '').toLowerCase().split('%')[0];
+  if (!norm) return true;
+  if (norm === '::1') return false;                // 回环放行（本机 WebDAV 代理）
+  if (FORBIDDEN_ENDPOINT_V6_HOSTS.has(norm)) return true;
+  if (norm === '::') return true;                  // 未指定地址（注意 ::1 回环已在上面放行）
+  if (/^fe[89ab]/.test(norm)) return true;         // 链路本地 fe80::/10
+  if (norm.startsWith('ff')) return true;          // 组播
+  // IPv4-mapped：点分 ::ffff:a.b.c.d 与十六进制 ::ffff:hi:lo
+  const mapped = norm.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return isForbiddenEndpointIPv4(mapped[1]);
+  const mappedHex = norm.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    return isForbiddenEndpointIPv4(ipv4FromPair(hi, lo));
+  }
+  // 过渡地址内嵌的 v4（IPv4 兼容 ::a.b.c.d / NAT64 64:ff9b::/96 / 6to4 2002::/16）
+  const nums = expandIPv6(norm);
+  if (nums) {
+    let v4 = null;
+    if (nums.slice(0, 6).every((n) => n === 0)) {
+      v4 = ipv4FromPair(nums[6], nums[7]);
+    } else if (nums[0] === 0x64 && nums[1] === 0xff9b
+      && nums[2] === 0 && nums[3] === 0 && nums[4] === 0 && nums[5] === 0) {
+      v4 = ipv4FromPair(nums[6], nums[7]);
+    } else if (nums[0] === 0x2002) {
+      v4 = ipv4FromPair(nums[1], nums[2]);
+    }
+    if (v4) return isForbiddenEndpointIPv4(v4);
+  }
+  return false;
+}
+
+/** 同步判定一个（可能是字面量 IP 的）主机名是否为端点策略禁止地址；纯域名返回 false（需 DNS） */
+function isForbiddenEndpointIP(rawHost) {
+  const host = normalizeHost(rawHost);
+  const ver = net.isIP(host);
+  if (ver === 4) return isForbiddenEndpointIPv4(host);
+  if (ver === 6) return isForbiddenEndpointIPv6(host);
+  return false;
+}
+
+/**
+ * 用户自配端点（WebDAV）专用校验：协议 / userinfo 闸与公网策略一致，但解析后
+ * 允许回环、RFC1918、ULA、CGNAT 与公网，只拒绝元数据 / 链路本地 / 保留段；
+ * 返回的 ips 供调用方 makePinnedLookup 固定连接（闭合 DNS rebinding）。
+ */
+async function resolveUserEndpointSafe(rawUrl, opts) {
+  let u;
+  try { u = new URL(rawUrl); } catch (_e) { return { ok: false, reason: 'URL 格式无效' }; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    return { ok: false, reason: `不允许的协议: ${u.protocol}` };
+  }
+  if (u.username || u.password) {
+    return { ok: false, reason: '同步地址不能包含 user:pass@ 用户信息，请把账号密码填到专用字段' };
+  }
+  const host = normalizeHost(u.hostname);
+  const dnsTimeoutMs = opts && Number(opts.dnsTimeoutMs) > 0 ? Number(opts.dnsTimeoutMs) : DNS_LOOKUP_TIMEOUT_MS;
+  const ver = net.isIP(host);
+  let ips;
+  if (ver === 4) {
+    if (isForbiddenEndpointIPv4(host)) {
+      return { ok: false, reason: `目标属于元数据/链路本地/保留地址，不允许作为同步服务器: ${host}` };
+    }
+    ips = [host];
+  } else if (ver === 6) {
+    if (isForbiddenEndpointIPv6(host)) {
+      return { ok: false, reason: `目标属于元数据/链路本地/保留地址，不允许作为同步服务器: ${host}` };
+    }
+    ips = [host];
+  } else {
+    let records;
+    try {
+      records = await lookupAll(host, dnsTimeoutMs);
+      ips = records.map((r) => r.address);
+    } catch (e) {
+      return { ok: false, reason: `DNS 解析失败: ${host} (${e.code || e.message})` };
+    }
+    if (!ips.length) return { ok: false, reason: `域名无解析记录: ${host}` };
+    for (const ip of ips) {
+      const v = net.isIP(ip);
+      const forbidden = v === 6 ? isForbiddenEndpointIPv6(ip) : isForbiddenEndpointIPv4(ip);
+      if (forbidden) {
+        return { ok: false, reason: `域名 ${host} 解析到元数据/链路本地/保留地址 ${ip}，已拒绝` };
+      }
+    }
+  }
+  return { ok: true, url: u, ips };
+}
+
+/**
  * 生成 https/http.request 可用的 lookup 定制项：
  * 连接阶段把 hostname 固定为已校验的 IP（选校验过的第一个），
  * SNI/Host 头仍用原域名。若连接时 DNS 又变卦（rebinding），
@@ -308,7 +445,13 @@ function makePinnedLookup(ips) {
 module.exports = {
   resolveHostSafe,
   assertPublicHttpUrl,
+  resolveUserEndpointSafe,
+  isForbiddenEndpointIP,
+  isLoopbackHost,
   makePinnedLookup,
   // 供单测使用
-  _internal: { normalizeHost, isPrivateIPv4, isPrivateIPv6, ipToLong, DNS_LOOKUP_TIMEOUT_MS, expandIPv6 },
+  _internal: {
+    normalizeHost, isPrivateIPv4, isPrivateIPv6, ipToLong, DNS_LOOKUP_TIMEOUT_MS, expandIPv6,
+    isForbiddenEndpointIPv4, isForbiddenEndpointIPv6,
+  },
 };

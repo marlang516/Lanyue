@@ -11,6 +11,7 @@ const history = require('../../utils/history');
 const secretStore = require('../../utils/secretStore');
 const webdav = require('../../utils/webdav');
 const { syncOnce } = require('../../utils/cloudSyncCore');
+const { GRANT_PREF_KEY, evaluateHttpAuthz, createGrantRegistry } = require('../webdavGrants');
 const { repairIds } = require('../../utils/syncMerge');
 const approvedDirs = require('../approvedDirs');
 const { DIR_PREF_KEYS } = approvedDirs;
@@ -22,23 +23,25 @@ const { BACKUP_SCHEMA_VERSION, migrateBackup } = require('../../utils/dataMigrat
 const fsa = require('../../utils/fsAsync');
 
 /**
- * 端口注入：由组装根（main/index.js）提供，避免本模块直取 electron。
- * @type {{ showSaveDialog?: Function, showOpenDialog?: Function, getUserDataDir?: () => string }}
+ * 端口注入：由组装根（main/ipc/index.js）提供，避免本模块直取 electron。
+ * @type {{ showSaveDialog?: Function, showOpenDialog?: Function, getUserDataDir?: () => string, confirmInsecureHttp?: Function }}
  */
 let _ports = {
   showSaveDialog: null,
   showOpenDialog: null,
   getUserDataDir: null,
+  confirmInsecureHttp: null,
 };
 
 // 不随备份走的键：凭证级数据（prefs.SECRET_KEYS，落盘是 safeStorage 密文，跨机
 // 根本解不开，留在备份里只是把密钥材料抄进一个用户可能随手分享的文件）
-// + 本机同步配置（WebDAV 连接参数、MCP 令牌）。
+// + 本机同步配置（WebDAV 连接参数、MCP 令牌、主进程原生授权登记）。
 // 这份清单同时喂导出与导入两侧 —— 曾经导出侧另抄了一份 5 键字面量，漏掉了
 // 当时的计费密钥键，结果每次导出都把密钥密文写进备份，148 之后导入侧还会把
 // 别机器的解不开的密文当本地配置装上。derive 之后新增凭证键自动两侧跟上。
 const NONPORTABLE_PREF_KEYS = new Set([...prefs.SECRET_KEYS,
-  'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken']);
+  'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken',
+  GRANT_PREF_KEY]);
 
 // 导入允许写入的 prefs 键：以 ipc/prefs.js 的 ALLOWED_PREF_KEYS 为唯一来源。
 // 曾经这里也手抄过一份字面量清单，结果每加一个设置键就漂移一次——备份里明明
@@ -84,6 +87,7 @@ function register(options = {}) {
     showSaveDialog: typeof opts.showSaveDialog === 'function' ? opts.showSaveDialog : null,
     showOpenDialog: typeof opts.showOpenDialog === 'function' ? opts.showOpenDialog : null,
     getUserDataDir: typeof opts.getUserDataDir === 'function' ? opts.getUserDataDir : null,
+    confirmInsecureHttp: typeof opts.confirmInsecureHttp === 'function' ? opts.confirmInsecureHttp : null,
   };
   // 导出所有数据
   handle('export-all-data', async () => {
@@ -299,6 +303,29 @@ function register(options = {}) {
       pass: secretStore.decrypt(prefs.get('webdavPass') || ''),
       allowInsecure: prefs.get('webdavAllowInsecure') === true,
     };
+    // P0-1：非回环明文 http 带凭据时，渲染层 allowInsecure 布尔不能自批 ——
+    // 必须命中主进程原生授权登记，或现场弹 OS 确认框（渲染层无法伪造 / 自动接受）。
+    const registry = createGrantRegistry(prefs.get(GRANT_PREF_KEY));
+    const decision = evaluateHttpAuthz(config, registry.list());
+    if (decision.action === 'prompt') {
+      if (typeof _ports.confirmInsecureHttp !== 'function') {
+        logger.warn('[cloudSync] 非回环 http 明文凭据需要原生授权，但确认端口不可用，fail-closed');
+        return { success: false, error: 'INSECURE_HTTP_NEEDS_GRANT' };
+      }
+      let approved = false;
+      try {
+        approved = await _ports.confirmInsecureHttp({ url: config.url, origin: decision.origin });
+      } catch (e) {
+        logger.warn('[cloudSync] 不安全连接确认框失败:', e && e.message);
+        approved = false;
+      }
+      if (!approved) return { success: false, error: 'USER_DENIED_INSECURE_HTTP', denied: true };
+      registry.add(decision.origin);
+      prefs.set(GRANT_PREF_KEY, registry.list());
+      config.allowInsecure = true; // 本次已原生授权，放行 webdav 明文凭据闸
+    } else if (decision.action === 'use-grant') {
+      config.allowInsecure = true; // 该 origin 已在主进程授权登记内
+    }
     const result = await syncOnce({
       config,
       localData: {

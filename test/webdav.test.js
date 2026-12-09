@@ -207,3 +207,50 @@ test('响应体上限：默认 transport 在声明长度超限时不收字节（
     await new Promise((r) => server.close(r));
   }
 });
+
+// ══════════════════════════════════════════════════════════
+// WebDAV SSRF / 端点策略（元数据/链路本地/userinfo；局域网 NAS 不误伤）
+// ══════════════════════════════════════════════════════════
+const { ERR_ENDPOINT_FORBIDDEN } = require('../src/utils/webdav');
+
+test('WebDAV 端点策略：URL 内嵌 user:pass@ 一律拒绝（凭据走加密专用字段）', async () => {
+  const { calls, transport } = stubTransport({ status: 200, headers: {}, body: '{}' });
+  await assert.rejects(
+    () => fetchSnapshot({ url: 'http://u:p@nas.example/dav/a.json' }, { transport }),
+    /用户信息|user:pass/,
+  );
+  assert.strictEqual(calls.length, 0, '拒绝时不应发出请求');
+});
+
+test('WebDAV 端点策略：元数据/保留地址即使 allowInsecure 且带凭据也拒绝', async () => {
+  for (const url of [
+    'http://169.254.169.254/latest/meta-data/',
+    'http://0.0.0.0/',
+    'http://[fd00:ec2::254]/latest/meta-data/',
+  ]) {
+    const { calls, transport } = stubTransport({ status: 200, headers: {}, body: '{}' });
+    await assert.rejects(
+      () => fetchSnapshot(
+        { url, user: 'u', pass: 'p', allowInsecure: true },
+        { transport },
+      ),
+      (e) => e.code === ERR_ENDPOINT_FORBIDDEN,
+      `${url} 应被端点策略拒绝`,
+    );
+    assert.strictEqual(calls.length, 0, `${url} 不应发出任何请求`);
+  }
+});
+
+test('WebDAV 端点策略：局域网 NAS / CGNAT / 回环仍放行（防 SSRF 不误伤自建同步）', async () => {
+  const lan = stubTransport({ status: 200, headers: {}, body: '{}' });
+  await fetchSnapshot({ url: 'http://192.168.1.10/dav/a.json' }, { transport: lan.transport });
+  assert.strictEqual(lan.calls.length, 1, 'RFC1918 局域网 NAS 应放行');
+
+  const cgnat = stubTransport({ status: 200, headers: {}, body: '{}' });
+  await fetchSnapshot({ url: 'http://100.64.5.6/dav/a.json' }, { transport: cgnat.transport });
+  assert.strictEqual(cgnat.calls.length, 1, 'CGNAT/Tailscale 段（除精确元数据 IP）应放行');
+
+  const loop = stubTransport({ status: 200, headers: {}, body: '{}' });
+  await fetchSnapshot({ url: 'http://127.0.0.1:8080/dav/a.json' }, { transport: loop.transport });
+  assert.strictEqual(loop.calls.length, 1, '回环应放行');
+});

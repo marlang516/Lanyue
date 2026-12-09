@@ -72,6 +72,21 @@ function registerAllIpcHandlers(deps = {}) {
     showSaveDialog: dialog.showSaveDialog.bind(dialog),
     showOpenDialog: dialog.showOpenDialog.bind(dialog),
     getUserDataDir: () => app.getPath('userData'),
+    // P0-1：非回环明文 http 同步的原生授权。渲染层无法伪造/自动接受 OS 对话框；
+    // 默认焦点在「取消」，Esc/回车都不会误放行。批准结果由 cloudSync 写入主进程独占登记表。
+    confirmInsecureHttp: async ({ origin }) => {
+      const res = await dialog.showMessageBox({
+        type: 'warning',
+        buttons: ['取消', '允许并继续'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: '揽乐 · 不安全的同步连接',
+        message: `将通过明文 HTTP 向 ${origin} 发送 WebDAV 账号密码`,
+        detail: 'HTTP 不加密，同一网络下可被嗅探。仅当你确认这是自己的 NAS / 局域网存储并了解风险时才允许。该主机授权后，后续同步不再询问。',
+      });
+      return !!(res && res.response === 1);
+    },
   });
   ipcMcp.register({ port: { app } });
   // MCP 依赖各 ipc 模块已把 handler 挂进注册表，必须在全部 register 之后自启

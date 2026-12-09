@@ -5,8 +5,10 @@
  *   - 工具 = { name(snake_case), channel(契约通道), description, required?, paramDocs? }
  *   - inputSchema 不手写，由契约参数规格（t.str/t.int/...）派生 —— 与
  *     preload 白名单同一套路：契约是唯一事实来源，工具面自动跟随参数钳制
- *   - 白名单纪律：只放「查询 + 加法动作」。cookie/登录、文件路径读写、
- *     set-pref、对话框、更新安装一律不进（外部 Agent 的可信度低于渲染层）
+ *   - 白名单纪律：只放「查询 + 加法动作」。cookie/登录、任意文件内容读写/删除、
+ *     set-pref、对话框、更新安装一律不进（外部 Agent 的可信度低于渲染层）。
+ *     下载目录模板是受控例外：list/save 携带的 path 被限制在已批准下载根内、
+ *     不碰文件内容（见 ipc/downloadTemplates.js 与 utils/downloadPath.js），属可逆写。
  *   - risk 分层（唯一判据）：read 只读 / write 改数据但可逆 / destructive 删、清空、覆盖盘
  *   - mutating 由 risk 派生（risk !== 'read'）：谁都不许再手写它，两处各写一遍迟早飘
  *   - audience：both = 主进程有 handler、两侧都能执行；app = 只能在渲染层执行（播放控制）

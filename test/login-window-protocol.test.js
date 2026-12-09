@@ -149,11 +149,17 @@ test('QQ 登录：有 uin 但没有播放密钥时先等，密钥出现或超时
   assert.ok(!src.includes('musickeyDelay'), '固定 musickeyDelay 会在 qm_keyst 写入前关窗');
 });
 
-test('judge 一处：will-navigate 与 setWindowOpenHandler 用的是同一个 hostAllowed', () => {
+test('judge 一处：will-navigate / will-redirect / setWindowOpenHandler 用的是同一个 hostAllowed', () => {
   const fs = require('node:fs');
   const src = fs.readFileSync(path.join(__dirname, '../src/main/loginWindow.js'), 'utf8')
     .replace(/\r\n/g, '\n');
   const calls = [...src.matchAll(/hostAllowed\(/g)].length;
-  // 1 次定义 + 2 处调用（will-navigate / setWindowOpenHandler）
-  assert.equal(calls, 3, `hostAllowed 调用点数变了（${calls}），确认没有第二套判据`);
+  // 1 次定义 + 3 处调用（will-navigate / will-redirect / setWindowOpenHandler）。
+  // will-redirect 管服务端 30x：will-navigate 对逐跳重定向不保证触发，缺这一跳时受信域的
+  // 开放重定向可把顶层带到外域；三处必须复用同一个 hostAllowed，不许另写第二套 URL 判据。
+  assert.equal(calls, 4, `hostAllowed 调用点数变了（${calls}），确认没有第二套判据`);
+  // 三个导航 / 弹窗事件都必须注册（结构守卫的补充：重定向跳不能悄悄少了判据）。
+  for (const evt of ["on('will-navigate'", "on('will-redirect'", 'setWindowOpenHandler']) {
+    assert.ok(src.includes(evt), `登录窗缺少导航守卫 ${evt}`);
+  }
 });

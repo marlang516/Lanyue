@@ -119,6 +119,7 @@ async function openLoginWindow(platform, parentWindow) {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       // M3: 独立内存会话 —— 原实现共用 defaultSession，clearStorageData
       // 会无差别清掉所有站点/其他平台登录态；不带 persist: 前缀意味着
       // 登录 Cookie 只活在本次登录窗口，抓到即弃，不落第二份。
@@ -133,6 +134,19 @@ async function openLoginWindow(platform, parentWindow) {
     try { ok = hostAllowed(new URL(url), config); } catch (_e) { ok = false; }
     if (!ok) {
       logger.warn('[loginWindow] 拒绝越域导航:', url);
+      event.preventDefault();
+    }
+  });
+
+  // 服务端 30x 重定向由 will-redirect 管辖（will-navigate 对程序化 loadURL 起始
+  // 导航与逐跳 302 不保证触发）。受信登录域若存在开放重定向，顶层被带到外域时
+  // 同样拦下 —— 主框架 OAuth 跳转才是开放重定向 / UI redress 的威胁面。
+  loginWin.webContents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+    if (isMainFrame === false) return; // 子框架嵌入跳转不在本闸
+    let ok = false;
+    try { ok = hostAllowed(new URL(url), config); } catch (_e) { ok = false; }
+    if (!ok) {
+      logger.warn('[loginWindow] 拒绝越域重定向:', url);
       event.preventDefault();
     }
   });

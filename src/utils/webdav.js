@@ -21,6 +21,7 @@
 
 const http = require('node:http');
 const https = require('node:https');
+const { resolveUserEndpointSafe, isForbiddenEndpointIP, isLoopbackHost, makePinnedLookup } = require('./urlGuard');
 
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -35,12 +36,8 @@ const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const ERR_INSECURE_CREDENTIALS = 'INSECURE_CREDENTIALS';
 /** 错误码：响应体超过上限 */
 const ERR_RESPONSE_TOO_LARGE = 'RESPONSE_TOO_LARGE';
-
-/** 回环地址判定：这些地址上的 http 不出本机，凭据不经过网络 */
-function _isLoopbackHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.endsWith('.localhost');
-}
+/** 错误码：目标为元数据/链路本地/保留地址等端点策略禁止的地址 */
+const ERR_ENDPOINT_FORBIDDEN = 'ENDPOINT_FORBIDDEN';
 
 /**
  * 校验同步 URL。
@@ -63,7 +60,17 @@ function _assertHttpUrl(url, opts = {}) {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
     throw new Error(`同步 URL 仅支持 http(s):// 协议: ${u.protocol}`);
   }
-  if (opts.credentials && u.protocol === 'http:' && !_isLoopbackHost(u.hostname) && !opts.allowInsecure) {
+  // 账号密码只走加密的专用字段，不允许嵌在 URL 里（会进日志 / 错误信息 / 代理）
+  if (u.username || u.password) {
+    throw new Error('同步地址不能包含 user:pass@ 用户信息，请把账号/密码填到专用字段');
+  }
+  // 元数据 / 链路本地 / 保留段永远不是合法的用户存储服务器（即使 allowInsecure 也不放行）
+  if (isForbiddenEndpointIP(u.hostname)) {
+    const err = new Error(`同步地址指向元数据/链路本地/保留地址，不允许作为 WebDAV 服务器: ${u.hostname}`);
+    err.code = ERR_ENDPOINT_FORBIDDEN;
+    throw err;
+  }
+  if (opts.credentials && u.protocol === 'http:' && !isLoopbackHost(u.hostname) && !opts.allowInsecure) {
     const err = new Error(
       '同步地址是明文 http，密码会以可被嗅探的形式经过网络。'
       + '请改用 https，或在设置中显式允许不安全连接',
@@ -79,15 +86,36 @@ function _hasCredentials(cfg) {
   return !!(cfg && cfg.user);
 }
 
-function defaultTransport({ method, url, headers, body }) {
-  const u = _assertHttpUrl(url);
+async function defaultTransport({ method, url, headers, body }) {
+  // 语法 / 协议 / userinfo / 字面量元数据 IP 快检（明文凭据闸在 fetch/push 入口带 opts 跑）
+  _assertHttpUrl(url);
+  // SSRF / DNS rebinding 闸：WebDAV 允许局域网 NAS 与回环，但云元数据 / 链路本地 /
+  // 保留段不是合法同步服务器；解析出的 IP 钉进 lookup，校验与连接用同一批地址。
+  const guard = await resolveUserEndpointSafe(url);
+  if (!guard.ok) {
+    const err = new Error(guard.reason || '同步地址被安全策略拒绝');
+    err.code = ERR_ENDPOINT_FORBIDDEN;
+    err.ssrfBlocked = true;
+    throw err;
+  }
+  const u = guard.url;
+  const pinnedIps = guard.ips;
   return new Promise((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http;
     const finalHeaders = { ...headers };
     if (body != null && finalHeaders['Content-Length'] == null) {
       finalHeaders['Content-Length'] = String(Buffer.byteLength(body));
     }
-    const req = mod.request(u, { method, headers: finalHeaders }, (res) => {
+    const reqOptions = {
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method,
+      headers: finalHeaders,
+    };
+    // 闭合「校验 → 连接」之间的 DNS rebinding：连接固定用闸口解析出的 IP，Host/SNI 仍是原域名
+    if (pinnedIps && pinnedIps.length) reqOptions.lookup = makePinnedLookup(pinnedIps);
+    const req = mod.request(reqOptions, (res) => {
       // 声明长度就已超限 → 连字节都不收
       const declared = Number(res.headers['content-length']);
       if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
@@ -206,4 +234,5 @@ module.exports = {
   MAX_RESPONSE_BYTES,
   ERR_INSECURE_CREDENTIALS,
   ERR_RESPONSE_TOO_LARGE,
+  ERR_ENDPOINT_FORBIDDEN,
 };

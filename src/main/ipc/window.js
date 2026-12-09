@@ -182,6 +182,7 @@ function createDesktopLyric(mode) {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       // C4/M2: 本窗口渲染远端歌词 —— 用最小 preload（只含歌词通道），
       // 不再暴露主窗口的 delete-file/save-cookie 等特权 IPC
       preload: path.join(__dirname, '../../preload/preload-secondary.js'),
@@ -255,6 +256,7 @@ function createMiniPlayer() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       // C4/M2: 迷你播放器渲染远端歌名/封面 —— 只暴露播放控制最小通道
       preload: path.join(__dirname, '../../preload/preload-secondary.js'),
       // sandbox preload 不能 require 应用文件：IPC 契约经 argv 序列化注入
