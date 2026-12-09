@@ -12,6 +12,7 @@
 const { handle } = require('./register');
 const path = require('path');
 const prefs = require('../../utils/prefs');
+const tombstoneStore = require('../tombstoneStore');
 const { defaultDownloadDir } = require('../../shared/downloadDefaults');
 const { subpathFromAbsolute } = require('../../utils/downloadPath');
 
@@ -118,6 +119,8 @@ function register(options) {
     const filtered = templates.filter(t => t.id !== templateId);
     if (filtered.length === templates.length) return { success: false, error: '模板不存在' };
     prefs.set(TEMPLATE_KEY, filtered);
+    // 墓碑：其它设备的旧快照不能把删掉的模板同步回来
+    tombstoneStore.recordTombstoneFor('templates', String(templateId));
 
     // 如果删除的是当前激活的，清除激活状态
     if (prefs.get(ACTIVE_KEY) === templateId) {

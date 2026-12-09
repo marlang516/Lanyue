@@ -14,6 +14,7 @@ const { markMissing, pickDeadEntries } = require('../../utils/deadRefs');
 // 主进程即 UI 线程：判活必须异步 stat
 const fsa = require('../../utils/fsAsync');
 const logger = require('../../utils/logger');
+const tombstoneStore = require('../tombstoneStore');
 
 function register() {
   handle('query-history', async (_, opts) => {
@@ -32,8 +33,24 @@ function register() {
     return result;
   });
   handle('history-stats', () => history.stats());
-  handle('clear-history', () => { history.clear(); return true; });
-  handle('remove-history', (_, entries) => ({ removed: history.remove(entries) }));
+  handle('clear-history', () => {
+    // 先取快照再清：清空也要逐条记墓碑，否则其它设备会同步回来
+    const removed = history.query({ limit: history.MAX_ENTRIES }).items;
+    history.clear();
+    for (const e of removed) {
+      if (e && e.id != null && e.source) tombstoneStore.recordTombstoneFor('history', e.id + ':' + e.source);
+    }
+    return true;
+  });
+  handle('remove-history', (_, entries) => {
+    const removed = history.remove(entries);
+    if (removed > 0 && Array.isArray(entries)) {
+      for (const e of entries) {
+        if (e && e.id != null && e.source) tombstoneStore.recordTombstoneFor('history', e.id + ':' + e.source);
+      }
+    }
+    return { removed };
+  });
 }
 
 module.exports = { register };

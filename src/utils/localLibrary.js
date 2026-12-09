@@ -126,7 +126,9 @@ async function _decodeAudioMetadata(filePath, stat) {
     artist = cm.artist || '';
     album = cm.album || '';
     year = String(cm.year || '');
-    genre = Array.isArray(cm.genre) ? cm.genre.filter(Boolean).join(', ') : (cm.genre || '');
+    // music-metadata 13 起 common.genres 是正式字段，旧 genre 字段仅在运行时可能残留
+    const genreRaw = cm.genres ?? /** @type {any} */ (cm).genre;
+    genre = Array.isArray(genreRaw) ? genreRaw.filter(Boolean).join(', ') : (genreRaw || '');
     if (fmt.duration) realDurationMs = Math.round(fmt.duration * 1000);
     if (fmt.bitrate) bitrate = fmt.bitrate;
     // 封面

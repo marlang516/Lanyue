@@ -13,6 +13,7 @@ const webdav = require('../../utils/webdav');
 const { syncOnce } = require('../../utils/cloudSyncCore');
 const { GRANT_PREF_KEY, evaluateHttpAuthz, createGrantRegistry } = require('../webdavGrants');
 const { repairIds } = require('../../utils/syncMerge');
+const tombstoneStore = require('../tombstoneStore');
 const approvedDirs = require('../approvedDirs');
 const { DIR_PREF_KEYS } = approvedDirs;
 const path = require('path');
@@ -41,7 +42,9 @@ let _ports = {
 // 别机器的解不开的密文当本地配置装上。derive 之后新增凭证键自动两侧跟上。
 const NONPORTABLE_PREF_KEYS = new Set([...prefs.SECRET_KEYS,
   'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken',
-  GRANT_PREF_KEY]);
+  GRANT_PREF_KEY,
+  // 同步墓碑只对「同一远端快照」有意义：随备份搬到别的同步关系里只会误删
+  'syncTombstones']);
 
 // 导入允许写入的 prefs 键：以 ipc/prefs.js 的 ALLOWED_PREF_KEYS 为唯一来源。
 // 曾经这里也手抄过一份字面量清单，结果每加一个设置键就漂移一次——备份里明明
@@ -332,12 +335,14 @@ function register(options = {}) {
         userPlaylists: prefs.get('userPlaylists') || [],
         downloadTemplates: prefs.get('downloadTemplates') || [],
         downloadHistory: history.query({ limit: history.MAX_ENTRIES }).items,
+        tombstones: tombstoneStore.getTombstones(),
       },
       fetchSnapshot: webdav.fetchSnapshot,
       pushSnapshot: webdav.pushSnapshot,
       applyMerged: (merged) => {
         prefs.set('userPlaylists', merged.userPlaylists);
         prefs.set('downloadTemplates', merged.downloadTemplates);
+        prefs.set(tombstoneStore.PREF_KEY, merged.tombstones);
         // 历史走 importEntries 的 id+source upsert，天然幂等
         history.importEntries(merged.downloadHistory);
         history.flush();

@@ -6,9 +6,10 @@
  * 旧备份吞掉新数据，这里给每类数据定合并规则：
  *
  *   - 歌单     按 id 并集；同 id 以 updatedAt 较新者为基底，另一方独有的
- *              歌曲按 songKey(id:source) 并入。无墓碑机制 ⇒ 删歌/删歌单不跨
- *              设备传播，只会"复活"，与 lx-music-desktop 的 sync 行为一致，
- *              是快照合并方案共同的已知取舍（换取零冲突状态）。
+ *              歌曲按 songKey(id:source) 并入。
+ *   - 删除     由墓碑传播（utils/syncTombstones）：墓碑不旧于实体 ⇒ 丢弃；
+ *              实体在删除之后又更新过 ⇒ 视为重新创建。歌单内**单首歌**的删除
+ *              仍不跨设备传播（歌单级墓碑不覆盖子项），这是现行取舍。
  *   - 下载模板 按 id 并集；同 id updatedAt 新者胜（整条覆盖，无子结构）。
  *   - 历史记录 按 id+source 去重，finishedAt 新者胜；输出 finishedAt 倒序。
  *
@@ -18,6 +19,7 @@
  */
 
 const { migrateLocalSongIds } = require('../shared/localTrackId.mjs');
+const { mergeTombstones, isTombstoned } = require('./syncTombstones');
 
 function songKey(s) {
   return String(s && s.id) + ':' + String((s && s.source) || '');
@@ -129,10 +131,16 @@ function mergeHistory(local, remote) {
 function mergeSnapshotData(localData, remoteData) {
   const l = localData && typeof localData === 'object' ? localData : {};
   const r = remoteData && typeof remoteData === 'object' ? remoteData : {};
+  // 墓碑先合并，再拿合并后的墓碑对账并集结果：单侧删除也能传播到另一侧。
+  const tombstones = mergeTombstones(l.tombstones, r.tombstones);
   return {
-    userPlaylists: mergePlaylists(l.userPlaylists, r.userPlaylists),
-    downloadTemplates: mergeTemplates(l.downloadTemplates, r.downloadTemplates),
-    downloadHistory: mergeHistory(l.downloadHistory, r.downloadHistory),
+    userPlaylists: mergePlaylists(l.userPlaylists, r.userPlaylists)
+      .filter(p => !isTombstoned(tombstones, 'playlists', String(p.id), _ts(p))),
+    downloadTemplates: mergeTemplates(l.downloadTemplates, r.downloadTemplates)
+      .filter(t => !isTombstoned(tombstones, 'templates', String(t.id), _ts(t))),
+    downloadHistory: mergeHistory(l.downloadHistory, r.downloadHistory)
+      .filter(h => !isTombstoned(tombstones, 'history', `${String(h.id)}:${h.source}`, _ts(h, 'finishedAt'))),
+    tombstones,
   };
 }
 

@@ -18,6 +18,7 @@ const { handle } = require('./register');
 // 不会再被 catch 吞成「再导出从未生效」的静默失败。
 const playlistDomain = require('./playlist/domain');
 const { migrateLocalSongIds, localTrackId } = require('../../shared/localTrackId.mjs');
+const tombstoneStore = require('../tombstoneStore');
 
 function register(deps = {}) {
   const domain = deps.domain;
@@ -87,6 +88,8 @@ function register(deps = {}) {
       if (rr.restored) {
         _saveTrash(rr.trash);
         _savePlaylists(rr.playlists);
+        // 恢复 = 撤销删除：墓碑必须一起撤销，否则下次同步又会被删掉
+        tombstoneStore.clearTombstoneFor('playlists', String(playlist.id));
         return { success: true, playlist: rr.restored, restored: true };
       }
     }
@@ -131,6 +134,8 @@ function register(deps = {}) {
       const pr = trashMod.trashPurge(_trash(), playlistId);
       if (!pr.purged) return { success: false, error: '歌单不存在' };
       _saveTrash(pr.trash);
+      // 永久删除：墓碑保留（回收站里的旧快照也不再把它带回来）
+      tombstoneStore.recordTombstoneFor('playlists', String(playlistId));
       return { success: true, purged: true };
     }
 
@@ -138,6 +143,8 @@ function register(deps = {}) {
     if (!res.removed) return { success: false, error: '歌单不存在' };
     _savePlaylists(res.playlists);
     _saveTrash(res.trash);
+    // 进回收站即记墓碑：其它设备的旧快照不能把它同步回来
+    tombstoneStore.recordTombstoneFor('playlists', String(playlistId));
     return { success: true };
   });
 
