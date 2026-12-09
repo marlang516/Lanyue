@@ -64,7 +64,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.5",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^6.1.1",
     "electron": "^44.12.2",
     "electron-builder": "^26.18.0",
     "eslint": "^9.39.4",
@@ -72,8 +72,8 @@
     "globals": "^16.5.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
-    "vite": "^5.4.21",
-    "vite-plugin-electron": "^1.0.4",
+    "vite": "^8.4.2",
+    "vite-plugin-electron": "^1.2.0",
     "vite-plugin-electron-renderer": "^1.0.0",
     "vue": "^3.5.47",
     "vue-tsc": "^3.4.1"
