@@ -32,6 +32,7 @@ import {
 } from '../core/crossfade';
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import { createElementOwnership } from '../core/elementOwnership';
+import { createColdSwitch } from '../core/coldSwitch';
 import {
   awaitWithin,
   humanPlayFailure,
@@ -179,22 +180,8 @@ interface CrossfadeSession {
 let xfade: CrossfadeSession | null = null;
 /** 交接进行中：这段时间元素的 pause/play 不是用户操作。 */
 let handoffSeal = false;
-/**
- * 冷切歌：新流还在备用元素上取流 / play。
- * 这段时间当前元素继续出声；它若 ended 不能再 next，否则会连跳。
- */
-let coldSeal = false;
-/** 冷切 / 换源等待期间，当前元素已经 ended。换源失败就停在这首，不再往前跳。 */
-let sealSawEnded = false;
-/**
- * 冷切还没落地时，下一首 / 上一首按这个下标算，而不是还停着的 queueIdx。
- * -1 表示没有在飞的切歌。失败把这里清掉，高亮留在原处。
- */
-let pendingIndex = -1;
-/** 在飞冷切的曲目键。删掉或拖走这首就作废这次切换。 */
-let pendingKey = '';
-/** 冷切开始时正在出声的元素。目标从队列里消失时回到它，并丢掉备用元素。 */
-let heldEl: HTMLAudioElement | null = null;
+/** 冷切 / 换源期间的封印状态（字段语义见 core/coldSwitch 头注）。 */
+const coldSwitch = createColdSwitch<HTMLAudioElement>();
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 let openingEl: HTMLAudioElement | null = null;
 
@@ -470,8 +457,8 @@ function createBoundAudio(): HTMLAudioElement {
   a.addEventListener('ended', () => {
     if (handoffSeal) return;
     // 冷切 / 换源还在等新流：当前曲播完也不往前跳，等这次请求收口。
-    if (coldSeal && a === activeEl) {
-      sealSawEnded = true;
+    if (coldSwitch.active && a === activeEl) {
+      coldSwitch.noteActiveEnded();
       return;
     }
     if (xfade && (a === xfade.fromEl || a === xfade.toEl)) return;
@@ -488,7 +475,7 @@ function createBoundAudio(): HTMLAudioElement {
       return;
     }
     // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
-    if (coldSeal && a !== activeEl) return;
+    if (coldSwitch.active && a !== activeEl) return;
     if (a !== activeEl) return;
     // 删掉当前曲后摘了地址的元素，不算播放失败。
     if (!a.src) return;
@@ -583,12 +570,8 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
  */
 function cancelPendingPlay(): void {
   _reqSeq += 1;
-  coldSeal = false;
+  coldSwitch.clear();
   player.loading = false;
-  pendingIndex = -1;
-  pendingKey = '';
-  heldEl = null;
-  sealSawEnded = false;
 }
 
 /** 界面打成「没在播」时，正在出声的元素也要停下，不能只改标志。 */
@@ -603,8 +586,7 @@ function markStopped(): void {
 /** 冷切已经把备用元素换成主元素，但目标歌不在队列里了：丢掉这一路，回到原来那首。 */
 function restoreHeldAudio(): void {
   const spare = activeEl;
-  const prev = heldEl;
-  heldEl = null;
+  const prev = coldSwitch.takeHeldElement();
   if (spare && prev && spare !== prev) {
     activeEl = prev;
     elements.recycleElement(spare);
@@ -916,7 +898,7 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
  */
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
   // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
-  if (coldSeal) return;
+  if (coldSwitch.active) return;
   if (handoffSeal || xfade || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
@@ -1016,26 +998,18 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
   // 起播时目标确实在队列里，途中被删 / 拖走才需要退回原曲；队列外直接点播的歌没有这层约束。
   let targetInQueue = false;
   if (holdCurrent) {
-    heldEl = activeEl;
-    coldSeal = true;
-    sealSawEnded = false;
     const row = index >= 0 && index < player.queue.length ? player.queue[index] : null;
     if (row && songKey(row) === songKey(s)) {
       targetInQueue = true;
-      pendingIndex = index;
-      pendingKey = songKey(s);
+      coldSwitch.begin({ heldEl: activeEl, pendingIndex: index, pendingKey: songKey(s) });
     } else {
-      pendingIndex = -1;
-      pendingKey = '';
+      coldSwitch.begin({ heldEl: activeEl });
     }
   } else {
-    heldEl = null;
-    pendingIndex = -1;
-    pendingKey = '';
+    coldSwitch.resetPending();
     // 换源等待期间也封住当前元素的 ended，免得播完自动下一首把这次换源作废。
     if (switching && activeEl && activeEl.src) {
-      coldSeal = true;
-      sealSawEnded = !!activeEl.ended;
+      coldSwitch.begin({ sawEnded: !!activeEl.ended });
     }
   }
   try {
@@ -1086,7 +1060,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       armNeighbors(null);
     } else if (switching && activeEl && activeEl.src) {
       // 换源失败：原来的那路还在。等待期间已经 ended 就停在当前曲，不再往前跳。
-      if (sealSawEnded || activeEl.ended) markStopped();
+      if (coldSwitch.sawEnded || activeEl.ended) markStopped();
       else player.playing = !activeEl.paused;
     } else if (holdCurrent) {
       // 取流 / 备用元素 play 失败：标题、进度、声音都留在当前这首。
@@ -1107,12 +1081,8 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     }
   } finally {
     if (reqId === _reqSeq) {
-      coldSeal = false;
+      coldSwitch.clear();
       player.loading = false;
-      pendingIndex = -1;
-      pendingKey = '';
-      heldEl = null;
-      sealSawEnded = false;
     }
   }
 }
@@ -1564,7 +1534,8 @@ function pickIndex(dir: number): number {
 
 /** 有在飞冷切时，连点下一首 / 上一首按即将落地的那首接着算。 */
 function anchorIndex(): number {
-  return pendingIndex >= 0 ? pendingIndex : player.queueIdx;
+  const pending = coldSwitch.pendingIndex;
+  return pending >= 0 ? pending : player.queueIdx;
 }
 
 /**
@@ -1793,8 +1764,8 @@ export function removeFromQueue(index: number): void {
   }
   if (index < 0 || index >= player.queue.length) return;
   const removed = player.queue[index];
-  if (removed && pendingKey && songKey(removed) === pendingKey) cancelPendingPlay();
-  else if (pendingIndex > index) pendingIndex -= 1;
+  if (removed && coldSwitch.pendingKey && songKey(removed) === coldSwitch.pendingKey) cancelPendingPlay();
+  else coldSwitch.shiftPending((idx) => (idx > index ? idx - 1 : idx));
   const wasCurrent = index === player.queueIdx;
   const wasPlaying = player.playing || player.loading;
   player.queue.splice(index, 1);
@@ -1840,12 +1811,12 @@ function shiftQueueIndex(idx: number, from: number, to: number): number {
 export function reorderQueue(from: number, to: number): void {
   if (from < 0 || to < 0 || from >= player.queue.length || to >= player.queue.length || from === to) return;
   const item = player.queue[from];
-  const hitsPending = !!(item && pendingKey && songKey(item) === pendingKey);
+  const hitsPending = !!(item && coldSwitch.pendingKey && songKey(item) === coldSwitch.pendingKey);
   if (hitsPending) cancelPendingPlay();
   const [moved] = player.queue.splice(from, 1);
   player.queue.splice(to, 0, moved);
   player.queueIdx = shiftQueueIndex(player.queueIdx, from, to);
-  if (!hitsPending && pendingIndex >= 0) pendingIndex = shiftQueueIndex(pendingIndex, from, to);
+  if (!hitsPending) coldSwitch.shiftPending((idx) => shiftQueueIndex(idx, from, to));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
 }
 
