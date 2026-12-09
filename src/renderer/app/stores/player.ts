@@ -31,6 +31,7 @@ import {
   normalizeCrossfadeMs,
 } from '../core/crossfade';
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
+import { createElementOwnership } from '../core/elementOwnership';
 import {
   awaitWithin,
   humanPlayFailure,
@@ -151,13 +152,13 @@ export const currentKey: ComputedRef<string> = computed(() => (player.current ? 
 /** 正在出声的元素。备用元素只负责把下一首/上一首的字节提前拉进来。 */
 let activeEl: HTMLAudioElement | null = null;
 let _reqSeq = 0;
-/** 同时只保留「正在听 + 下一首 + 上一首」，多出来的元素回收再复用。 */
-const POOL = 3;
-let created = 0;
-const owners = new Map<string, HTMLAudioElement>();
-const keyOfEl = new WeakMap<HTMLAudioElement, string>();
-const urlOf = new WeakMap<HTMLAudioElement, string>();
-const spares: HTMLAudioElement[] = [];
+/** 元素归属与回收；池大小 = 正在听 + 下一首 + 上一首，多出来的回收再复用。 */
+const elements = createElementOwnership({
+  createElement: createBoundAudio,
+  isPinned: (el) => isPinned(el),
+  park: (el) => parkElement(el),
+  poolSize: 3,
+});
 
 /** 每个元素的交叉增益。实际音量 = 用户音量 × 增益，只在 applyAudibleVolume 落地。 */
 const gains = new WeakMap<HTMLAudioElement, number>();
@@ -275,7 +276,7 @@ function remainingMsOf(el: HTMLAudioElement): number | null {
 }
 
 function indexOfElement(el: HTMLAudioElement): number {
-  const key = keyOfEl.get(el);
+  const key = elements.keyOf(el);
   if (!key) return -1;
   return player.queue.findIndex((s) => prepKey(s, player.quality) === key);
 }
@@ -423,7 +424,6 @@ export function pumpCrossfade(nowMs?: number): void {
 }
 
 function createBoundAudio(): HTMLAudioElement {
-  created += 1;
   const a = new Audio();
   audibleSlots.attach(elementId(a), a);
   a.preload = 'auto';
@@ -444,7 +444,7 @@ function createBoundAudio(): HTMLAudioElement {
     }
     if (a !== activeEl) return;
     // 切歌失败时 current 已换成新歌，元素仍是上一首。进度不能再跟那首走。
-    const owned = keyOfEl.get(a) ?? null;
+    const owned = elements.keyOf(a);
     const curKey = player.current ? prepKey(player.current, player.quality) : null;
     if (owned !== curKey) return;
     player.progress = a.currentTime || 0;
@@ -504,20 +504,6 @@ function ensureActive(): HTMLAudioElement {
   return activeEl;
 }
 
-function bindOwner(el: HTMLAudioElement, key: string): void {
-  const prev = keyOfEl.get(el);
-  if (prev && prev !== key) owners.delete(prev);
-  owners.set(key, el);
-  keyOfEl.set(el, key);
-}
-
-/** 元素不再代表任何预取键。没有键的地址（拖入即播）挂上来时，旧键不能留着。 */
-function unbindOwner(el: HTMLAudioElement): void {
-  const prev = keyOfEl.get(el);
-  if (prev && owners.get(prev) === el) owners.delete(prev);
-  keyOfEl.delete(el);
-}
-
 /** 冷切 / 换源时 play() 还挂着的元素 → 发起它的请求序号。只有那次请求能收回它。 */
 const openingReq = new WeakMap<HTMLAudioElement, number>();
 
@@ -530,53 +516,6 @@ function isPinned(el: HTMLAudioElement): boolean {
   return !!(xfade && (el === xfade.fromEl || el === xfade.toEl));
 }
 
-/** 摘掉地址和键，静音停放回备用池。调用方保证它没有被 pin 住。 */
-function recycleElement(el: HTMLAudioElement): void {
-  unbindOwner(el);
-  urlOf.delete(el);
-  el.pause();
-  el.muted = true;
-  gains.set(el, 0);
-  applyAudibleVolume(el);
-  el.removeAttribute('src');
-  el.src = '';
-  try { el.load(); } catch { /* 释放备用元素失败不影响当前这首 */ }
-  if (!spares.includes(el)) spares.push(el);
-}
-
-function releaseElement(key: string): void {
-  const el = owners.get(key);
-  // 正在听的那首只从预取表摘掉，元素和已缓冲的字节留着，切回来不用再取流。
-  // 交叉的两路、冷切正在打开的那一路也不拆。
-  if (!el || isPinned(el)) return;
-  recycleElement(el);
-}
-
-/** 拿一个空闲元素：先用备用池，池满时回收一个没被 pin 住的预取元素。 */
-function takeSpare(): HTMLAudioElement {
-  while (spares.length) {
-    const candidate = spares.pop() as HTMLAudioElement;
-    if (!isPinned(candidate)) return candidate;
-  }
-  if (created >= POOL) {
-    for (const candidate of owners.values()) {
-      if (isPinned(candidate)) continue;
-      unbindOwner(candidate);
-      urlOf.delete(candidate);
-      candidate.pause();
-      return candidate;
-    }
-  }
-  return createBoundAudio();
-}
-
-function elementFor(key: string): HTMLAudioElement {
-  const existing = owners.get(key);
-  if (existing) return existing;
-  const el = takeSpare();
-  bindOwner(el, key);
-  return el;
-}
 
 /**
  * Chromium 把 preload=auto 当提示，经常要点了 play 才真正拉字节。
@@ -590,10 +529,10 @@ function prime(el: HTMLAudioElement): void {
 }
 
 function attachUrl(el: HTMLAudioElement, key: string | null, fileUrl: string, primeIt: boolean): void {
-  if (key) bindOwner(el, key);
-  else unbindOwner(el);
-  if (urlOf.get(el) === fileUrl && el.src) return;
-  urlOf.set(el, fileUrl);
+  if (key) elements.bindOwner(el, key);
+  else elements.unbindOwner(el);
+  if (elements.urlOf(el) === fileUrl && el.src) return;
+  elements.setUrl(el, fileUrl);
   const warming = primeIt && el !== activeEl;
   if (warming) {
     el.muted = true;
@@ -613,9 +552,9 @@ function attachUrl(el: HTMLAudioElement, key: string | null, fileUrl: string, pr
 function bufferedElement(song: Song, quality: string): HTMLAudioElement | null {
   const key = prepKey(song, quality);
   if (!key) return null;
-  const el = owners.get(key);
+  const el = elements.ownerOf(key);
   if (!el || !el.src || el.error) return null;
-  if (!urlOf.get(el)) return null;
+  if (!elements.urlOf(el)) return null;
   return el;
 }
 
@@ -668,7 +607,7 @@ function restoreHeldAudio(): void {
   heldEl = null;
   if (spare && prev && spare !== prev) {
     activeEl = prev;
-    recycleElement(spare);
+    elements.recycleElement(spare);
   }
   if (!prev || !prev.src || prev.error || prev.ended) {
     markStopped();
@@ -692,10 +631,10 @@ function restoreHeldAudio(): void {
 function adoptCurrentQuality(el: HTMLAudioElement, song: Song): void {
   const want = prepKey(song, player.quality);
   if (!want) return;
-  const owned = keyOfEl.get(el) ?? null;
+  const owned = elements.keyOf(el);
   if (owned === want) return;
   const noted = owned ? sourceByKey.get(owned) : undefined;
-  bindOwner(el, want);
+  elements.bindOwner(el, want);
   if (noted && !sourceByKey.get(want)) sourceByKey.set(want, noted);
 }
 
@@ -788,9 +727,9 @@ const prep = createSkipPrep({
     return null;
   },
   onReady: ({ key, fileUrl }) => {
-    attachUrl(elementFor(key), key, fileUrl, true);
+    attachUrl(elements.elementFor(key), key, fileUrl, true);
   },
-  onDrop: (key) => releaseElement(key),
+  onDrop: (key) => elements.releaseElement(key),
 });
 
 function armNeighbors(hold: Song | null): void {
@@ -1205,7 +1144,7 @@ async function activateOnSpare(
   openingEl = el;
   openingReq.set(el, reqId);
   try {
-    if (urlOf.get(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
+    if (elements.urlOf(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
     // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
     // 被后来请求顶掉的这一路也不会在释放前漏出声音。
     el.muted = true;
@@ -1268,7 +1207,7 @@ function dropOpening(el: HTMLAudioElement, reqId: number): void {
   openingReq.delete(el);
   if (openingEl === el) openingEl = null;
   if (isPinned(el)) return;
-  recycleElement(el);
+  elements.recycleElement(el);
 }
 
 async function playPreparedOrCold(
@@ -1291,7 +1230,7 @@ async function playPreparedOrCold(
       if (holdCurrent) {
         // 徽章等成功切过去再写，免得旧歌标题下闪一下新源。
         notePlaySource(s, hit, false);
-        return activateOnSpare(elementFor(key), hit.fileUrl, key, reqId);
+        return activateOnSpare(elements.elementFor(key), hit.fileUrl, key, reqId);
       }
       el = ensureActive();
       attachUrl(el, key, hit.fileUrl, false);
@@ -1333,21 +1272,21 @@ async function playPreparedOrCold(
     // 新源起不来时原来那路一直在响，徽章也不变。
     if (switching && activeEl && activeEl.src && !activeEl.error) {
       const prevEl = activeEl;
-      const spare = takeSpare();
+      const spare = elements.takeSpare();
       const ok = await activateOnSpare(spare, resolved.fileUrl, null, reqId);
       if (!ok) return false;
-      if (freshKey) bindOwner(spare, freshKey);
-      if (prevEl !== spare && !isPinned(prevEl)) recycleElement(prevEl);
+      if (freshKey) elements.bindOwner(spare, freshKey);
+      if (prevEl !== spare && !isPinned(prevEl)) elements.recycleElement(prevEl);
       notePlaySource(s, resolved, true);
       return true;
     }
     notePlaySource(s, resolved, !holdCurrent);
     if (holdCurrent) {
-      const spare = freshKey ? elementFor(freshKey) : takeSpare();
+      const spare = freshKey ? elements.elementFor(freshKey) : elements.takeSpare();
       return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId);
     }
     el = (freshKey && bufferedElement(s, player.quality)) || ensureActive();
-    if (urlOf.get(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
+    if (elements.urlOf(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
   }
 
   if (reqId !== _reqSeq) return false;
@@ -1402,7 +1341,7 @@ export function togglePlay(): void {
   }
   const a = ensureActive();
   // 元素上挂的不是当前这首（当前曲被删、取流被作废）：按当前这首重新起播，不能接着放旧歌。
-  const owned = keyOfEl.get(a) ?? null;
+  const owned = elements.keyOf(a);
   const curKey = player.current ? prepKey(player.current, player.quality) : null;
   if (!a.src || (player.current && owned !== curKey)) {
     // 这首已经在取流（暂停态下点了切歌）：等它接上，不重复起一次请求。
@@ -1588,8 +1527,8 @@ export function setQuality(q: string | null | undefined, persist = true): void {
   if (activeEl && player.current) {
     const oldKey = prepKey(player.current, prevQ);
     const newKey = prepKey(player.current, nextQ);
-    if (oldKey && newKey && keyOfEl.get(activeEl) === oldKey) {
-      bindOwner(activeEl, newKey);
+    if (oldKey && newKey && elements.keyOf(activeEl) === oldKey) {
+      elements.bindOwner(activeEl, newKey);
       const noted = sourceByKey.get(oldKey);
       if (noted) sourceByKey.set(newKey, noted);
     }
@@ -1791,7 +1730,7 @@ function restartActive(): boolean {
   const el = activeEl;
   if (!el || !el.src || el.error) return false;
   const curKey = player.current ? prepKey(player.current, player.quality) : null;
-  if ((keyOfEl.get(el) ?? null) !== curKey) return false;
+  if (elements.keyOf(el) !== curKey) return false;
   player.progress = 0;
   try { el.currentTime = 0; } catch { /* metadata 未到时从头 play 即可 */ }
   gains.set(el, 1);
@@ -1924,8 +1863,8 @@ function stopActiveAudio(): void {
   cancelPendingPlay();
   const el = activeEl;
   if (!el) return;
-  unbindOwner(el);
-  urlOf.delete(el);
+  elements.unbindOwner(el);
+  elements.setUrl(el, null);
   parkElement(el);
   el.removeAttribute('src');
   try { el.load(); } catch { /* 摘地址失败不影响后续起播 */ }
