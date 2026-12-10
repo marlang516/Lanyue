@@ -137,6 +137,16 @@ check(
   missingPlatforms.length ? '缺: ' + missingPlatforms.join(', ') : `${expectedPlatforms.length} 个`
 );
 
+// 主进程 bundle 的 __dirname 是 dist/main。只写 join(__dirname, 'platforms')
+// 时，asar 里明明有 dist/api/platforms，启动仍报「无法读取平台目录」。
+const bundledMain = read('dist/main/index.js') || '';
+const bundledLooksUpApiPlatforms = /["'`]api["'`]\s*,\s*["'`]platforms["'`]/.test(bundledMain);
+check(
+  '打包后的主进程会到 dist/api/platforms 找音源',
+  bundledLooksUpApiPlatforms,
+  'dist/main/index.js 里没有 api/platforms 候选路径'
+);
+
 // 2) postbuild 的目录清单：这些漏拷会导致运行期 require 失败（且只在打包后复现）
 const mustCopy = [
   'dist/api/gateway.js',

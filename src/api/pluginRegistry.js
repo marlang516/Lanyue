@@ -55,7 +55,29 @@ const POLICY_DEFAULTS = Object.freeze({
   aggregateLimit: 5,     // 'all' 聚合时每页最多留几条；必须等于该源 search 页大小，更小会丢掉已取回的歌。0 = 不参与
 });
 
-const PLATFORMS_DIR = path.join(__dirname, 'platforms');
+/**
+ * 平台目录。源码直接 require 时就在本文件旁边。
+ * Vite 把本模块打进 dist/main/index.js 之后，__dirname 变成 dist/main，
+ * 旁边没有 platforms；postbuild 拷到 dist/api/platforms。
+ * 开发态还没跑 postbuild 时，回退到仓库里的 src/api/platforms。
+ * @param {string} [dir]
+ * @returns {string}
+ */
+function resolvePlatformsDir(dir = __dirname) {
+  const candidates = [
+    path.join(dir, 'platforms'),
+    path.join(dir, '..', 'api', 'platforms'),
+    path.join(dir, '..', '..', 'src', 'api', 'platforms'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
+    } catch (_e) { /* 下一个候选 */ }
+  }
+  return candidates[0];
+}
+
+const PLATFORMS_DIR = resolvePlatformsDir();
 
 // ── 标准化插件接口 ──────────────────────────────────────
 
@@ -391,6 +413,7 @@ module.exports = {
   CAPABILITY_METHODS,
   POLICY_DEFAULTS,
   PLATFORMS_DIR,
+  resolvePlatformsDir,
   defaultRegistry,
   _resetForTest,
 };
