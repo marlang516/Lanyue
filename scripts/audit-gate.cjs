@@ -28,9 +28,16 @@
  *    被直接消费、被打包排除、消费面扩散或出现新的 createServer/listen，
  *    那条检查必红 —— 豁免理由不再停留在上次的分析结论上。
  * 4. 本脚本不吞掉 npm audit 的原始输出：豁免了什么、剩了什么，都打印出来。
+ * 5. 豁免**绑定到 advisory 区间**（allowlist 的 ranges）：只有当前 audit 报出的
+ *    `range` 与登记值逐字相等才放行。只按包名匹配等于把「这个包未来任意版本、
+ *    任意新 advisory」预先放行 —— 上游发个新 CVE，门禁照样绿。区间一变就要求
+ *    人工重新评估；这是 fail-closed 的方向，宁可多打扰一次。
+ * 6. 拿不到 audit 数据 ≠ 没有漏洞：`AUDIT_UNVERIFIED`（退出码 2）与「通过」（0）、
+ *    「有未豁免高危」（1）必须区分。CI 可以把 2 降级为告警，发版不允许。
  *
  * 用法：node scripts/audit-gate.cjs
- * 退出码：0 = 通过；1 = 有未豁免的 high/critical，或豁免清单本身不合规
+ * 退出码：0 = 通过；1 = 有未豁免的 high/critical，或豁免清单本身不合规；
+ *         2 = npm audit 数据不可用（网络/registry 故障或返回残缺 JSON）
  */
 'use strict';
 
@@ -54,7 +61,7 @@ function parseAuditJson(text) {
  * 解析并校验豁免清单
  *
  * @param {object} [overrideRaw] 直接给清单内容（测试用）。不给则读磁盘。
- * @returns {{exempt:Map<string,string>, problems:string[]}}
+ * @returns {{exempt:Map<string,{group:string,range:string}>, problems:string[]}}
  */
 function loadAllowlist(overrideRaw) {
   let raw = overrideRaw;
@@ -67,7 +74,7 @@ function loadAllowlist(overrideRaw) {
     catch (e) { console.error('audit-allowlist.json 解析失败：', e.message); process.exit(1); }
   }
 
-  const exempt = new Map();      // pkg -> 分组
+  const exempt = new Map();      // pkg -> { group, range }
   const problems = [];
   for (const [group, entry] of Object.entries(raw)) {
     if (group.startsWith('_')) continue;
@@ -78,9 +85,22 @@ function loadAllowlist(overrideRaw) {
     if (typeof entry._verified !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry._verified)) {
       problems.push(`${group} 缺 _verified 日期（YYYY-MM-DD）—— 豁免需要知道何时核查过`);
     }
+    // 豁免必须到期复核：只写「何时查过」而不过期，等于永久放行（m-12）。
+    if (typeof entry._expires !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry._expires)) {
+      problems.push(`${group} 缺 _expires 日期（YYYY-MM-DD）—— 豁免必须到期复核`);
+    } else if (Date.parse(entry._expires + 'T23:59:59Z') < Date.now()) {
+      problems.push(`${group} 的 _expires 已于 ${entry._expires} 过期 —— 请重新评估可达性`);
+    }
+    if (!entry.ranges || typeof entry.ranges !== 'object' || Array.isArray(entry.ranges)) {
+      problems.push(`${group} 缺 ranges —— 每条豁免必须绑定到已复核的 advisory 区间`);
+    }
     for (const p of entry.packages) {
-      if (exempt.has(p)) problems.push(`${p} 同时出现在 ${exempt.get(p)} 与 ${group}`);
-      exempt.set(p, group);
+      const range = entry.ranges && typeof entry.ranges[p] === 'string' ? entry.ranges[p].trim() : '';
+      if (!range) {
+        problems.push(`${group} 的 ${p} 缺 ranges["${p}"] —— 只登记包名等于预先放行未来所有 advisory`);
+      }
+      if (exempt.has(p)) problems.push(`${p} 同时出现在 ${exempt.get(p).group} 与 ${group}`);
+      exempt.set(p, { group, range });
     }
   }
   return { exempt, problems };
@@ -89,13 +109,46 @@ function loadAllowlist(overrideRaw) {
 function runAudit() {
   const cmd = `${NPM} audit --omit=dev --json --registry=https://registry.npmjs.org`;
   try {
-    return parseAuditJson(execSync(cmd, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    // stderr 也要收：npm 把 registry 故障、端点未实现等诊断写在 stderr，
+    // 以前设为 ignore，CI 侧按输出特征降级的正则因此永远匹配不到。
+    return parseAuditJson(execSync(cmd, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   } catch (e) {
     // npm audit 发现漏洞时退出码非 0，但仍会把 JSON 写到 stdout
     if (e.stdout) { try { return parseAuditJson(e.stdout); } catch (_x) { /* fallthrough */ } }
+    const stderr = String(e.stderr || '').trim().split(/\r?\n/).slice(-6).join(' ');
     // 抛而不是 exit：顶层 process.exit 会把 require 本文件的测试进程一起带走
-    throw new Error('npm audit 执行失败：' + e.message);
+    throw new Error('npm audit 执行失败：' + (stderr || e.message));
   }
+}
+
+/**
+ * audit 输出是否真的包含了一次完整扫描。
+ *
+ * `npm audit --json` 在 registry 故障时仍会输出可解析的 JSON（只有 error/message，
+ * 没有 vulnerabilities），不校验就会把「没扫」当成「没问题」。
+ *
+ * @param {any} audit
+ * @returns {boolean}
+ */
+function hasAuditData(audit) {
+  return !!audit
+    && typeof audit === 'object'
+    && !!audit.metadata
+    && typeof audit.metadata.vulnerabilities === 'object'
+    && !!audit.vulnerabilities
+    && typeof audit.vulnerabilities === 'object';
+}
+
+/**
+ * 当前 advisory 是否仍落在登记区间内。区间逐字比较：audit 的聚合区间一变，
+ * 说明上游 advisory 集合变了，必须人工重新评估（fail-closed）。
+ *
+ * @param {{range?: string}} vuln
+ * @param {{range?: string}} bound
+ * @returns {boolean}
+ */
+function isExempt(vuln, bound) {
+  return !!bound && !!bound.range && String(vuln && vuln.range || '') === bound.range;
 }
 
 function main() {
@@ -106,27 +159,41 @@ function main() {
     return 1;
   }
 
-  const audit = runAudit();
-  const vulns = (audit && audit.vulnerabilities) || {};
+  let audit;
+  try {
+    audit = runAudit();
+  } catch (e) {
+    console.error('\nAUDIT_UNVERIFIED: 无法取得 npm audit 数据 —— ' + String(e.message || '').trim());
+    return 2;
+  }
+  if (!hasAuditData(audit)) {
+    console.error('\nAUDIT_UNVERIFIED: npm audit 返回的数据不完整（缺 vulnerabilities/metadata），本次未完成漏洞扫描');
+    return 2;
+  }
+  const vulns = audit.vulnerabilities;
   const order = { critical: 0, high: 1, moderate: 2, low: 3 };
   const entries = Object.values(vulns).sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
 
   const remaining = [];
   const usedGroups = new Map();
   console.log('依赖漏洞审计（豁免清单：scripts/audit-allowlist.json）\n');
+  let exempted = 0;
   for (const v of entries) {
-    if (exempt.has(v.name)) {
-      const g = exempt.get(v.name);
-      usedGroups.set(g, (usedGroups.get(g) || 0) + 1);
-      console.log(`  豁免  ${v.name.padEnd(22)} ${String(v.severity).padEnd(9)} ${g}`);
+    const bound = exempt.get(v.name);
+    if (bound && isExempt(v, bound)) {
+      usedGroups.set(bound.group, (usedGroups.get(bound.group) || 0) + 1);
+      exempted += 1;
+      console.log(`  豁免  ${v.name.padEnd(22)} ${String(v.severity).padEnd(9)} ${bound.group}`);
     } else {
+      if (bound) {
+        console.log(`  失效  ${v.name.padEnd(22)} ${String(v.severity).padEnd(9)}`
+          + `区间已变：登记 ${bound.range || '(无)'} / 当前 ${v.range || '(无)'}`);
+      }
       const mark = LEVELS.includes(v.severity) ? '未豁免' : '记录  ';
       console.log(`  ${mark} ${v.name.padEnd(22)} ${String(v.severity).padEnd(9)}${v.isDirect ? '直接依赖' : '传递依赖'}`);
       if (LEVELS.includes(v.severity)) remaining.push(v);
     }
   }
-
-  const exempted = entries.filter((v) => exempt.has(v.name)).length;
   console.log(`\n豁免 ${exempted} 项`
     + (usedGroups.size ? `（${[...usedGroups].map(([g, n]) => g + ' ' + n).join('，')}）` : '')
     + `，未豁免 ${entries.length - exempted} 项`);
@@ -136,12 +203,9 @@ function main() {
   const reported = new Set(entries.map((v) => v.name));
   const stale = [...exempt.keys()].filter((p) => !reported.has(p));
 
-  // 数据源防护：npm audit 偶发返回空（网络抖动/代理/registry 异常），
-  // 此时 entries 为 0、清单里全部豁免都会被误判成 stale（「已无对应漏洞」）。
-  // 实测 2026-10-14：同一条命令连续两次，一次报 12 项 high/critical、一次报 0 项。
-  // 若清单非空而 audit 一个漏洞都没报，几乎不可能是「上游一夜之间全修好了」，
-  // 更可能是这次根本没拿到数据 —— 此时按「数据源异常」告警放行，而不是误判 stale。
-  const auditLooksEmpty = entries.length === 0 && exempt.size > 0;
+  // 数据源完整性已在上方 hasAuditData 校验：走到这里 entries 为空只可能是
+  // 上游真的修完了，此时清单里剩下的豁免就是 stale，必须移除 —— 「拿不到数据」
+  // 不再走这条分支，fail-open 的口子已关闭。
 
   if (remaining.length) {
     console.error(`\n✗ 存在未豁免的 high/critical（${remaining.length} 项），发版被阻断：`);
@@ -149,11 +213,6 @@ function main() {
     console.error('\n处理方式：能安全升级就加进 package.json 的 overrides；'
       + '确实不可达或上游锁死，写进 audit-allowlist.json 并附理由与核查日期。');
     return 1;
-  }
-  if (auditLooksEmpty) {
-    console.warn('\n⚠ 本次 npm audit 返回 0 项漏洞，但豁免清单非空 —— 判为数据源异常'
-      + '（audit 偶发拿不到数据），本次不按 stale 误判、放行的同时请人工复核网络/registry。');
-    return 0;
   }
   if (stale.length) {
     console.error(`\n✗ 豁免清单里有 ${stale.length} 项当前已无对应漏洞，请移除：`);
@@ -172,6 +231,6 @@ function main() {
 // 为什么必须这样：主流程若写在顶层，测试 import 本文件就会真的跑一遍 audit 并
 // process.exit，把测试进程一起干掉 —— 表现为「测试全绿、实则一个用例都没跑」。
 // 本仓已经为 check-dead-deps.cjs 栽过一次（见该文件头注），这里不重复。
-module.exports = { loadAllowlist, parseAuditJson, main };
+module.exports = { loadAllowlist, parseAuditJson, hasAuditData, isExempt, main };
 
 if (require.main === module) process.exit(main());

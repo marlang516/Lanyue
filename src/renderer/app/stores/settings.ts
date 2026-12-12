@@ -4,7 +4,7 @@
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { call, callSafe, invoke } from '../core/bridge';
-import { getPref, getPrefBool, setPref } from '../core/prefs';
+import { getPrefBool, getPrefNumber, getPrefString, setPref } from '../core/prefs';
 import { rememberPlatformNames } from '../core/format';
 import { toast, errText } from '../core/toast';
 import { confirmDialog } from '../core/dialog';
@@ -49,8 +49,8 @@ interface McpStatusRaw {
   rateLimited?: unknown;
   port?: unknown;
   url?: unknown;
-  /** 明文令牌：读完立刻丢弃，不进状态、不上界面 */
-  token?: unknown;
+  /** 是否已配置令牌（主进程只回这一位，明文不出主进程） */
+  hasToken?: unknown;
 }
 
 /** 一条调用审计（内容由外部 Agent 决定，只当纯文本渲染） */
@@ -172,8 +172,8 @@ export async function loadSettings(): Promise<void> {
       callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {}),
       callSafe<TemplatesResult, TemplatesResult>('getDownloadTemplates', [], { templates: [], active: null }),
       callSafe<string, string>('getDefaultDir', [], ''),
-      getPref('saveDir', ''),
-      getPref('lyricOffset', 0),
+      getPrefString('saveDir', ''),
+      getPrefNumber('lyricOffset', 0),
       getPrefBool('heartbeatEnabled', false),
     ]);
     settings.version = version || '';
@@ -481,7 +481,8 @@ export async function loadMcp(): Promise<void> {
     port,
     url: String(raw.url || ''),
   };
-  settings.mcp.tokenConfigured = !!(raw.token && String(raw.token).trim());
+  // 主进程只回 hasToken（明文令牌不再离开主进程）。
+  settings.mcp.tokenConfigured = raw.hasToken === true;
 
   // 用户改过端口就保留草稿：别在别的操作刷新状态时把输入框抹回旧值
   const draft = Number(settings.mcp.portDraft);

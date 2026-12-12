@@ -2,6 +2,7 @@
 const fsp = require('fs').promises;
 const path = require('path');
 const logger = require('./logger');
+const { toCoverThumb, isOversizedDataCover } = require('./coverThumb');
 
 const AUDIO_EXTS = new Set(['.mp3', '.flac', '.m4a', '.ogg', '.wav', '.wma']);
 
@@ -136,7 +137,8 @@ async function _decodeAudioMetadata(filePath, stat) {
       const pic = cm.picture[0];
       if (pic.data && pic.data.length > 0) {
         const data = Buffer.isBuffer(pic.data) ? pic.data : Buffer.from(pic.data);
-        coverBase64 = `data:${pic.format};base64,${data.toString('base64')}`;
+        // 缩略图入库：原图 base64 会把索引撑到数百 MB（M-8）。
+        coverBase64 = toCoverThumb(data, pic.format);
       }
     }
     // 嵌入歌词（ID3 USLT / Vorbis LYRICS / MP4 ©lyr）— 通常是纯文本（非时间同步）
@@ -164,7 +166,7 @@ async function _decodeAudioMetadata(filePath, stat) {
           const img = Array.isArray(raw.image) ? raw.image[0] : raw.image;
           if (img && img.imageBuffer) {
             const mime = img.mime || 'image/jpeg';
-            coverBase64 = `data:${mime};base64,${img.imageBuffer.toString('base64')}`;
+            coverBase64 = toCoverThumb(img.imageBuffer, mime);
           }
         }
         // node-id3 还能从 rawTags.unsynchronisedLyrics 取 USLT 文本
@@ -186,7 +188,7 @@ async function _decodeAudioMetadata(filePath, stat) {
       try {
         const buf = await fsp.readFile(folderCover);
         const mime = _guessMimeFromBuffer(buf);
-        coverBase64 = `data:${mime};base64,${buf.toString('base64')}`;
+        coverBase64 = toCoverThumb(buf, mime);
       } catch (_e) { /* 封面读取失败使用默认 */ }
     }
   }
@@ -214,7 +216,7 @@ async function _decodeAudioMetadata(filePath, stat) {
     try {
       const { fetchOnlineCover } = require('./onlineCover');
       const online = await fetchOnlineCover(title, artist);
-      if (online && online.coverBase64) {
+      if (online && online.coverBase64 && !isOversizedDataCover(online.coverBase64)) {
         coverBase64 = online.coverBase64;
         source = 'qq-online';  // 调试用
       }

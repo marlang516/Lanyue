@@ -30,6 +30,11 @@ export async function getPrefBool(key: string, fallback = false): Promise<boolea
   return v === true || v === 'true' || v === 1 || v === '1';
 }
 
+export async function getPrefString(key: string, fallback = ''): Promise<string> {
+  const v = await getPref(key, null);
+  return typeof v === 'string' ? v : fallback;
+}
+
 export async function getPrefNumber(key: string, fallback = 0): Promise<number> {
   const v = await getPref(key, null);
   if (v === null) return fallback;

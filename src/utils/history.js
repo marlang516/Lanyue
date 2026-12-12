@@ -242,6 +242,26 @@ function _trim() {
 }
 
 /**
+ * 解析 data 列的 JSON。
+ *
+ * 一条坏行（截断、外部改写、跨版本残留）此前会让 query() 抛错：历史页空白、
+ * 「清空历史」也失败，用户只能手删 history.db —— 唯一自助路径被同一颗坏数据
+ * 一起废掉（2026-12-12 评审 M-9）。坏行只跳过并记 warn，其余照常显示。
+ *
+ * @param {string} text
+ * @returns {Object|null}
+ */
+function _parseEntry(text) {
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === 'object' ? v : null;
+  } catch (e) {
+    logger.warn('[history] 跳过损坏的 data 行:', e.message);
+    return null;
+  }
+}
+
+/**
  * 添加/更新一条历史记录（同 id+source 合并更新，保持原位置）。
  * @param {Object} entry
  */
@@ -252,7 +272,9 @@ function add(entry) {
   const ks = String(entry.source ?? '');
 
   const existing = _db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
-  const merged = existing ? { ...JSON.parse(existing.data), ...entry } : { ...entry };
+  const prev = existing ? _parseEntry(existing.data) : null;
+  // 坏行按「没有旧内容」处理：新写入的数据仍然完整，不因一条旧坏行阻断。
+  const merged = prev ? { ...prev, ...entry } : { ...entry };
   const row = _rowOf(merged);
 
   if (existing) {
@@ -296,7 +318,9 @@ function findDownloaded(id, source) {
     _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
     return null;
   }
-  if (hit.hist) return JSON.parse(hit.hist.data);
+  const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
+  if (parsed) return parsed;
+  // 历史行损坏或已被淘汰：用 assets 索引合成最小形状，去重判据不受影响。
   return {
     id: hit.kid, source: hit.ks, savePath: hit.asset.save_path,
     finishedAt: hit.asset.finished_at, status: 'done',
@@ -319,7 +343,8 @@ async function findDownloadedAsync(id, source) {
     _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
     return null;
   }
-  if (hit.hist) return JSON.parse(hit.hist.data);
+  const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
+  if (parsed) return parsed;
   return {
     id: hit.kid, source: hit.ks, savePath: hit.asset.save_path,
     finishedAt: hit.asset.finished_at, status: 'done',
@@ -365,7 +390,7 @@ function query(opts = {}) {
   const rows = _db
     .prepare(`SELECT data FROM history${ws} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
     .all(...params, Number(limit) || 50, Number(offset) || 0);
-  return { items: rows.map(r => JSON.parse(r.data)), total };
+  return { items: rows.map(r => _parseEntry(r.data)).filter(Boolean), total };
 }
 
 /**
@@ -420,7 +445,8 @@ function importEntries(entries) {
     const ks = String(e.source ?? '');
     const existing = sel.get(kid, ks);
     if (existing) {
-      const merged = { ...JSON.parse(existing.data), ...e };
+      const prev = _parseEntry(existing.data);
+      const merged = prev ? { ...prev, ...e } : { ...e };
       const row = _rowOf(merged);
       _db.prepare('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?')
         .run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);

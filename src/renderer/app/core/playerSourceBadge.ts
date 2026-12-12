@@ -186,6 +186,16 @@ export function switchSourceOptions(playingSource: unknown): SwitchSourceOptions
 
 /** 一键换源最多等多久。再久徽章会停在 disabled，用户也看不到原因。 */
 export const SWITCH_SOURCE_DEADLINE_MS = 10000;
+
+/**
+ * 首播 / 普通切歌最多等多久。
+ *
+ * 换源有 10s 兜底，首播此前是裸 `await`：取流 IPC 不返回时 player.loading
+ * 永远为 true，暂停键走 `if (player.loading) return`、换源键被同一守卫挡住，
+ * 用户没有任何自救手段（2026-12-12 评审 m-2）。30s 比换源宽：首播允许慢网
+ * 完整握手，又不至于把界面永久钉在加载中。
+ */
+export const FIRST_PLAY_DEADLINE_MS = 30000;
 /**
  * 到期时播放条上的句子，与 toast.noSource 一致。
  *
@@ -196,6 +206,7 @@ export const SWITCH_SOURCE_DEADLINE_MS = 10000;
 export const SWITCH_TIMEOUT_ERROR = '暂无法获取音源，请稍后重试';
 
 let deadlineOverrideMs = 0;
+let firstPlayOverrideMs = 0;
 
 /**
  * 测试把期限收短，避免真等 10 秒。生产路径不要调用。
@@ -205,8 +216,18 @@ export function _setSwitchDeadlineForTest(ms: number): void {
   deadlineOverrideMs = Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+/** 同上的首播期限测试钩子（生产路径不要调用）。 */
+export function _setFirstPlayDeadlineForTest(ms: number): void {
+  const n = Number(ms);
+  firstPlayOverrideMs = Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
 export function switchSourceDeadlineMs(): number {
   return deadlineOverrideMs > 0 ? deadlineOverrideMs : SWITCH_SOURCE_DEADLINE_MS;
+}
+
+export function firstPlayDeadlineMs(): number {
+  return firstPlayOverrideMs > 0 ? firstPlayOverrideMs : FIRST_PLAY_DEADLINE_MS;
 }
 
 /**

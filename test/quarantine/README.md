@@ -23,11 +23,14 @@
 
 ## 登记表
 
+> 2026-12-12：`contract.test.js` 已改为纯离线（只钉 manifest/签名/能力声明/空输入早返回，
+> 会外呼的返回类型断言删除），已移回 `test/platforms/`，登记撤销。
+
+
 每条隔离用例都必须在这里登记，否则视为未隔离（下一个人不知道该找谁、什么时候能放回）。
 
 | 用例文件 | 原因 | 复现命令 | 恢复条件 | 登记人 / 日期 |
 |---|---|---|---|---|
-| `contract.test.js`（原 `test/platforms/contract.test.js`） | 平台契约测试**会真出网**：它用 `loadAllPlatformPlugins()` 加载**真实**平台插件且没有装 `mockRequest()` 桩，于是 `search` / `getUrl` 两个用例直接打第三方服务。实测 `not ok 6 - search 方法：返回 Promise 或数组`，`ERR_TLS_CERT_ALTNAME_INVALID`（`search.5sing.kugou.com` 的证书只覆盖 `*.kugou.com`），单条耗时约 25s。文件头「本测试不触网，使用桩数据验证契约」与实现不符——它此前从未被执行过，是因为门禁 glob 只扫 `test/` 顶层 | `node --test --test-timeout=60000 "test/quarantine/*.test.js"` | 给它装上 `mockRequest()` 桩（或改用 `createPlatformStub`）使其真正离线可跑，再移回 `test/platforms/` 并恢复「平台契约」的守门作用 | 主控 / 2026-12-04 |
 
 ## 巡检
 

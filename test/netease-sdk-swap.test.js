@@ -96,7 +96,8 @@ test('增强包真实导出：10 个被消费方法全部存在且为函数（�
 //     加载**的 express 4 链：qq-music-api 声明的 4.16.4（入口 node/index.js
 //     插桩零命中）与 unblockmusic-utils 的 4.22.3（只在增强包 server.js 的
 //     路由回调里 require，server 从未启动）—— 分组保留，理由按新事实重写；
-//   - node-forge 1.4.0 → override 升 1.4.3（同大版本 patch，advisory 消失）；
+//   - node-forge 1.4.0 → override 升 1.4.4（2026-12-12 复核：1.4.3 仍在
+//     <=1.4.3 的告警区间内，必须再升一个 patch 才真正出清）；
 //   - 剩 4 项 high：增强包根 + basic-ftp/get-uri/pac-proxy-agent 链（PAC 分支
 //     仅在用户配置 PAC 代理时实例化，本项目未走）。
 
@@ -123,15 +124,15 @@ test('豁免清单：upstream_locked 换成增强包根 + PAC 代理链，老包
     assert.ok(locked.includes(p), `upstream_locked 缺 ${p}（换装后实测仍 high）`);
   }
   assert.ok(!locked.includes(OLD_SDK), '老包名仍在豁免清单');
-  assert.ok(!locked.includes('node-forge'), 'node-forge 已 override 到 1.4.3，留着会被 stale 判据红');
+  assert.ok(!locked.includes('node-forge'), 'node-forge 已 override 到 1.4.4，留着会被 stale 判据红');
   const all = JSON.stringify(raw);
   assert.ok(!all.includes(OLD_SDK), '清单任何角落都不许再出现老包名');
 });
 
-test('node-forge override：升到 1.4.3（同大版本 patch，advisory 修复版）', () => {
+test('node-forge override：升到 1.4.4（<=1.4.3 仍在 advisory 区间内）', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.match(pkg.overrides['node-forge'] || '', /1\.4\.3/,
-    'node-forge 1.4.0 有 high advisory，1.4.3 已修 —— 能升就升，不进豁免清单');
+  assert.match(pkg.overrides['node-forge'] || '', /1\.4\.4/,
+    'node-forge 的 advisory 区间是 <=1.4.3（GHSA-w73w-hhm4-q25p），1.4.3 不等于修好 —— 必须 1.4.4');
 });
 
 // ── 活跃度门禁（ADR 方案 C 核实清单第 3 条）───────────────────

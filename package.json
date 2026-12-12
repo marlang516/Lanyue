@@ -10,7 +10,7 @@
     "build:app": "vite build --config vite.app.config.mjs",
     "build": "vite build --config vite.app.config.mjs && node scripts/postbuild.js",
     "package": "npm run build && electron-builder --config build/config.cjs --win --x64",
-    "publish": "npm run build && electron-builder --config build/config.cjs --publish always",
+    "publish": "npm run build && electron-builder --config build/config.cjs --publish never",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test --test-concurrency=4 \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
     "test:coverage": "node --test --test-concurrency=4 --experimental-test-coverage \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
@@ -93,7 +93,7 @@
     "proxy-addr": "^2.0.8",
     "moment": "^2.31.0",
     "qs": "^6.16.1",
-    "node-forge": "^1.4.3",
+    "node-forge": "^1.4.4",
     "music-metadata": "^13.2.0",
     "xml2js": "^0.6.2",
     "morgan": "^1.12.1",
@@ -101,7 +101,6 @@
     "tmp": "^0.2.7",
     "js-yaml": "^4.3.2",
     "ip-address": "^10.7.4",
-    "esbuild": "0.25.10",
     "follow-redirects": "^1.16.3",
     "ws": "^8.23.0"
   }

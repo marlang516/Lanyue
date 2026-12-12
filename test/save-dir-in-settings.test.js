@@ -28,10 +28,10 @@ test('saveDir 偏好只有一个写手（多处写 = 改了不生效）', () => 
 });
 
 test('设置页读同一个 saveDir 键并显示路径', () => {
-  assert.match(SETTINGS, /getPref\('saveDir'/, '设置 store 必须读同一个 saveDir 键');
+  assert.match(SETTINGS, /getPref(?:String)?\('saveDir'/, '设置 store 必须读同一个 saveDir 键');
   assert.match(VIEW, /settings\.saveDir/, '设置页必须显示 settings.saveDir');
 });
 
 test('「打开当前下载目录」读的是同一个键（不是另存一份路径）', () => {
-  assert.match(UI, /getPref\('saveDir'/, '打开目录前必须先读 saveDir');
+  assert.match(UI, /getPref(?:String)?\('saveDir'/, '打开目录前必须先读 saveDir');
 });

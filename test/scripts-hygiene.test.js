@@ -154,7 +154,11 @@ test('单测 glob 覆盖子目录、排除 test/quarantine/，且四处口径一
   // ⑥ 移进隔离区的用例必须登记：登记表是「谁移的、为什么、何时能放回」的唯一去处。
   //    没登记 = 视为未隔离（下一个人既不知道它为什么在这儿，也不知道它什么时候能回来）。
   const qr = read('test', 'quarantine', 'README.md');
-  for (const isolated of ['contract.test.js']) {
+  // 断言对象是「当前隔离区里实际存在的每个用例」，而不是某个固定文件名 ——
+  // 用例修好搬回门禁后不用改这条守卫，但新挪进来的必须登记（m-19，2026-12-12）。
+  const qdir = path.join(ROOT, 'test', 'quarantine');
+  const qfiles = fs.readdirSync(qdir).filter((n) => n.endsWith('.test.js'));
+  for (const isolated of qfiles) {
     assert.ok(qr.includes(isolated),
       `test/quarantine/README.md 没登记 ${isolated} —— 隔离用例必须登记，否则等于偷偷跳过`);
   }

@@ -7,7 +7,7 @@
  */
 import { reactive } from 'vue';
 import { callSafe } from '../core/bridge';
-import { getPref, setPref } from '../core/prefs';
+import { getPrefString, setPref } from '../core/prefs';
 import { toast } from '../core/toast';
 import { restoreLanguage, loadLanguage, i18n, t } from '../core/i18n';
 import type { CommandItem, NavItem, ThemeMode } from './types';
@@ -96,7 +96,7 @@ export function togglePalette(force?: unknown): void {
 /** 启动：版本、主题、语言；任何一项失败都不阻断界面 */
 export async function bootUi(): Promise<void> {
   ui.appVersion = (await callSafe<string, string>('getVersion', [], '')) || '';
-  applyTheme(normalizeTheme(await getPref('theme', 'light')), false);
+  applyTheme(normalizeTheme(await getPrefString('theme', 'light')), false);
   await restoreLanguage();
   ui.lang = i18n.lang;
   ui.booted = true;
@@ -113,7 +113,7 @@ export async function setLanguage(code: string): Promise<void> {
  * 再退到 getDefaultDir；两处都没有才提示，不再发 openFolder('')。
  */
 export async function openDownloadDir(): Promise<void> {
-  const saved = await getPref('saveDir', '');
+  const saved = await getPrefString('saveDir', '');
   let target = typeof saved === 'string' ? saved.trim() : '';
   if (!target) {
     const fallback = await callSafe<string, string>('getDefaultDir', [], '');

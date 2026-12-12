@@ -23,6 +23,7 @@ const path = require('path');
 const logger = require('./logger');
 const fsa = require('./fsAsync');
 const { atomicWriteJsonAsync, safeReadJsonAsync } = require('./atomicFile');
+const { isOversizedDataCover } = require('./coverThumb');
 
 let _userDataPath = null;
 
@@ -58,6 +59,20 @@ async function loadIndex() {
     }
     const index = res.data || {};
     if (!Array.isArray(index.songs)) index.songs = [];
+    // 老索引迁移：旧版本把内嵌封面原样 base64 写盘（单张可达数 MB）。
+    // 加载时把超预算的 data: 封面就地丢弃（渲染层显示占位图），
+    // 下一次扫描会以缩略图重新写入 —— 不再默认把整份坏索引读进内存（M-8）。
+    let droppedCovers = 0;
+    for (const s of index.songs) {
+      if (!s) continue;
+      if (isOversizedDataCover(s.cover)) {
+        s.cover = '';
+        droppedCovers += 1;
+      }
+    }
+    if (droppedCovers > 0) {
+      logger.log(`[LibraryIndex] 丢弃 ${droppedCovers} 张超预算的内嵌封面（下次扫描以缩略图重建）`);
+    }
     // 重建 fileMap（文件路径 → 索引位置）用于快速查找；它不入盘
     index.fileMap = {};
     index.songs.forEach((s, i) => {

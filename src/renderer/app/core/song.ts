@@ -72,9 +72,11 @@ export function normalizeSong(raw: unknown): Song | null {
   const artist = r.artist ?? r.singer ?? r.artists ?? '';
   const album = r.album ?? r.albumName ?? '';
   const cover = r.cover ?? r.pic ?? r.albumCover ?? r.coverUrl ?? '';
+  // 全仓 Song.duration 的单位是毫秒（player.ts:991 与 fmtDurationMs 都按毫秒消费）。
+  // 这里曾经把 durationMs 除 1000，导致本地曲入库后时长差 1000 倍（m-1）。
   const duration = Number(
     r.duration ?? r.dt ?? r.interval
-    ?? (r.durationMs ? Number(r.durationMs) / 1000 : 0),
+    ?? (r.durationMs ? Number(r.durationMs) : 0),
   ) || 0;
   // 先用索引签名把额外字段原样带出，再用归一字段覆盖（避免 SongLike 的
   // 可选 unknown 字段与 Song 的具体字段类型冲突）

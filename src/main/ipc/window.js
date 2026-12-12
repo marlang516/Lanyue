@@ -206,6 +206,8 @@ function createDesktopLyric(mode) {
   senderTrust.trust(desktopLyricWin.webContents, 'secondary');
   // 二级窗口只加载本地固定页面，任何导航/弹窗一律拒绝
   desktopLyricWin.webContents.on('will-navigate', (event) => event.preventDefault());
+  // will-navigate 不覆盖服务端 30x，跳转由 will-redirect 触发（m-5）。
+  desktopLyricWin.webContents.on('will-redirect', (event) => event.preventDefault());
   desktopLyricWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   desktopLyricWin.loadFile(path.join(__dirname, '../../renderer/desktop-lyric.html'));
   desktopLyricWin.webContents.on('did-finish-load', () => {
@@ -265,6 +267,7 @@ function createMiniPlayer() {
   });
   senderTrust.trust(miniPlayerWin.webContents, 'secondary');
   miniPlayerWin.webContents.on('will-navigate', (event) => event.preventDefault());
+  miniPlayerWin.webContents.on('will-redirect', (event) => event.preventDefault());
   miniPlayerWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   miniPlayerWin.loadFile(path.join(__dirname, '../../renderer/mini-player.html'));
   miniPlayerWin.webContents.on('did-finish-load', () => {

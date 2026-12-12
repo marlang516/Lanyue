@@ -26,6 +26,8 @@ function _appGetPath(name) {
 }
 
 let playQueuePersistTimer = null;
+/** 落盘队列条数上限。通道本身是 t.any()，没有上限就等于允许渲染层把任意大小对象写盘（m-7）。 */
+const MAX_PERSISTED_QUEUE = 2000;
 const PLAY_QUEUE_FILE = () => path.join(_appGetPath('userData'), 'play-queue.json');
 
 let _pendingPlayQueueData = null;
@@ -44,7 +46,7 @@ function flushPlayQueueNow() {
   if (!latest) return;
   try {
     // latest = { queue: [...], playIdx: number }
-    const queue = Array.isArray(latest?.queue) ? latest.queue : [];
+    const queue = Array.isArray(latest?.queue) ? latest.queue.slice(0, MAX_PERSISTED_QUEUE) : [];
     // 剔除 data: 协议的 cover（base64 数据极大，恢复后 player loadAndPlay 会重新获取）
     const clean = queue.map(song => {
       if (!song) return song;

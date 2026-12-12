@@ -151,6 +151,16 @@ function register(options = {}) {
       }
 
       const filePath = result.filePaths[0];
+      // 备份是外部文件：先看体积再读。没有上限时一个超大 JSON 会先被整份读进
+      // 主进程内存（UI 线程），再在 JSON.parse 上翻倍（n-7）。
+      const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+      const size = await fsa.sizeOf(filePath);
+      if (size != null && size > MAX_IMPORT_BYTES) {
+        return {
+          success: false,
+          error: `备份文件过大（${Math.ceil(size / 1048576)} MB，上限 32 MB）`,
+        };
+      }
       const content = await fsa.tryReadText(filePath);
       if (content === null) {
         return { success: false, error: '无法读取所选文件' };

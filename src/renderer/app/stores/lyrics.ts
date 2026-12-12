@@ -8,7 +8,7 @@
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { callSafe } from '../core/bridge';
-import { getPref, setPref } from '../core/prefs';
+import { getPrefNumber, setPref } from '../core/prefs';
 import { t } from '../core/translate';
 import { createLru } from '../core/upcomingWarm';
 import type { SongLike } from '../core/song';
@@ -163,7 +163,7 @@ export function linesFromLyricResult(raw: unknown): LyricLine[] {
 export { activeLineIndex } from '../core/lyricMotion.js';
 
 export async function loadOffset(): Promise<void> {
-  const v = await getPref('lyricOffset', 0);
+  const v = await getPrefNumber('lyricOffset', 0);
   const n = Number(v);
   lyrics.offsetMs = Number.isFinite(n) ? n : 0;
 }

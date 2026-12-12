@@ -286,8 +286,13 @@ handle('check-for-update', async () => {
   }
 });
 
+// 下载完成标记：quitAndInstall 只能在更新包确实下载完之后调用。
+// 旧实现无条件返回 success，用户点「重启安装」时可能什么都没装（m-10）。
+let _downloaded = false;
+
 handle('download-update', async () => {
   _flowInFlight = true;
+  _downloaded = false;
   try {
     try {
       await withRetry(() => autoUpdater.downloadUpdate(), {
@@ -302,6 +307,7 @@ handle('download-update', async () => {
       if (!(await tryMirrorFeeds('下载更新'))) throw err;
       await autoUpdater.downloadUpdate();
     }
+    _downloaded = true;
     return { success: true };
   } catch (err) {
     const info = manualFailureInfo(err);
@@ -312,6 +318,10 @@ handle('download-update', async () => {
 });
 
 handle('restart-and-install', async () => {
+  if (!_downloaded) {
+    // 没下载完就 quitAndInstall 等于应用退出后什么都没发生，用户会以为装上了。
+    return { success: false, error: '更新包尚未下载完成，请先下载更新' };
+  }
   autoUpdater.quitAndInstall();
   return { success: true };
 });

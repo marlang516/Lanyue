@@ -11,7 +11,10 @@
  */
 function fileUrlFromPath(filePath) {
   const slashed = String(filePath ?? '').replace(/\\/g, '/');
-  const encoded = slashed.replace(/[#?]/g, (ch) => (ch === '#' ? '%23' : '%3F'));
+  // 手拼 file:// 只转义了 #/?，文件名里的 %XX 会被 URL 解析器二次解码，
+  // 指向另一个路径（m-8）。补上 % 的转义，其余保持既有拼接形态
+  // （下游按 file:// 前缀判本地曲，换成 pathToFileURL 的三斜杠会破坏该判据）。
+  const encoded = slashed.replace(/[#?%]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
   return 'file://' + encoded;
 }
 

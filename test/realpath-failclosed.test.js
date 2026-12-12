@@ -87,14 +87,16 @@ test('ENOENT（路径尚不存在）仍要放行：加闸口不能误伤新建�
   }
 });
 
-test('链接指向沙箱外 ⇒ 判否（链接可解析时也必须精确判定）', () => {
+test('链接指向沙箱外 ⇒ 判否（链接可解析时也必须精确判定）', (t) => {
   const ad = freshApprovedDirs();
   const base = tmpDir('rpfc-link-base-');
   const outside = tmpDir('rpfc-link-out-');
   fs.writeFileSync(path.join(outside, 'target.txt'), 'secret', 'utf8');
   const link = path.join(base, 'link');
   if (!tryLink(outside, link)) {
-    assert.ok(true, '当前平台/权限不支持创建目录链接，跳过');
+    // 跳过要在 TAP 里显式出现；assert.ok(true) 会让这项 P0 判据「看起来跑过」
+    // （2026-12-12 评审 M-10）。
+    t.skip('当前平台/权限不支持创建目录链接，未执行本次链接逃逸验证');
     return;
   }
   try {
@@ -109,7 +111,7 @@ test('链接指向沙箱外 ⇒ 判否（链接可解析时也必须精确判定
   }
 });
 
-test('realpath 遇到非 ENOENT 错误时仍逐段解析嵌套链接，拒绝链接逃逸', () => {
+test('realpath 遇到非 ENOENT 错误时仍逐段解析嵌套链接，拒绝链接逃逸', (t) => {
   const ad = freshApprovedDirs();
   const base = tmpDir('rpfc-nested-base-');
   const inside = path.join(base, 'inside');
@@ -121,7 +123,7 @@ test('realpath 遇到非 ENOENT 错误时仍逐段解析嵌套链接，拒绝链
   if (!tryLink(inside, firstLink) || !tryLink(outside, nestedLink)) {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
-    assert.ok(true, '当前平台/权限不支持创建目录链接，跳过');
+    t.skip('当前平台/权限不支持创建目录链接，未执行嵌套链接验证');
     return;
   }
 
@@ -153,7 +155,7 @@ test('realpath 遇到非 ENOENT 错误时仍逐段解析嵌套链接，拒绝链
   }
 });
 
-test('嵌套链接的 readlink 非 benign 失败时拒绝，普通缺失路径仍放行', () => {
+test('嵌套链接的 readlink 非 benign 失败时拒绝，普通缺失路径仍放行', (t) => {
   const ad = freshApprovedDirs();
   const base = tmpDir('rpfc-readlink-base-');
   const inside = path.join(base, 'inside');
@@ -165,7 +167,7 @@ test('嵌套链接的 readlink 非 benign 失败时拒绝，普通缺失路径�
   if (!tryLink(inside, firstLink) || !tryLink(outside, nestedLink)) {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
-    assert.ok(true, '当前平台/权限不支持创建目录链接，跳过');
+    t.skip('当前平台/权限不支持创建目录链接，未执行 readlink 失败验证');
     return;
   }
 

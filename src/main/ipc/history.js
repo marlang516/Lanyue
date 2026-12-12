@@ -19,7 +19,15 @@ const tombstoneStore = require('../tombstoneStore');
 function register() {
   handle('query-history', async (_, opts) => {
     const o = opts || {};
-    const result = history.query(o);
+    let result;
+    try {
+      result = history.query(o);
+    } catch (e) {
+      // 坏行已在 history 内部跳过；这里兜的是库文件损坏/句柄失效一类故障：
+      // 历史页应显示空列表 + 错误，而不是整个 IPC reject 成「永远打不开」。
+      logger.warn('[query-history] 读取失败，返回空页:', e.message);
+      return { items: [], total: 0, error: e.message };
+    }
     if (!o.markMissing) return result;
     try {
       result.items = await markMissing(result.items || [], fsa.exists);
@@ -34,8 +42,15 @@ function register() {
   });
   handle('history-stats', () => history.stats());
   handle('clear-history', () => {
-    // 先取快照再清：清空也要逐条记墓碑，否则其它设备会同步回来
-    const removed = history.query({ limit: history.MAX_ENTRIES }).items;
+    // 先取快照再清：清空也要逐条记墓碑，否则其它设备会同步回来。
+    // 快照读不出来也必须能把库清掉 —— 否则「一条坏数据」会同时废掉
+    // 历史页与用户唯一的手动恢复路径（2026-12-12 评审 M-9）。
+    let removed = [];
+    try {
+      removed = history.query({ limit: history.MAX_ENTRIES }).items;
+    } catch (e) {
+      logger.warn('[clear-history] 快照失败，仍执行清空（本次无墓碑可记）:', e.message);
+    }
     history.clear();
     for (const e of removed) {
       if (e && e.id != null && e.source) tombstoneStore.recordTombstoneFor('history', e.id + ':' + e.source);

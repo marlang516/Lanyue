@@ -12,7 +12,15 @@
  * @returns {string}
  */
 function sanitizeFilename(name) {
-  return name.replace(/[\\/:*?"<>|]/g, '_').substring(0, 200);
+  const cleaned = String(name ?? '').replace(/[\\/:*?"<>|]/g, '_');
+  if (cleaned.length <= 200) return cleaned;
+  // 截断必须保住扩展名：renderFileName 先拼好 `.mp3` 再交给本函数，
+  // 长标题 / 长模板 / 同名后缀叠加后会越过 200，直接 substring 会把扩展名切掉，
+  // 落盘成无扩展名文件，后续按 ext 分支的元数据写入与「打开」都会走错（m-3）。
+  const dot = cleaned.lastIndexOf('.');
+  const ext = dot > 0 && cleaned.length - dot <= 12 ? cleaned.slice(dot) : '';
+  const stem = cleaned.slice(0, Math.max(1, 200 - ext.length));
+  return stem + ext;
 }
 
 module.exports = {

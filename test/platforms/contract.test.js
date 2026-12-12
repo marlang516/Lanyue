@@ -3,11 +3,12 @@
  *
  * 验证每个平台插件的：
  *   1. manifest 完整性（id, name, hosts, search, getUrl）
- *   2. 方法签名正确（参数数量、返回类型）
+ *   2. 方法签名正确（存在性、形参数量）—— 返回类型由各平台单测用 mockRequest 覆盖
  *   3. 能力推导一致性（有实现则有能力声明）
  *   4. 错误处理（不抛异常，返回可预期的空结果）
  *
- * 本测试不触网，使用桩数据验证契约。
+ * 本测试**不触网**：只做 manifest / 签名 / 能力声明 / 空输入早返回，
+ * 任何会外呼第三方服务的断言都不属于契约层（m-19，2026-12-12 从隔离区收回）。
  */
 
 const test = require('node:test');
@@ -65,30 +66,19 @@ test('manifest: 所有平台导出 getUrl 方法', () => {
 
 // ── 2. 方法签名正确 ─────────────────────────────────────
 
-test('search 方法：返回 Promise 或数组', async () => {
+test('search 方法：签名可调用且形参不超过 3 个', () => {
   for (const id of ALL_IDS) {
     const p = plugins[id];
-    const result = p.search('test', 1, '');
-    // 要么是 Promise，要么是数组
-    if (result instanceof Promise) {
-      const resolved = await result;
-      assert.ok(Array.isArray(resolved), `${id}: search 应返回数组`);
-    } else {
-      assert.ok(Array.isArray(result), `${id}: search 应返回数组`);
-    }
+    assert.strictEqual(typeof p.search, 'function', `${id}: search 应为函数`);
+    assert.ok(p.search.length <= 3, `${id}: search 形参应 ≤3（keyword, page, cookie）`);
   }
 });
 
-test('getUrl 方法：返回 Promise 或对象', async () => {
+test('getUrl 方法：签名可调用且形参不超过 3 个', () => {
   for (const id of ALL_IDS) {
     const p = plugins[id];
-    const result = p.getUrl('test-id', 'standard', '');
-    if (result instanceof Promise) {
-      const resolved = await result;
-      assert.ok(typeof resolved === 'object', `${id}: getUrl 应返回对象`);
-    } else {
-      assert.ok(typeof result === 'object', `${id}: getUrl 应返回对象`);
-    }
+    assert.strictEqual(typeof p.getUrl, 'function', `${id}: getUrl 应为函数`);
+    assert.ok(p.getUrl.length <= 3, `${id}: getUrl 形参应 ≤3（id, quality, cookie）`);
   }
 });
 

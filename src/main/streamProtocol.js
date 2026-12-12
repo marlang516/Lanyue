@@ -56,6 +56,16 @@ const { Readable } = require('stream');
 const { assertPublicHttpUrl, makePinnedLookup } = require('../utils/urlGuard');
 const logger = require('../utils/logger');
 const registry = require('./streamRegistry');
+const { createGate } = require('../utils/concurrencyGate');
+
+/**
+ * 同时最多几条上游取流握手。
+ *
+ * seek 风暴（拖动进度条、多 audio 预取）会瞬间打开成倍上游连接；没有上限时
+ * CDN 侧看到的是无界并发（m-11）。限额只卡「握手到响应头」这段，
+ * 已建立的流不占名额 —— 既不误伤正常的边播边下，也把风暴挡在源头。
+ */
+const UPSTREAM_GATE = createGate(6);
 
 /** 流式播放用的自定义 scheme（注意与 CSP / will-navigate 白名单的关系） */
 const STREAM_SCHEME = 'lanyue-stream';
@@ -156,7 +166,12 @@ function buildResponseHeaders(res, partial, contentLength) {
     'Accept-Ranges': 'bytes',
   };
   if (Number.isFinite(contentLength) && contentLength > 0) h['Content-Length'] = String(contentLength);
-  if (partial) h['Content-Range'] = String(res.headers['content-range'] || '');
+  if (partial) {
+    // 只透传上游真实给出的 Content-Range：写一个空值头会让 Chromium 认为
+    // 206 的分段信息无效，seek 直接失败（m-6）。上游没给就当没有，不伪造。
+    const contentRange = res.headers['content-range'];
+    if (contentRange) h['Content-Range'] = String(contentRange);
+  }
   return h;
 }
 
@@ -401,11 +416,17 @@ function registerStreamScheme(protocol, resolveMeta) {
     const rangeHeader = normalizeRangeHeader(rawRange);
 
     let res;
+    if (!UPSTREAM_GATE.tryAcquire()) {
+      logger.warn('[stream] 并发取流已达上限，拒绝本次请求:', request.url);
+      return new Response('too many streams', { status: 503, headers: { 'Retry-After': '1' } });
+    }
     try {
       res = await requestUpstreamFollowing(check.url, check.ips, meta.referer, rangeHeader);
     } catch (e) {
       logger.warn('[stream] 上游请求失败:', e && e.message);
       return new Response('upstream failed', { status: 502 });
+    } finally {
+      UPSTREAM_GATE.release();
     }
 
     // D-35：签名 URL 过期 → 回源重取 → 用**原始 Range**重放。

@@ -202,7 +202,13 @@ function warn(...args) {
 }
 
 function error(...args) {
-  console.error(...args);
+  // 落盘统一走 _sink 的 redactLine；控制台此前是裸输出。生产环境用户会把
+  // 终端报错整段复制进 issue，签名直链、Cookie、Bearer 都在其中（m-9）。
+  if (_isProduction) {
+    console.error(...args.map((a) => (typeof a === 'string' ? redactText(a) : a)));
+  } else {
+    console.error(...args);
+  }
   _sink('error', args);
 }
 

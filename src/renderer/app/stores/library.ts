@@ -7,7 +7,7 @@
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { call, callSafe } from '../core/bridge';
-import { getPref, setPref } from '../core/prefs';
+import { getPrefString, setPref } from '../core/prefs';
 import { toast, errText } from '../core/toast';
 import { t } from '../core/i18n';
 import { confirmDialog } from '../core/dialog';
@@ -132,7 +132,7 @@ export async function initLibrary(): Promise<void> {
   try {
     const [index, dir] = await Promise.all([
       callSafe<LibraryIndexResult, LibraryIndexResult>('loadLibraryIndex', [], { songs: [] }),
-      getPref('localDirPath', ''),
+      getPrefString('localDirPath', ''),
     ]);
     library.songs = Array.isArray(index && index.songs) ? (index.songs as LocalSong[]) : [];
     library.dirPath = (index && index.dirPath) || dir || '';

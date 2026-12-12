@@ -261,8 +261,10 @@ async function openLoginWindow(platform, parentWindow) {
           loginWin.close();
           resolve({
             success: true,
+            // Cookie 只在主进程内流转（open-login-window 会立即加密写入
+            // cookieStore 并交给 api），不再附带逐条 value 的 cookies 数组：
+            // 回包会经 contextBridge 进渲染层，渲染层没有任何使用场景。
             cookie: cookieStr,
-            cookies: allCookies.map(c => ({ name: c.name, domain: c.domain, value: c.value })),
           });
         }
       } catch (e) {

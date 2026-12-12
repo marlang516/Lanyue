@@ -36,6 +36,7 @@ import { createColdSwitch } from '../core/coldSwitch';
 import { createOpeningSlot } from '../core/openingSlot';
 import {
   awaitWithin,
+  firstPlayDeadlineMs,
   humanPlayFailure,
   playingSourceId,
   SWITCH_TIMEOUT_ERROR,
@@ -43,7 +44,7 @@ import {
   switchSourceOptions,
 } from '../core/playerSourceBadge';
 import { call, callSafe } from '../core/bridge';
-import { getPref, getPrefBool, setPref } from '../core/prefs';
+import { getPrefBool, getPrefNumber, getPrefString, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
 import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
@@ -131,10 +132,10 @@ const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
   const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere] = await Promise.all([
-    getPref('quality', 'standard'),
-    getPref('playerVolume', 0.8),
-    getPref('playbackRate', 1),
-    getPref(CROSSFADE_PREF_KEY, 0),
+    getPrefString('quality', 'standard'),
+    getPrefNumber('playerVolume', 0.8),
+    getPrefNumber('playbackRate', 1),
+    getPrefNumber(CROSSFADE_PREF_KEY, 0),
     getPrefBool(HANDOFF_PREF_KEY, false),
     getPrefBool(COVER_PARTICLES_PREF_KEY, false),
     getPrefBool(SPECTRUM_ATMOSPHERE_PREF_KEY, false),
@@ -1217,10 +1218,12 @@ async function playPreparedOrCold(
         : resolvePlayable(s, quality);
       // 换源时取流可能停在候选 DNS / getUrl 上，IPC 永远不回来。
       // 到期就当这次没换上，原来的元素还没被换掉，接着听。
+      // 首播同样要截止：裸 await 会让 loading 永真，暂停与换源都被守卫挡住。
+      // 两者共用同一条超时文案（humanPlayFailure 会反查回 toast.noSource）。
       // 取流期间音质变了就作废这一轮，按新音质重取，免得元素键还挂在旧音质上。
       resolved = switching
         ? await awaitWithin(pending, switchSourceDeadlineMs(), { error: SWITCH_TIMEOUT_ERROR })
-        : await pending;
+        : await awaitWithin(pending, firstPlayDeadlineMs(), { error: SWITCH_TIMEOUT_ERROR });
       if (reqId !== _reqSeq) return false;
       if (player.quality === quality) break;
     }

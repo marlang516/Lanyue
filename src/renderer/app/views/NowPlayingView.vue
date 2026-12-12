@@ -14,6 +14,16 @@ import SpectrumAtmosphereLayer from '../components/player/SpectrumAtmosphereLaye
 import Icon from '../components/common/Icon.vue';
 
 const progressPct = computed(() => pct(player.progress, player.duration));
+
+/**
+ * 背景封面只接受 http(s) 与 data:image：远端 cover 未校验就拼进 CSS url()，
+ * 含引号/换行会让整条声明失效，`javascript:` 等形态也不该进样式（m-25）。
+ */
+const coverStyle = computed(() => {
+  const cover = player.current?.cover;
+  if (typeof cover !== 'string' || !/^(https?:\/\/|data:image\/)/i.test(cover)) return {};
+  return { backgroundImage: `url("${cover.replace(/["'\\\n\r]/g, encodeURIComponent)}")` };
+});
 const nowEl = ref<HTMLElement | null>(null);
 
 useModalAccessibility(() => player.fullscreen, nowEl, close);
@@ -83,7 +93,7 @@ async function onDownload() {
         v-if="player.fullscreen" ref="nowEl" class="now" role="dialog" aria-modal="true"
         :aria-label="t('player.nowPlaying')" tabindex="-1" @click="onRootClick"
       >
-        <div class="bg" :style="player.current?.cover ? { backgroundImage: `url(${player.current.cover})` } : {}"></div>
+        <div class="bg" :style="coverStyle"></div>
         <div class="veil"></div>
         <CoverDustLayer v-if="player.coverParticles" surface="fullscreen" />
         <SpectrumAtmosphereLayer v-if="player.spectrumAtmosphere" surface="fullscreen" />

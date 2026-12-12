@@ -75,7 +75,7 @@ test('前缀碰撞：C:\\MusicX 不在 C:\\Music 沙箱内（词法判定不许�
   assert.strictEqual(ad.isApprovedDir(path.join(b, 'x.mp3')), false);
 });
 
-test('符号链接绕过：批准目录内的链接指向外部 ⇒ 判否（审计 P1 的核心）', () => {
+test('符号链接绕过：批准目录内的链接指向外部 ⇒ 判否（审计 P1 的核心）', (t) => {
   const ad = freshApprovedDirs();
   const base = track(tmpDir('ad-link-base-'));
   const secret = track(tmpDir('ad-link-out-'));
@@ -83,7 +83,9 @@ test('符号链接绕过：批准目录内的链接指向外部 ⇒ 判否（审
 
   const link = path.join(base, 'link');
   if (!tryLink(secret, link)) {
-    assert.ok(true, '当前平台/权限不支持创建目录链接，跳过');
+    // 用 t.skip 而不是 assert.ok(true)：后者会把「没跑」记成「通过」，
+    // TAP 里也看不出这条 P0 判据本轮是否真的被执行过（2026-12-12 评审 M-10）。
+    t.skip('当前平台/权限不支持创建目录链接，未执行本次逃逸验证');
     return;
   }
   ad.approve(base);
@@ -97,13 +99,13 @@ test('符号链接绕过：批准目录内的链接指向外部 ⇒ 判否（审
   assert.strictEqual(ad.isApprovedDir(link), false, '链接目录本身同样不该放行');
 });
 
-test('符号链接：批准的是链接本身时，只认用户给出的那一形态（单向，宁严勿宽）', () => {
+test('符号链接：批准的是链接本身时，只认用户给出的那一形态（单向，宁严勿宽）', (t) => {
   const ad = freshApprovedDirs();
   const real = track(tmpDir('ad-real-'));
   const parent = track(tmpDir('ad-parent-'));
   const link = path.join(parent, 'alias');
   if (!tryLink(real, link)) {
-    assert.ok(true, '当前平台/权限不支持创建目录链接，跳过');
+    t.skip('当前平台/权限不支持创建目录链接，未执行本次单向判定验证');
     return;
   }
   ad.approve(link);

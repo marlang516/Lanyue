@@ -41,14 +41,30 @@ function makeApiMethod(ipcChannel) {
   return (...args) => ipcRenderer.invoke(ipcChannel, ...args).then(unwrap);
 }
 
-const _musicApiBase = {
-  invoke(channel, ...args) {
-    if (SAFE_CHANNELS_INVOKE.has(channel)) {
-      return ipcRenderer.invoke(channel, ...args).then(unwrap);
-    }
+/**
+ * 固定通道也要过白名单：miniAPI / window* / version 曾直接调 ipcRenderer，
+ * 绕过了「通道由契约派生」这条纪律（n-6）。这里统一收口，固定通道只是
+ * 白名单里的普通成员，不再是例外。
+ */
+function guardedInvoke(channel, ...args) {
+  if (!SAFE_CHANNELS_INVOKE.has(channel)) {
     logger.warn('[preload] 未授权的 IPC 通道:', channel);
-  },
-  get version() { return ipcRenderer.invoke('get-version').then(unwrap); },
+    return Promise.reject(new Error(`未授权的 IPC 通道: ${channel}`));
+  }
+  return ipcRenderer.invoke(channel, ...args).then(unwrap);
+}
+
+function guardedSend(channel, ...args) {
+  if (!SAFE_CHANNELS_SEND.has(channel)) {
+    logger.warn('[preload] 未授权的 IPC 通道:', channel);
+    return;
+  }
+  ipcRenderer.send(channel, ...args);
+}
+
+const _musicApiBase = {
+  invoke: guardedInvoke,
+  get version() { return guardedInvoke('get-version'); },
 };
 
 // 从 METHODS 批量生成调用方法（渲染层 camelCase → 契约通道）
@@ -76,36 +92,21 @@ contextBridge.exposeInMainWorld('ipcRenderer', {
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
-  invoke(channel, ...args) {
-    if (SAFE_CHANNELS_INVOKE.has(channel)) {
-      return ipcRenderer.invoke(channel, ...args).then(unwrap);
-    }
-    logger.warn('[preload] 未授权的 IPC 通道:', channel);
-  },
-  send(channel) {
-    if (SAFE_CHANNELS_SEND.has(channel)) {
-      ipcRenderer.send(channel);
-    } else {
-      logger.warn('[preload] 未授权的 IPC 通道:', channel);
-    }
-  },
+  invoke: guardedInvoke,
+  send: guardedSend,
 });
 
 contextBridge.exposeInMainWorld('miniAPI', {
-  send(channel, ...args) {
-    if (SAFE_CHANNELS_SEND.has(channel)) {
-      ipcRenderer.send(channel, ...args);
-    }
-  },
+  send: guardedSend,
   on(channel, callback) {
     if (!SAFE_CHANNELS_RECEIVE.has(channel)) return () => {};
     const handler = (_, data) => callback(data);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
-  windowClose() { ipcRenderer.send('window-close'); },
-  windowMinimize() { ipcRenderer.send('window-minimize'); },
-  windowMaximize() { ipcRenderer.send('window-maximize'); },
-  get version() { return ipcRenderer.invoke('get-version').then(unwrap); },
-  getVersion() { return ipcRenderer.invoke('get-version').then(unwrap); },
+  windowClose() { guardedSend('window-close'); },
+  windowMinimize() { guardedSend('window-minimize'); },
+  windowMaximize() { guardedSend('window-maximize'); },
+  get version() { return guardedInvoke('get-version'); },
+  getVersion() { return guardedInvoke('get-version'); },
 });

@@ -65,13 +65,24 @@ function register() {
     }
   });
 
+  // 渲染层回包必须剔除凭据：Cookie 只留在主进程（加密落盘 + api.updateCookie），
+  // 渲染层没有任何使用场景。open-login-window 的返回值会经 preload 进 contextBridge，
+  // 把 cookie/cookies 带出去等于把三平台账号凭据交给渲染层。
+  function publicLoginResult(result) {
+    if (!result || typeof result !== 'object') return result;
+    const { cookie, cookies, ...rest } = result;
+    void cookie;
+    void cookies;
+    return rest;
+  }
+
   // 打开登录子窗口
   handle('open-login-window', async (_, platform) => {
     try {
       const result = await openLoginWindow(platform, getMainWindow());
       if (result.success && result.cookie) {
         if (!cookieStore.set(platform, result.cookie)) {
-          return { ...result, saved: false, error: SECRET_STORAGE_UNAVAILABLE };
+          return { ...publicLoginResult(result), saved: false, error: SECRET_STORAGE_UNAVAILABLE };
         }
         api.updateCookie(platform, result.cookie);
         const verify = await api.verifyCookie(platform, result.cookie);
@@ -84,9 +95,9 @@ function register() {
             verify.cookieRefreshed = true;
           }
         }
-        return { ...result, saved: true, verify };
+        return { ...publicLoginResult(result), saved: true, verify };
       }
-      return result;
+      return publicLoginResult(result);
     } catch (e) {
       return { success: false, error: e.message };
     }

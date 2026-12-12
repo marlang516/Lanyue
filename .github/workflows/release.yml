@@ -62,12 +62,16 @@ jobs:
 
       - id: check
         name: 版本必须三方一致（tag / package.json / package-lock.json）
+        # 输入值经 env 传入、脚本里用引号变量：直接 `${{ }}` 插值进 shell 时，
+        # 输入里的引号/反引号会闭合字符串并执行命令（m-18）。
+        env:
+          TAG_INPUT: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           # workflow_dispatch 时 ref 不是 tag，从 inputs 取
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
+            TAG="$TAG_INPUT"
           fi
           # 显式向远端复核 tag 存在（checkout 的 ref 已钉到该 tag；tag 不存在时 checkout
           # 本身也会失败，这里把「发版必须基于真实 tag」这条不变量在脚本里统一断言一次）。
@@ -184,10 +188,16 @@ jobs:
           status=$?
           set -e
           echo "$out"
+          # 退出码 2 = 审计数据不可用（registry 未实现端点 / 网络故障 / 返回残缺 JSON）。
+          # CI 可以告警放行，发版不接受「没扫过就发」：Release 必须完成过漏洞扫描。
+          if [ "$status" -eq 2 ]; then
+            echo "::error::本次 npm audit 未取得数据（退出码 2），发版要求完成过漏洞扫描；请在官方 registry 下重跑 npm run audit:deps"
+            exit 2
+          fi
           if [ "$status" -ne 0 ] && echo "$out" | grep -qiE \
-            'audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
-            echo "::warning::npm audit 端点不可用（registry 未实现 audit 端点或网络故障），本次跳过；漏洞扫描需在官方 registry 下重跑"
-            exit 0
+            'AUDIT_UNVERIFIED|audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
+            echo "::error::npm audit 端点不可用，发版要求完成过漏洞扫描；请排查 registry/网络后重跑"
+            exit 2
           fi
           exit "$status"
 
@@ -358,7 +368,7 @@ jobs:
           # 预发布由版本形态决定（verify-version 的 channel 输出）：
           # 写死 false 会让 vX.Y.Z-beta.N 也被 publish 成稳定版，
           # 自动更新随即把它推给所有已装用户 —— 预发布就没有意义了。
-          prerelease: ${{ needs.verify-version.outputs.channel == 'prerelease' }}}
+          prerelease: ${{ needs.verify-version.outputs.channel == 'prerelease' }}
           files: assets/*
 
       - name: 输出下一步操作提示

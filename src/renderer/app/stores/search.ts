@@ -12,7 +12,7 @@ import type { Song, SongLike } from '../core/song';
 import { toast, errText } from '../core/toast';
 import { platformName, rememberPlatformNames } from '../core/format';
 import { t, getLang } from '../core/i18n';
-import { getPref } from '../core/prefs';
+import { getPref, getPrefString } from '../core/prefs';
 import { appendToQueue } from './player';
 import type {
   AddQueueResult,
@@ -332,7 +332,7 @@ export async function downloadSongs(list: unknown): Promise<DownloadOutcome> {
   if (!songs.length) return { queued: 0, skipped: 0 };
   const [saveDir, quality] = await Promise.all([
     getPref('saveDir', null),
-    getPref('quality', 'standard'),
+    getPrefString('quality', 'standard'),
   ]);
   let queued = 0;
   let skipped = 0;

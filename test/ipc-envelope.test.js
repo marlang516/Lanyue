@@ -87,7 +87,9 @@ test('preload 每个 ipcRenderer.invoke 出口都接 unwrap（源码扫描）', 
   const src = fs.readFileSync(path.join(__dirname, '../src/main/preload.js'), 'utf8');
   const invokes = src.match(/ipcRenderer\.invoke\(/g) || [];
   const unwraps = src.match(/\.then\(unwrap\)/g) || [];
-  assert.ok(invokes.length >= 6, `预期至少 6 个 invoke 出口，实得 ${invokes.length}`);
+  // 出口已收口到 guardedInvoke（n-6）：数量从「>=6 处各自解包」变成「一处统一解包」。
+  // 断言随之改成「至少一处 + 解包数与调用数相等」，继续守住「不许有裸 invoke」。
+  assert.ok(invokes.length >= 1, `预期至少 1 个 invoke 出口，实得 ${invokes.length}`);
   assert.strictEqual(unwraps.length, invokes.length,
     'preload 中每个 ipcRenderer.invoke 都必须 .then(unwrap)，否则渲染层会看到信封泄漏');
   assert.match(src, /contract\.envKey/, 'preload 必须从契约 argv 派生 envKey，不得硬编码第二份事实');

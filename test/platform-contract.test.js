@@ -151,7 +151,7 @@ test('派生：平台顺序 == 冻结顺序（顺序决定聚合权重与 UI 排
   assert.deepStrictEqual(reg.getIds(), FROZEN_ORDER);
 });
 
-test('派生：探针源 == 全部 9 个平台', () => {
+test('派生：探针源 == 全部 8 个平台', () => {
   assert.deepStrictEqual(sorted(reg.getProbeSources()), sorted(ALL_IDS));
 });
 

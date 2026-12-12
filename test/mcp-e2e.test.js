@@ -39,7 +39,7 @@ Module._load = function interceptedLoad(request, parent, isMain) {
   if (request === 'electron') {
     return {
       ipcMain: { handle: () => {}, on: () => {} },
-      app: { getPath: (name) => (name === 'userData' ? userDataDir : musicDir), getVersion: () => '1.0.36' },
+      app: { getPath: (name) => (name === 'userData' ? userDataDir : musicDir), getVersion: () => require('../package.json').version },
       safeStorage: {
         isEncryptionAvailable: () => true,
         encryptString: (s) => Buffer.from(s, 'utf8'),
@@ -93,7 +93,7 @@ async function boot({ callTool = fakeCallTool } = {}) {
   const pending = [];
   const handler = createMcpHandler({
     tools: toolsFromContract(),
-    serverVersion: '1.0.36',
+    serverVersion: require('../package.json').version,
     source: 'agent',
     onCall: (e) => { pending.push(audit.record(e)); },
     callTool: async (channel, args) => {

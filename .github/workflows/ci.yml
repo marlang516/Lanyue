@@ -86,8 +86,14 @@ jobs:
           status=$?
           set -e
           echo "$out"
+          # 退出码 2 = 审计数据不可用。CI 不因基础设施故障变红，但必须明确告知
+          # 「本次提交没扫过」；发版侧同一命令按失败处理（见 release.yml）。
+          if [ "$status" -eq 2 ]; then
+            echo "::warning::本次 npm audit 未取得数据（退出码 2），本次提交未完成漏洞扫描；发版前必须在官方 registry 下重跑 npm run audit:deps"
+            exit 0
+          fi
           if [ "$status" -ne 0 ] && echo "$out" | grep -qiE \
-            'audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
+            'AUDIT_UNVERIFIED|audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
             echo "::warning::npm audit 端点不可用（registry 未实现 audit 端点或网络故障），本次跳过；漏洞扫描需在官方 registry 下重跑"
             exit 0
           fi
@@ -264,7 +270,8 @@ jobs:
       # 产物留存：运行期失败可能来自 exe / dll / resources 任一层，只上传 app.asar
       # 不足以复现，因此保留完整解包目录。
       - name: Upload artifact
-        if: always()
+        # 只在失败时留存：成功构建的完整解包目录没必要让 PR 侧下载（n-4）。
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: win-unpacked-${{ github.sha }}

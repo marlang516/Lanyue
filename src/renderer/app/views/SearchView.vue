@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import {
   search, initSearch, doSearch, setType, setSource, cycleSort,
   toggleSelect, toggleSelectAll, selectedCount, visibleSongs, detailSongs,
@@ -22,6 +22,8 @@ const kwInput = ref(search.keyword || '');
 const showHistory = ref(false);
 const inputEl = ref<HTMLInputElement | null>(null);
 let blurTimer: ReturnType<typeof setTimeout> | undefined;
+// 切路由后失焦定时器仍可能挂起，向已卸载组件的 ref 赋值（m-23）。
+onBeforeUnmount(() => clearTimeout(blurTimer));
 
 /** 搜索类型：标签走语言包，整表随语言切换重算 */
 const TYPES = computed(() => [

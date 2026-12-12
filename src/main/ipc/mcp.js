@@ -102,7 +102,9 @@ function _status() {
     running: !!(_server && _server.listening),
     rateLimited: _rateLimited,
     port: _getPort(),
-    token: secretStore.decrypt(prefs.get('mcpToken') || '') || '',
+    // 只回「有没有令牌」这一位：明文令牌留在主进程，接入片段由主进程拼好
+    // 交给用户复制；渲染层没有任何使用它的场景（m-4，与 get-cookies 脱敏同口径）。
+    hasToken: !!(secretStore.decrypt(prefs.get('mcpToken') || '') || ''),
     url: `http://127.0.0.1:${_getPort()}/mcp`,
   };
 }
