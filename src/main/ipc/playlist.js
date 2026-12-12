@@ -1,1 +1,302 @@
-/**\n * 用户歌单 IPC\n *\n * 注册：get-user-playlists / save-user-playlist / delete-user-playlist /\n *       add-to-user-playlist / remove-from-user-playlist\n *\n * 持久化到 userData/prefs.json\n \n * 构造注入：register(deps = {})，deps.domain 为业务函数集，\n * deps.infra 为 {prefs, api, cookie, trash} 适配器。\n /\n\nconst logger = require('../../utils/logger');\nconst { aggregateAcrossSources, pickRepresentative, orderMergedResults, songKey: aggSongKey, SOURCE_FETCH_LIMIT } = require('../../utils/crossSourceAggregate');\nconst { handle } = require('./register');\n// 常量与 songKey 的唯一事实来源是 domain 层（纯函数模块，零外部依赖）。\n// 顶层静态 require：路径写错会在加载期直接抛 MODULE_NOT_FOUND，\n// 不会再被 catch 吞成「再导出从未生效」的静默失败。\nconst playlistDomain = require('./playlist/domain');\nconst { migrateLocalSongIds, localTrackId } = require('../../shared/localTrackId.mjs');\nconst tombstoneStore = require('../tombstoneStore');\nconst { playlistSongKey } = require('../../utils/syncTombstones');\n\nfunction register(deps = {}) {\n  const domain = deps.domain;\n  const infra = deps.infra;\n  if (!domain) throw new Error('playlist.register: 缺少 domain');\n  if (!infra) throw new Error('playlist.register: 缺少 infra');\n\n  const prefs = infra.prefs;\n  const trashMod = infra.trash;\n  const cookie = infra.cookie;\n\n  const FAVORITES_ID = domain.FAVORITES_ID;\n  const TRASH_KEY = domain.TRASH_KEY;\n\n  // 启动即清过期回收站条目（30 天 TTL，规则在 utils/playlistTrash.js 一家管）\n  // prefs 适配器可能暴露 getTrash；回退到直接 prefs.get\n  const _trashArr = (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);\n  const { trash: alive, purged } = trashMod.purgeExpired(_trashArr, Date.now());\n  if (purged.length) {\n    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(alive); else prefs.set(TRASH_KEY, alive);\n  }\n\n  function _trash() {\n    return (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);\n  }\n  function _saveTrash(t) {\n    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(t); else prefs.set(TRASH_KEY, t);\n  }\n  function _loadPlaylists() {\n    const raw = (typeof prefs.loadUserPlaylists === 'function') ? prefs.loadUserPlaylists() : (prefs.get('userPlaylists') || []);\n    // 旧形状本地行（id=路径）读出即升为哈希 id，迁移结果随下次写回落盘\n    return migrateLocalSongIds(raw).playlists;\n  }\n  function _savePlaylists(p) {\n    if (typeof prefs.saveUserPlaylists === 'function') prefs.saveUserPlaylists(p); else prefs.set('userPlaylists', p);\n  }\n\n  // 只给真正从歌单里消失的歌记墓碑。键不安全则跳过：留着，不误删。\n  function _noteRemovedSongs(playlistId, beforeSongs, afterSongs) {\n    const left = new Set((afterSongs || []).map(s => domain.songKey(s)));\n    for (const s of beforeSongs || []) {\n      if (!s || left.has(domain.songKey(s))) continue;\n      const key = playlistSongKey(playlistId, s.id, s.source);\n      if (key) tombstoneStore.recordTombstoneFor('playlistSongs', key);\n    }\n  }\n\n  function noteAddedSongs(playlistId, songs) {\n    for (const s of songs || []) {\n      const key = playlistSongKey(playlistId, s && s.id, s && s.source);\n      if (key) tombstoneStore.clearTombstoneFor('playlistSongs', key);\n    }\n  }\n\n  // 获取所有用户歌单；支持 opts.trash —— 带 {trash:true} 返回回收站视图\n  handle('get-user-playlists', (, opts) => {\n    if (opts && opts.trash) return trashMod.trashView(_trash(), Date.now());\n    const playlists = domain.ensureFavorites(_loadPlaylists());\n    // ensureFavorites 可能新增收藏歌单，需写回\n    savePlaylists(playlists);\n    return playlists;\n  });\n\n  // 保存歌单（新建或更新）\n  handle('save-user-playlist', (, playlist) => {\n    if (!playlist || !playlist.name) return { success: false, error: '歌单名称不能为空' };\n    const playlists = domain.ensureFavorites(_loadPlaylists());\n    const now = Date.now();\n\n    if (playlist.id) {\n      // 更新已有歌单\n      const idx = playlists.findIndex(p => p && p.id === playlist.id);\n      if (idx >= 0) {\n        const prev = playlists[idx];\n        const next = { ...prev, ...playlist, updatedAt: now };\n        playlists[idx] = next;\n        // 整份保存若少了歌，和「移除」同一条墓碑；新出现的歌视为重新加入。\n        if (Array.isArray(playlist.songs)) {\n          _noteRemovedSongs(playlist.id, prev.songs, next.songs);\n          const beforeKeys = new Set((prev.songs || []).map(s => domain.songKey(s)));\n          const added = (next.songs || []).filter(s => s && !beforeKeys.has(domain.songKey(s)));\n          _noteAddedSongs(playlist.id, added);\n        }\n        _savePlaylists(playlists);\n        // 歌单已在列表中 ⇒ 回收站里那份陈旧条目顺手清掉\n        const tr0 = _trash();\n        const rr0 = trashMod.trashRestore(playlists, tr0, playlist);\n        if (rr0.trash.length !== tr0.length) _saveTrash(rr0.trash);\n        return { success: true, playlist: playlists[idx] };\n      }\n      // 带 id 却不在列表 —— 可能是"撤销删除"\n      const rr = trashMod.trashRestore(playlists, _trash(), playlist);\n      if (rr.restored) {\n        _saveTrash(rr.trash);\n        _savePlaylists(rr.playlists);\n        // 恢复 = 撤销删除：墓碑必须一起撤销，否则下次同步又会被删掉\n        tombstoneStore.clearTombstoneFor('playlists', String(playlist.id));\n        return { success: true, playlist: rr.restored, restored: true };\n      }\n    }\n\n    // 新建歌单\n    const res = domain.savePlaylist(playlists, playlist);\n    if (!res.success) {\n      // notFound 信号：带 id 却不在列表 ⇒ 先试回收站（撤销删除 / 恢复）\n      if (res.notFound) {\n        const rr = trashMod.trashRestore(playlists, _trash(), playlist);\n        if (rr.restored) {\n          _saveTrash(rr.trash);\n          _savePlaylists(rr.playlists);\n          return { success: true, playlist: rr.restored, restored: true };\n        }\n        // notFound 且回收站也没有 ⇒ 旧实现会丢掉这个陌生 id 直接新建\n        // （导入 / 跨机恢复场景依赖此行为），复刻之：剔掉 id 再走一次新建分支。\n        const rest = { ...playlist };\n        delete rest.id;\n        const fresh = domain.savePlaylist(playlists, rest);\n        if (fresh.success) {\n          _savePlaylists(fresh.playlists);\n          return { success: true, playlist: fresh.playlist };\n        }\n        return fresh;\n      }\n      return res;\n    }\n    savePlaylists(res.playlists);\n    return { success: true, playlist: res.playlist };\n  });\n\n  // 删除歌单（硬删改挪回收站，5 秒内可撤销、30 天内可恢复）\n  handle('delete-user-playlist', (, playlistId) => {\n    if (!playlistId) return { success: false, error: '缺少歌单ID' };\n    const playlists = domain.ensureFavorites(_loadPlaylists());\n    const pl = playlists.find(p => p && p.id === playlistId);\n    if (pl && pl.system) return { success: false, error: '收藏歌单不能删除' };\n\n    // 列表里没有、回收站里倒是有 ⇒ 彻底删除\n    if (!pl) {\n      const pr = trashMod.trashPurge(_trash(), playlistId);\n      if (!pr.purged) return { success: false, error: '歌单不存在' };\n      _saveTrash(pr.trash);\n      // 永久删除：墓碑保留（回收站里的旧快照也不再把它带回来）\n      tombstoneStore.recordTombstoneFor('playlists', String(playlistId));\n      return { success: true, purged: true };\n    }\n\n    const res = trashMod.trashRemove(playlists, _trash(), playlistId, Date.now());\n    if (!res.removed) return { success: false, error: '歌单不存在' };\n    _savePlaylists(res.playlists);\n    saveTrash(res.trash);\n    // 进回收站即记墓碑：其它设备的旧快照不能把它同步回来\n    tombstoneStore.recordTombstoneFor('playlists', String(playlistId));\n    return { success: true };\n  });\n\n  // 添加歌曲到歌单\n  handle('add-to-user-playlist', (, playlistId, song) => {\n    if (!playlistId || !song) return { success: false, error: '参数不完整' };\n    const playlists = _loadPlaylists() || [];\n    const res = domain.addToPlaylist(playlists, playlistId, song);\n    if (!res.success) return res;\n    if (res.skipped) return { success: true, skipped: true };\n    _noteAddedSongs(playlistId, [song]);\n    savePlaylists(res.playlists);\n    return { success: true, playlist: res.playlist };\n  });\n\n  // 从歌单移除歌曲\n  handle('remove-from-user-playlist', (, playlistId, songId, source) => {\n    if (!playlistId || !songId) return { success: false, error: '参数不完整' };\n    const playlists = domain.ensureFavorites(_loadPlaylists());\n    const before = playlists.find(p => p && p.id === playlistId);\n    const res = domain.removeFromPlaylist(playlists, playlistId, songId, source);\n    if (!res.success) return res;\n    _noteRemovedSongs(playlistId, before && before.songs, res.playlist.songs);\n    savePlaylists(res.playlists);\n    return { success: true, playlist: res.playlist };\n  });\n\n  // 红心收藏：在收藏歌单中按 source+id 增删切换\n  handle('toggle-favorite', (, source, songId, song) => {\n    if (!songId || !song || typeof song !== 'object') {\n      return { success: false, error: '参数不完整' };\n    }\n    const playlists = domain.ensureFavorites(_loadPlaylists());\n    const beforeFav = playlists.find(p => p && p.id === FAVORITES_ID);\n    const res = domain.toggleFavorite(playlists, source, songId, song);\n    if (!res.success) return res;\n    if (res.favorited) _noteAddedSongs(FAVORITES_ID, [{ id: songId, source }]);\n    else _noteRemovedSongs(FAVORITES_ID, beforeFav && beforeFav.songs, res.playlist.songs);\n    savePlaylists(res.playlists);\n    return { success: true, favorited: res.favorited, playlist: res.playlist };\n  });\n\n  // ── 跨源聚合 ─────────────────────────────────────────────\n  handle('aggregate-cross-source', async (, opts) => {\n    const o = (opts && typeof opts === 'object' && !Array.isArray(opts)) ? opts : {};\n    const mark = o.markDuplicates !== false;\n    const includeLocal = o.includeLocal === true;\n    const orderMerged = o.orderMerged === true;\n\n    const playlists = _loadPlaylists() || [];\n    const fav = playlists.find((p) => p && p.id === FAVORITES_ID);\n\n    const groups = [];\n    const failed = [];\n    / @type {Object<string, number>} */\n    const fetched = {};\n\n    const wantSources = Array.isArray(o.sources) && o.sources.length\n      ? o.sources.map((x) => String(x || '').trim()).filter(Boolean)\n      : null;\n\n    if (Array.isArray(o.playlists) && o.playlists.length) {\n      for (const t of o.playlists) {\n        const src = String((t && t.source) || '').trim();\n        const pid = String((t && t.id) || '').trim();\n        if (!src || !pid) continue;\n        if (wantSources && !wantSources.includes(src)) continue;\n        try {\n          const songs = await infra.api.getPlatformPlaylistSongs(src, pid);\n          groups.push({ source: src, songs: Array.isArray(songs) ? songs : [] });\n          fetched[src] = SOURCE_FETCH_LIMIT;\n        } catch (e) {\n          logger.warn('[aggregate] 拉取歌单失败，降级为空:', src, e && e.message);\n          groups.push({ source: src, songs: [] });\n          failed.push(src);\n        }\n      }\n    } else {\n      const bySource = new Map();\n      for (const s of (fav && Array.isArray(fav.songs) ? fav.songs : [])) {\n        if (!s || !s.source) continue;\n        if (wantSources && !wantSources.includes(s.source)) continue;\n        let arr = bySource.get(s.source);\n        if (!arr) { arr = []; bySource.set(s.source, arr); }\n        arr.push(s);\n      }\n      for (const [src, songs] of bySource) groups.push({ source: src, songs });\n    }\n\n    let localGroup = null;\n    if (includeLocal) {\n      try {\n        const { loadIndex } = require('../../utils/libraryIndex');\n        const idx = await loadIndex();\n        const localSongs = ((idx && Array.isArray(idx.songs)) ? idx.songs : [])\n          .filter((f) => f && f.filePath)\n          .map((f) => ({\n            source: 'local',\n            id: localTrackId(f.filePath),\n            filePath: f.filePath,\n            title: f.title || f.fileName || '',\n            artist: f.artist || '',\n            album: f.album || '',\n            cover: f.cover || undefined,\n            duration: Number(f.durationMs) > 0 ? Number(f.durationMs) : 0,\n          }));\n        localGroup = { source: 'local', songs: localSongs };\n      } catch (e) {\n        logger.warn('[aggregate] 本地曲库组加载失败，跳过:', e && e.message);\n        failed.push('local');\n      }\n    }\n\n    const merged = aggregateAcrossSources(\n      localGroup ? [localGroup, ...groups] : groups,\n      { markDuplicates: mark, fetched }\n    );\n\n    const clusters = new Map();\n    for (const s of merged.songs) {\n      if (!s._crossSource || !Array.isArray(s._dupOf)) continue;\n      const k = [...s._dupOf, aggSongKey(s)].sort().join('|');\n      if (!clusters.has(k)) clusters.set(k, []);\n      clusters.get(k).push(s);\n    }\n\n    const loggedIn = new Set(cookie.getLoggedInSources());\n\n    const prefer = includeLocal ? ['local'] : null;\n\n    for (const members of clusters.values()) {\n      const rep = pickRepresentative(members, loggedIn, prefer);\n      if (!rep) continue;\n      const repKey = aggSongKey(rep);\n      for (const s of members) {\n        s._primary = aggSongKey(s) === repKey;\n      }\n      if (members.some((m) => m.source === 'local')) {\n        for (const m of members) m._hasLocal = true;\n      }\n    }\n\n    if (orderMerged) {\n      merged.songs = orderMergedResults(merged.songs, loggedIn, prefer);\n    }\n\n    return { ...merged, failed };\n  });\n}\n\nmodule.exports = {\n  register,\n  FAVORITES_ID: playlistDomain.FAVORITES_ID,\n  FAVORITES_NAME: playlistDomain.FAVORITES_NAME,\n  TRASH_KEY: playlistDomain.TRASH_KEY,\n  songKey: playlistDomain.songKey,\n};\n
+/**
+ * 用户歌单 IPC
+ *
+ * 注册：get-user-playlists / save-user-playlist / delete-user-playlist /
+ *       add-to-user-playlist / remove-from-user-playlist
+ *
+ * 持久化到 userData/prefs.json
+ *
+ * 构造注入：register(deps = {})，deps.domain 为业务函数集，
+ * deps.infra 为 {prefs, api, cookie, trash} 适配器。
+ */
+
+const logger = require('../../utils/logger');
+const { aggregateAcrossSources, pickRepresentative, orderMergedResults, songKey: aggSongKey, SOURCE_FETCH_LIMIT } = require('../../utils/crossSourceAggregate');
+const { handle } = require('./register');
+const playlistDomain = require('./playlist/domain');
+const { migrateLocalSongIds, localTrackId } = require('../../shared/localTrackId.mjs');
+const tombstoneStore = require('../tombstoneStore');
+const { playlistSongKey } = require('../../utils/syncTombstones');
+
+function register(deps = {}) {
+  const domain = deps.domain;
+  const infra = deps.infra;
+  if (!domain) throw new Error('playlist.register: 缺少 domain');
+  if (!infra) throw new Error('playlist.register: 缺少 infra');
+
+  const prefs = infra.prefs;
+  const trashMod = infra.trash;
+  const cookie = infra.cookie;
+
+  const FAVORITES_ID = domain.FAVORITES_ID;
+  const TRASH_KEY = domain.TRASH_KEY;
+
+  const _trashArr = (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);
+  const { trash: alive, purged } = trashMod.purgeExpired(_trashArr, Date.now());
+  if (purged.length) {
+    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(alive); else prefs.set(TRASH_KEY, alive);
+  }
+
+  function _trash() {
+    return (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);
+  }
+  function _saveTrash(t) {
+    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(t); else prefs.set(TRASH_KEY, t);
+  }
+  function _loadPlaylists() {
+    const raw = (typeof prefs.loadUserPlaylists === 'function') ? prefs.loadUserPlaylists() : (prefs.get('userPlaylists') || []);
+    return migrateLocalSongIds(raw).playlists;
+  }
+  function _savePlaylists(p) {
+    if (typeof prefs.saveUserPlaylists === 'function') prefs.saveUserPlaylists(p); else prefs.set('userPlaylists', p);
+  }
+
+  function _noteRemovedSongs(playlistId, beforeSongs, afterSongs) {
+    const left = new Set((afterSongs || []).map(s => domain.songKey(s)));
+    for (const s of beforeSongs || []) {
+      if (!s || left.has(domain.songKey(s))) continue;
+      const key = playlistSongKey(playlistId, s.id, s.source);
+      if (key) tombstoneStore.recordTombstoneFor('playlistSongs', key);
+    }
+  }
+
+  function _noteAddedSongs(playlistId, songs) {
+    for (const s of songs || []) {
+      const key = playlistSongKey(playlistId, s && s.id, s && s.source);
+      if (key) tombstoneStore.clearTombstoneFor('playlistSongs', key);
+    }
+  }
+
+  handle('get-user-playlists', (_, opts) => {
+    if (opts && opts.trash) return trashMod.trashView(_trash(), Date.now());
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    _savePlaylists(playlists);
+    return playlists;
+  });
+
+  handle('save-user-playlist', (_, playlist) => {
+    if (!playlist || !playlist.name) return { success: false, error: '歌单名称不能为空' };
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    const now = Date.now();
+
+    if (playlist.id) {
+      const idx = playlists.findIndex(p => p && p.id === playlist.id);
+      if (idx >= 0) {
+        const prev = playlists[idx];
+        const next = { ...prev, ...playlist, updatedAt: now };
+        playlists[idx] = next;
+        if (Array.isArray(playlist.songs)) {
+          _noteRemovedSongs(playlist.id, prev.songs, next.songs);
+          const beforeKeys = new Set((prev.songs || []).map(s => domain.songKey(s)));
+          const added = (next.songs || []).filter(s => s && !beforeKeys.has(domain.songKey(s)));
+          _noteAddedSongs(playlist.id, added);
+        }
+        _savePlaylists(playlists);
+        const tr0 = _trash();
+        const rr0 = trashMod.trashRestore(playlists, tr0, playlist);
+        if (rr0.trash.length !== tr0.length) _saveTrash(rr0.trash);
+        return { success: true, playlist: playlists[idx] };
+      }
+      const rr = trashMod.trashRestore(playlists, _trash(), playlist);
+      if (rr.restored) {
+        _saveTrash(rr.trash);
+        _savePlaylists(rr.playlists);
+        tombstoneStore.clearTombstoneFor('playlists', String(playlist.id));
+        return { success: true, playlist: rr.restored, restored: true };
+      }
+    }
+
+    const res = domain.savePlaylist(playlists, playlist);
+    if (!res.success) {
+      if (res.notFound) {
+        const rr = trashMod.trashRestore(playlists, _trash(), playlist);
+        if (rr.restored) {
+          _saveTrash(rr.trash);
+          _savePlaylists(rr.playlists);
+          return { success: true, playlist: rr.restored, restored: true };
+        }
+        const rest = { ...playlist };
+        delete rest.id;
+        const fresh = domain.savePlaylist(playlists, rest);
+        if (fresh.success) {
+          _savePlaylists(fresh.playlists);
+          return { success: true, playlist: fresh.playlist };
+        }
+        return fresh;
+      }
+      return res;
+    }
+    _savePlaylists(res.playlists);
+    return { success: true, playlist: res.playlist };
+  });
+
+  handle('delete-user-playlist', (_, playlistId) => {
+    if (!playlistId) return { success: false, error: '缺少歌单ID' };
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    const pl = playlists.find(p => p && p.id === playlistId);
+    if (pl && pl.system) return { success: false, error: '收藏歌单不能删除' };
+
+    if (!pl) {
+      const pr = trashMod.trashPurge(_trash(), playlistId);
+      if (!pr.purged) return { success: false, error: '歌单不存在' };
+      _saveTrash(pr.trash);
+      tombstoneStore.recordTombstoneFor('playlists', String(playlistId));
+      return { success: true, purged: true };
+    }
+
+    const res = trashMod.trashRemove(playlists, _trash(), playlistId, Date.now());
+    if (!res.removed) return { success: false, error: '歌单不存在' };
+    _savePlaylists(res.playlists);
+    _saveTrash(res.trash);
+    tombstoneStore.recordTombstoneFor('playlists', String(playlistId));
+    return { success: true };
+  });
+
+  handle('add-to-user-playlist', (_, playlistId, song) => {
+    if (!playlistId || !song) return { success: false, error: '参数不完整' };
+    const playlists = _loadPlaylists() || [];
+    const res = domain.addToPlaylist(playlists, playlistId, song);
+    if (!res.success) return res;
+    if (res.skipped) return { success: true, skipped: true };
+    _noteAddedSongs(playlistId, [song]);
+    _savePlaylists(res.playlists);
+    return { success: true, playlist: res.playlist };
+  });
+
+  handle('remove-from-user-playlist', (_, playlistId, songId, source) => {
+    if (!playlistId || !songId) return { success: false, error: '参数不完整' };
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    const before = playlists.find(p => p && p.id === playlistId);
+    const res = domain.removeFromPlaylist(playlists, playlistId, songId, source);
+    if (!res.success) return res;
+    _noteRemovedSongs(playlistId, before && before.songs, res.playlist.songs);
+    _savePlaylists(res.playlists);
+    return { success: true, playlist: res.playlist };
+  });
+
+  handle('toggle-favorite', (_, source, songId, song) => {
+    if (!songId || !song || typeof song !== 'object') {
+      return { success: false, error: '参数不完整' };
+    }
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    const beforeFav = playlists.find(p => p && p.id === FAVORITES_ID);
+    const res = domain.toggleFavorite(playlists, source, songId, song);
+    if (!res.success) return res;
+    if (res.favorited) _noteAddedSongs(FAVORITES_ID, [{ id: songId, source }]);
+    else _noteRemovedSongs(FAVORITES_ID, beforeFav && beforeFav.songs, res.playlist.songs);
+    _savePlaylists(res.playlists);
+    return { success: true, favorited: res.favorited, playlist: res.playlist };
+  });
+
+  handle('aggregate-cross-source', async (_, opts) => {
+    const o = (opts && typeof opts === 'object' && !Array.isArray(opts)) ? opts : {};
+    const mark = o.markDuplicates !== false;
+    const includeLocal = o.includeLocal === true;
+    const orderMerged = o.orderMerged === true;
+
+    const playlists = _loadPlaylists() || [];
+    const fav = playlists.find((p) => p && p.id === FAVORITES_ID);
+
+    const groups = [];
+    const failed = [];
+    const fetched = {};
+
+    const wantSources = Array.isArray(o.sources) && o.sources.length
+      ? o.sources.map((x) => String(x || '').trim()).filter(Boolean)
+      : null;
+
+    if (Array.isArray(o.playlists) && o.playlists.length) {
+      for (const t of o.playlists) {
+        const src = String((t && t.source) || '').trim();
+        const pid = String((t && t.id) || '').trim();
+        if (!src || !pid) continue;
+        if (wantSources && !wantSources.includes(src)) continue;
+        try {
+          const songs = await infra.api.getPlatformPlaylistSongs(src, pid);
+          groups.push({ source: src, songs: Array.isArray(songs) ? songs : [] });
+          fetched[src] = SOURCE_FETCH_LIMIT;
+        } catch (e) {
+          logger.warn('[aggregate] 拉取歌单失败，降级为空:', src, e && e.message);
+          groups.push({ source: src, songs: [] });
+          failed.push(src);
+        }
+      }
+    } else {
+      const bySource = new Map();
+      for (const s of (fav && Array.isArray(fav.songs) ? fav.songs : [])) {
+        if (!s || !s.source) continue;
+        if (wantSources && !wantSources.includes(s.source)) continue;
+        let arr = bySource.get(s.source);
+        if (!arr) { arr = []; bySource.set(s.source, arr); }
+        arr.push(s);
+      }
+      for (const [src, songs] of bySource) groups.push({ source: src, songs });
+    }
+
+    let localGroup = null;
+    if (includeLocal) {
+      try {
+        const { loadIndex } = require('../../utils/libraryIndex');
+        const idx = await loadIndex();
+        const localSongs = ((idx && Array.isArray(idx.songs)) ? idx.songs : [])
+          .filter((f) => f && f.filePath)
+          .map((f) => ({
+            source: 'local',
+            id: localTrackId(f.filePath),
+            filePath: f.filePath,
+            title: f.title || f.fileName || '',
+            artist: f.artist || '',
+            album: f.album || '',
+            cover: f.cover || undefined,
+            duration: Number(f.durationMs) > 0 ? Number(f.durationMs) : 0,
+          }));
+        localGroup = { source: 'local', songs: localSongs };
+      } catch (e) {
+        logger.warn('[aggregate] 本地曲库组加载失败，跳过:', e && e.message);
+        failed.push('local');
+      }
+    }
+
+    const merged = aggregateAcrossSources(
+      localGroup ? [localGroup, ...groups] : groups,
+      { markDuplicates: mark, fetched }
+    );
+
+    const clusters = new Map();
+    for (const s of merged.songs) {
+      if (!s._crossSource || !Array.isArray(s._dupOf)) continue;
+      const k = [...s._dupOf, aggSongKey(s)].sort().join('|');
+      if (!clusters.has(k)) clusters.set(k, []);
+      clusters.get(k).push(s);
+    }
+
+    const loggedIn = new Set(cookie.getLoggedInSources());
+    const prefer = includeLocal ? ['local'] : null;
+
+    for (const members of clusters.values()) {
+      const rep = pickRepresentative(members, loggedIn, prefer);
+      if (!rep) continue;
+      const repKey = aggSongKey(rep);
+      for (const s of members) {
+        s._primary = aggSongKey(s) === repKey;
+      }
+      if (members.some((m) => m.source === 'local')) {
+        for (const m of members) m._hasLocal = true;
+      }
+    }
+
+    if (orderMerged) {
+      merged.songs = orderMergedResults(merged.songs, loggedIn, prefer);
+    }
+
+    return { ...merged, failed };
+  });
+}
+
+module.exports = {
+  register,
+  FAVORITES_ID: playlistDomain.FAVORITES_ID,
+  FAVORITES_NAME: playlistDomain.FAVORITES_NAME,
+  TRASH_KEY: playlistDomain.TRASH_KEY,
+  songKey: playlistDomain.songKey,
+};
