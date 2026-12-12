@@ -12,7 +12,12 @@
  *     playlists: { [id]: ts },
  *     templates: { [id]: ts },
  *     history:   { "id:source": ts },
+ *     playlistSongs: { "playlistId@songId:source": ts },
  *   }
+ *
+ * 歌单内单首歌的键用 @ 把歌单 id 和 songKey 接起来。歌单 id 只有
+ * favorites / pl_<时间>_<随机>，不含 @，所以不会和歌曲 id 里的 @ 撞车。
+ * 键不进白名单（过长、含空格或路径）时不记墓碑：宁可这首歌留着，也不误删。
  *
  * 不可信来源：墓碑可能来自远端快照（NAS / 他人备份），所以
  *   · 只接受白名单字符的键（并显式挡掉 __proto__ / constructor / prototype，
@@ -25,8 +30,8 @@
 /** 墓碑保留时长：超过它的墓碑被回收（90 天足够覆盖多设备离线期）。 */
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** 三类可同步实体。 */
-const KINDS = Object.freeze(['playlists', 'templates', 'history']);
+/** 可同步实体。playlistSongs 是歌单内的一首歌，不是整张歌单。 */
+const KINDS = Object.freeze(['playlists', 'templates', 'history', 'playlistSongs']);
 
 /** 键白名单：平台 id / 歌单 id / history 的 id:source 都落在这个字符集里。 */
 const KEY_RE = /^[A-Za-z0-9_.@:-]{1,200}$/;
@@ -38,7 +43,7 @@ function isSafeKey(key) {
 
 /** 空墓碑集。 */
 function emptyTombstones() {
-  return { playlists: {}, templates: {}, history: {} };
+  return { playlists: {}, templates: {}, history: {}, playlistSongs: {} };
 }
 
 /**
@@ -63,9 +68,25 @@ function normalizeTombstones(raw) {
 }
 
 /**
+ * 歌单内一首歌的墓碑键。非法则返回空串，调用方不得记墓碑。
+ * @param {*} playlistId
+ * @param {*} songId
+ * @param {*} source
+ * @returns {string}
+ */
+function playlistSongKey(playlistId, songId, source) {
+  const pid = playlistId == null ? '' : String(playlistId);
+  const sid = songId == null ? '' : String(songId);
+  const src = source == null ? '' : String(source);
+  if (!pid || !sid) return '';
+  const key = pid + '@' + sid + ':' + src;
+  return isSafeKey(key) ? key : '';
+}
+
+/**
  * 记一条墓碑（同键取较新的时间戳）。
  * @param {*} raw 现有墓碑
- * @param {'playlists'|'templates'|'history'} kind
+ * @param {'playlists'|'templates'|'history'|'playlistSongs'} kind
  * @param {string} key
  * @param {number} ts
  */
@@ -115,7 +136,7 @@ function gcTombstones(raw, now, maxAgeMs = MAX_AGE_MS) {
  * 实体是否已被墓碑宣判删除。
  * 墓碑不旧于实体时间戳 ⇒ 删除有效；实体在那之后又更新过 ⇒ 视为重新创建。
  * @param {*} raw 墓碑
- * @param {'playlists'|'templates'|'history'} kind
+ * @param {'playlists'|'templates'|'history'|'playlistSongs'} kind
  * @param {string} key
  * @param {number} entityTs 实体的 updatedAt / finishedAt
  */
@@ -137,4 +158,5 @@ module.exports = {
   mergeTombstones,
   gcTombstones,
   isTombstoned,
+  playlistSongKey,
 };
