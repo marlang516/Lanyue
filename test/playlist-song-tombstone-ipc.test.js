@@ -1,6 +1,6 @@
 /**
  * 歌单内删歌记墓碑：移除与取消红心。
- * electron 桩与 favorites.test.js 同丁套。
+ * electron 桩与 favorites.test.js 同一套。
  */
 const test = require('node:test');
 const assert = require('node:assert');
