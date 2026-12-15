@@ -449,7 +449,7 @@
   "settings.general.mcpTokenConfigured": "Configured",
   "settings.general.mcpTokenLabel": "Access Token",
   "settings.general.mcpTokenPlaceholder": "(generated once enabled)",
-  "settings.general.newTemplate": "NewTemplate",
+  "settings.general.newTemplate": "New template",
   "settings.general.rebuiltUi": "Desktop client",
   "settings.general.restartInstallBody": "The app will quit immediately and install the update.",
   "settings.general.restartInstallOk": "Restart and install",

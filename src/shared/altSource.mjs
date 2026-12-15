@@ -44,8 +44,8 @@ function sameTrack(a, b) {
 }
 
 /**
- * 写到 song 上。若队列里是同一对象，或另一份 id+source 相同的对象，返回 true
- * 表示调用方应立刻 notify('playQueue')。歌还不在队列里时只改 song，返回 false
+ * 写到 song 上，并写到队列里每一份 id+source 相同的对象。有任何一份在队列里就返回 true，
+ * 调用方应立刻 notify('playQueue')。歌还不在队列里时只改 song，返回 false
  * （随后的 setState('playQueue') 会带上这份记忆）。
  *
  * @param {unknown} queue
@@ -56,28 +56,59 @@ function sameTrack(a, b) {
 function applyAltSourceToQueue(queue, song, matched) {
   if (!assignAltSource(song, matched)) return false;
   if (!Array.isArray(queue)) return false;
-  if (queue.includes(song)) return true;
-  const twin = queue.find((row) => row && row !== song && sameTrack(row, song));
-  if (!twin) return false;
-  assignAltSource(twin, matched);
-  return true;
+  let hit = queue.includes(song);
+  for (const row of queue) {
+    if (!row || row === song || !sameTrack(row, song)) continue;
+    assignAltSource(row, matched);
+    hit = true;
+  }
+  return hit;
 }
 
 /**
- * 清掉记忆。队列里有这首歌（或它的另一份对象）时返回 true，调用方应 flush。
+ * 清掉记忆。队列里有这首歌，或任何一份同一首歌还带着记忆时返回 true，调用方应 flush。
  * @param {unknown} queue
  * @param {SongRow | null | undefined} song
  * @returns {boolean}
  */
 function clearAltSourceInQueue(queue, song) {
-  if (!song || typeof song !== 'object' || !song._altSource) return false;
-  delete song._altSource;
+  if (!song || typeof song !== 'object') return false;
+  const had = !!song._altSource;
+  if (had) delete song._altSource;
   if (!Array.isArray(queue)) return false;
-  if (queue.includes(song)) return true;
-  const twin = queue.find((row) => row && row !== song && sameTrack(row, song));
-  if (!twin || !twin._altSource) return false;
-  delete twin._altSource;
-  return true;
+  let hit = had && queue.includes(song);
+  for (const row of queue) {
+    if (!row || row === song || !sameTrack(row, song) || !row._altSource) continue;
+    delete row._altSource;
+    hit = true;
+  }
+  return hit;
+}
+
+/**
+ * 队列里每一份同一首歌是不是都已经是这份记忆。
+ * 必须在写入之前问：全是才不必落盘；有一份还是旧记忆就要落盘。
+ * 队列里没有这首歌时返回 false（没有可比较的行）。
+ * @param {unknown} queue
+ * @param {SongRow | null | undefined} song
+ * @param {unknown} matched
+ * @returns {boolean}
+ */
+function altUnchangedOnQueue(queue, song, matched) {
+  if (!validAlt(matched) || !Array.isArray(queue) || !song) return false;
+  const alt = /** @type {AltLike} */ (matched);
+  const wantS = String(alt.source);
+  const wantI = String(alt.id);
+  let seen = 0;
+  for (const row of queue) {
+    if (!row || typeof row !== 'object') continue;
+    const held = /** @type {SongRow} */ (row);
+    if (held !== song && !sameTrack(held, song)) continue;
+    seen += 1;
+    const prev = held._altSource;
+    if (!prev || String(prev.source) !== wantS || String(prev.id) !== wantI) return false;
+  }
+  return seen > 0;
 }
 
 /**
@@ -94,6 +125,7 @@ function slimAltSource(song) {
 export {
   assignAltSource,
   applyAltSourceToQueue,
+  altUnchangedOnQueue,
   clearAltSourceInQueue,
   slimAltSource,
 };

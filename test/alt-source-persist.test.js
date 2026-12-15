@@ -13,6 +13,7 @@ const assert = require('node:assert');
 const {
   assignAltSource,
   applyAltSourceToQueue,
+  altUnchangedOnQueue,
   clearAltSourceInQueue,
   slimAltSource,
 } = require('../src/shared/altSource.mjs');
@@ -49,6 +50,45 @@ test('clearAltSourceInQueue：清掉记忆且队列里有这首歌时要求 flus
   const lone = { id: '3', source: 'qq', _altSource: { source: 'kuwo', id: '1' } };
   assert.strictEqual(clearAltSourceInQueue([], lone), false);
   assert.strictEqual(lone._altSource, undefined);
+});
+
+test('换源时当前曲和队列里每一份同一首歌一起改，空位不挡', () => {
+  const current = { id: '1', source: 'netease', title: '晴天' };
+  const first = { id: '1', source: 'netease', title: '晴天' };
+  const second = { id: 1, source: 'netease' };
+  const other = { id: '2', source: 'netease' };
+  const queue = [first, null, second, other];
+  assert.strictEqual(
+    applyAltSourceToQueue(queue, current, { source: 'qq', id: '9' }),
+    true,
+  );
+  const alt = { source: 'qq', id: '9' };
+  assert.deepStrictEqual(current._altSource, alt);
+  assert.deepStrictEqual(first._altSource, alt);
+  assert.deepStrictEqual(second._altSource, alt);
+  assert.strictEqual(other._altSource, undefined);
+  assert.strictEqual(queue[1], null);
+});
+
+test('有一份还是旧记忆就不算没变，写入前要落盘', () => {
+  const current = { id: '1', source: 'netease' };
+  const fresh = { id: '1', source: 'netease', _altSource: { source: 'qq', id: '9' } };
+  const stale = { id: '1', source: 'netease', _altSource: { source: 'kugou', id: 'k' } };
+  const matched = { source: 'qq', id: '9' };
+  assert.strictEqual(altUnchangedOnQueue([fresh, stale], current, matched), false);
+  assert.strictEqual(altUnchangedOnQueue([fresh, { ...fresh }], current, matched), true);
+  assert.strictEqual(altUnchangedOnQueue([], current, matched), false);
+  assert.strictEqual(altUnchangedOnQueue([fresh], current, {}), false);
+});
+
+test('清记忆时当前曲已经没有记忆，队列里的另一份仍要清掉', () => {
+  const current = { id: '1', source: 'netease' };
+  const held = { id: '1', source: 'netease', _altSource: { source: 'qq', id: '9' } };
+  const other = { id: '2', source: 'qq', _altSource: { source: 'kuwo', id: '1' } };
+  assert.strictEqual(clearAltSourceInQueue([held, null, other], current), true);
+  assert.strictEqual(held._altSource, undefined);
+  assert.deepStrictEqual(other._altSource, { source: 'kuwo', id: '1' });
+  assert.strictEqual(clearAltSourceInQueue([other], current), false);
 });
 
 test('slimAltSource：只留 source 与 id，没有记忆时不造空对象', () => {

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: http: https:; media-src 'self' data: blob: http: https:; script-src 'self' 'sha256-CaM+6MIpaIzSEtBeMctVD0iBFxoe/7BC4jN0IsrdiMg='; style-src 'self' 'unsafe-inline'; connect-src 'self' http: https: ws:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: http: https:; media-src 'self' data: blob: http: https:; script-src 'self' 'sha256-7AIFlPJBLRMnkK/QsdzSBjsduizEG0g6LLqtId1PH7s='; style-src 'self' 'unsafe-inline'; connect-src 'self' http: https: ws:;">
   <title>迷你播放器</title>
   <!-- CSP 说明（2026-09-28 复审收紧）：media-src 原先比其他两个页面多一个
        `file:`，但本窗口**不含任何 <audio>/<video> 元素**（播放由主窗口负责，
@@ -209,7 +209,8 @@
       const qualityEl = document.getElementById('miniQuality');
       const QLAB = { standard: '128k', hq: '320k', lossless: '无损' };
 
-      if (data.title) {
+      // 进度帧不带 title。带来的空串是「当前没有歌」，必须清掉，不能留着上一首。
+      if (data.title !== undefined) {
         title.textContent = data.title;
         // 溢出则跑马灯：移除动画类后实测，再写滚动距离
         title.classList.remove('marquee');
@@ -219,7 +220,7 @@
           title.classList.add('marquee');
         }
       }
-      if (data.artist !== undefined) artist.textContent = data.artist || '未知艺术家';
+      if (data.artist !== undefined) artist.textContent = data.artist;
       // M13: 元信息（title/artist/cover）只在换曲时推送，进度帧不带——
       // 未提供时保持上一次渲染，不能用 falsy 分支误清封面
       if (data.cover !== undefined) {

@@ -46,7 +46,7 @@ import {
 import { call, callSafe } from '../core/bridge';
 import { getPrefBool, getPrefNumber, getPrefString, setPref } from '../core/prefs';
 import { normalizeSong, songKey } from '../core/song';
-import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
+import { altUnchangedOnQueue, applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
 import { pickHeartbeatSongs, slimHeartbeatSong, queueEndAction } from '../core/heartbeatPick';
@@ -665,13 +665,10 @@ function rememberMatched(song: Song, matched: { source?: unknown; id?: unknown }
   if (!matched || matched.source == null || matched.id == null) return;
   if (String(matched.source).trim() === '' || String(matched.id).trim() === '') return;
   const alt = { source: String(matched.source), id: String(matched.id) };
-  // song 往往是 normalizeSong 出来的副本：队列里那一份也要写上，并立刻落盘，
-  // 否则下一首 / 重启后仍先打已经失败的源。记忆没变时不重复落盘。
-  const key = songKey(song);
-  const held = player.queue.find((row) => songKey(row) === key);
-  const prev = held ? (held._altSource as { source?: unknown; id?: unknown } | undefined) : undefined;
-  const same = !!(prev && String(prev.source) === alt.source && String(prev.id) === alt.id);
-  if (applyAltSourceToQueue(player.queue, song, alt) && !same) void persistQueue();
+  // song 往往是 normalizeSong 出来的副本：队列里每一份同一首歌都要写上，并立刻落盘，
+  // 否则下一首 / 重启后仍先打已经失败的源。每一份都已经是这份记忆时不重复落盘。
+  const unchanged = altUnchangedOnQueue(player.queue, song, alt);
+  if (applyAltSourceToQueue(player.queue, song, alt) && !unchanged) void persistQueue();
 }
 
 function notePlaySource(

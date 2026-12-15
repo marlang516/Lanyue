@@ -21,6 +21,13 @@ test('窗口打开的同步请求会强制推送带标题、封面和整份歌�
   assert.match(r.stdout, /player output sync runner ok/);
 });
 
+test('迷你窗：空标题表示没有当前曲，不能当成没带来而留着上一首', () => {
+  const src = read('src/renderer/mini-player.html');
+  assert.match(src, /if \(data\.title !== undefined\)/);
+  assert.match(src, /if \(data\.artist !== undefined\) artist\.textContent = data\.artist;/);
+  assert.doesNotMatch(src, /未知艺术家/);
+});
+
 test('播放条：音量条约 140px 且不在 1080px 就藏起来，打开窗口后强制全量同步', () => {
   const src = read('src/renderer/app/components/player/PlayerBar.vue');
   assert.match(src, /width:\s*140px/);

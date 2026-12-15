@@ -46,6 +46,14 @@ test('en 不含中文（漏翻译会直接印在英文界面上）', () => {
   assert.deepEqual(bad, [], 'en 侧混进了中文：\n  ' + bad.join('\n  '));
 });
 
+test('设置项英文不是粘在一起的标识符（NewTemplate 这种会原样印在英文界面上）', () => {
+  const bad = Object.entries(en)
+    .filter(([k, v]) => k.startsWith('settings.') && typeof v === 'string'
+      && /^[A-Z][a-z]+(?:[A-Z][a-z0-9]+)+$/.test(v))
+    .map(([k, v]) => k + ' => ' + v);
+  assert.deepEqual(bad, [], '设置项英文粘成了标识符：\n  ' + bad.join('\n  '));
+});
+
 test('词条值非空（空串 = 界面上留一块空白）', () => {
   const bad = Object.entries(zh).filter(([, v]) => typeof v === 'string' && v.trim() === '').map(([k]) => k);
   assert.deepEqual(bad, [], '这些词条是空串：' + bad.join(', '));

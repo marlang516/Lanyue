@@ -48,8 +48,9 @@ function flushPlayQueueNow() {
     // latest = { queue: [...], playIdx: number }
     const queue = Array.isArray(latest?.queue) ? latest.queue.slice(0, MAX_PERSISTED_QUEUE) : [];
     // 剔除 data: 协议的 cover（base64 数据极大，恢复后 player loadAndPlay 会重新获取）
-    const clean = queue.map(song => {
-      if (!song) return song;
+    const clean = queue.map((song) => {
+      // 数字 / 字符串会让展开抛错，整次落盘被吃掉，重启就回到更旧的一份。
+      if (!song || typeof song !== 'object') return null;
       const s = { ...song };
       if (typeof s.cover === 'string' && s.cover.startsWith('data:')) {
         delete s.cover;
@@ -58,11 +59,11 @@ function flushPlayQueueNow() {
     });
     const payload = {
       queue: clean,
-      playIdx: typeof latest?.playIdx === 'number' ? latest.playIdx : -1,
+      playIdx: Number.isFinite(latest?.playIdx) ? latest.playIdx : -1,
       progressSec: Number.isFinite(Number(latest?.progressSec)) && Number(latest.progressSec) > 0
         ? Number(latest.progressSec)
         : 0,
-      loopMode: typeof latest?.loopMode === 'number' ? latest.loopMode : 0,
+      loopMode: Number.isFinite(latest?.loopMode) ? latest.loopMode : 0,
       isShuffled: !!latest?.isShuffled,
       updatedAt: Date.now(),
     };

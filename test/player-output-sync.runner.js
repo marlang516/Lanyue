@@ -176,6 +176,64 @@ assert.equal(miniPayloads.at(-1).cover, 'https://img.example/cover.jpg');
 assert.equal(desktopPayloads.at(-1).lyrics.length, 2);
 assert.equal(desktopPayloads.at(-1).title, '晴天');
 
+// 三窗同一时刻：主窗进度是秒，迷你窗是百分比，桌面歌词是带偏移的显示秒。
+// 暂停后再开窗，播放态、当前曲、进度都还在。
+player.desktopStage = true;
+player.playing = false;
+player.progress = 48;
+await nextTick();
+forceSyncOutputs();
+const heldMini = miniPayloads.at(-1);
+const heldDesk = desktopPayloads.at(-1);
+assert.equal(heldMini.playing, false, '迷你窗应跟着暂停');
+assert.equal(heldMini.title, '晴天');
+assert.equal(heldMini.artist, '周杰伦');
+assert.ok(Math.abs(heldMini.progress - (48 / 200) * 100) < 1e-9);
+assert.equal(heldMini.time, '0:48 / 3:20');
+assert.equal(heldDesk.playing, false, '舞台窗应跟着暂停');
+assert.equal(heldDesk.title, '晴天');
+assert.equal(heldDesk.artist, '周杰伦');
+assert.ok(
+  Math.abs(heldDesk.currentTime - 48.65) < 1e-6,
+  `桌面歌词进度应是 48.65，实际 ${heldDesk.currentTime}`,
+);
+
+const nextSong = player.queue[1];
+player.current = nextSong;
+player.progress = 10;
+player.duration = 180;
+player.playing = true;
+await nextTick();
+forceSyncOutputs();
+assert.equal(miniPayloads.at(-1).title, '七里香', '换曲后迷你窗不能留着上一首');
+assert.equal(miniPayloads.at(-1).playing, true);
+assert.ok(Math.abs(miniPayloads.at(-1).progress - (10 / 180) * 100) < 1e-9);
+assert.equal(desktopPayloads.at(-1).title, '七里香');
+assert.equal(desktopPayloads.at(-1).playing, true);
+assert.ok(Math.abs(desktopPayloads.at(-1).currentTime - 10.65) < 1e-6);
+
+player.current = null;
+player.playing = false;
+player.progress = 0;
+player.duration = 0;
+await nextTick();
+forceSyncOutputs();
+assert.equal(miniPayloads.at(-1).title, '', '没有当前曲时迷你窗标题必须是空串');
+assert.equal(miniPayloads.at(-1).artist, '');
+assert.equal(miniPayloads.at(-1).playing, false);
+assert.equal(miniPayloads.at(-1).progress, 0);
+assert.equal(desktopPayloads.at(-1).title, '');
+assert.equal(desktopPayloads.at(-1).playing, false);
+assert.deepEqual(desktopPayloads.at(-1).lyrics, []);
+
+player.desktopStage = false;
+player.current = song;
+player.queueIdx = 0;
+player.duration = 200;
+player.progress = 30;
+player.playing = true;
+await nextTick();
+
 handlers.next();
 assert.equal(player.queueIdx, 1, '迷你播放器下一首应走到队列里的下一首');
 handlers.prev();
