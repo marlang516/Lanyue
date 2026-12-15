@@ -45,7 +45,7 @@
 
 ### P1 — 架构与质量债
 
-- **主进程 / shared 类型化**：渲染层已 strict TS（`vue-tsc` 0 error），主进程与 shared 仍是 JSDoc `checkJs`。按 `ipc/` → `main/` → `utils/` 渐进迁 `.ts` 或收紧 JSDoc，优先 IPC 契约、下载队列、云同步、MCP 四个高风险域。
+- **主进程 / shared 类型化**：渲染层已 strict TS（`vue-tsc` 0 error），主进程与 shared 仍是 JSDoc `checkJs`。按 `ipc/` → `main/` → `utils/` 渐进迁 `.ts` 或收紧 JSDoc，优先 IPC 契约、下载队列、云同步、MCP 四个高风险域。已做（2026-12-15，类型尾巴，不是整域迁 `.ts`）：`bridge.gen.d.ts` 的 `updateId3Tags` 按 `scripts/gen-bridge-types.js` 重生，不再是开放 `Record`，与契约字段 title / artist / album / year / genre 一致，回归在 `test/ipc-contract.test.js`。`src/shared/ipcContract.js` 的 `CHANNELS` 用 satisfies 保住通道名字面量；`register.js` 的 `handle` / `on` / `getInvokeHandler` 只接受对应方向的通道名，不再是任意字符串。`tsc` 与 `vue-tsc` 0 error，全量 2661/2661 通过。下载队列、云同步、MCP 的渐进迁 `.ts` 仍未做。
 - **路径沙箱 TOCTOU 收口**：`approvedDirs` / `realpathContain` 的词法 + realpath 双闸已挡静态符号链接；校验与使用之间换链接的竞态是已知残余，彻底闭合需打开文件时用句柄复核（`fs.fstat` + 父目录句柄），属较大改造，单独立项。
 - **依赖供应链**：继续烧减 `scripts/audit-allowlist.json` 豁免（能升的已用 `overrides` 升）；保持 `check:sdk-activity` 盯 `@neteasecloudmusicapienhanced/api` 停更；评估 `qq-music-api` 内置 express 树的隔离 / 替换；上游修复后及时回收 overrides。
 - **测试体系**：`test/quarantine/contract.test.js` 的离线契约断言已由 `test/platform-contract.test.js`（主套件，加载插件 + 冻结 CORS/派生）覆盖；其独有的 `search`/`getUrl` 真实调用会走 netease SDK / bilibili cid 等非 `src/api/request` 通道（`mockRequest` 桩不住、实测仍真出网约 15s），不适合进门禁，保留为隔离区手动巡检（2026-12-12 复核）。新安全闸口保持「纯函数 + 注入式 transport/时钟」单测，不触网、不靠 `sleep`。

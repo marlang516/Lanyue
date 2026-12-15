@@ -88,7 +88,7 @@ export interface BridgeMethods {
   "toggleFavorite": (source?: string, songId?: unknown, song?: unknown) => Promise<unknown>;
   "trayUpdatePlayState": (state?: unknown) => Promise<unknown>;
   "updateId3Cover": (filePath?: string, imageBase64?: string) => Promise<unknown>;
-  "updateId3Tags": (filePath?: string, tags?: Record<string, unknown>) => Promise<unknown>;
+  "updateId3Tags": (filePath?: string, tags?: { "title"?: string; "artist"?: string; "album"?: string; "year"?: unknown; "genre"?: string }) => Promise<unknown>;
   "verifyCookie": (platform?: string, cookie?: string) => Promise<unknown>;
   "windowClose": () => Promise<unknown>;
   "windowMaximize": () => Promise<unknown>;

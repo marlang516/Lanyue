@@ -75,8 +75,12 @@ const BOTH = ['main', 'secondary'];
 // 故实际键值经 buildContractArg 的 envKey 字段注入，这里是唯一声明处。
 const ENVELOPE_KEY = '__ipcEnv';
 
-/** 全部通道契约：通道名 → { 方向窗口清单, 可选参数规格 }。 @type {Record<string, ChannelEntry>} */
-const CHANNELS = {
+/**
+ * 全部通道契约：通道名 → { 方向窗口清单, 可选参数规格 }。
+ * 行内 satisfies 只核对值符合 ChannelEntry，不把键拓宽成 string，
+ * 这样 InvokeChannel / SendChannel 仍是字面量联合。
+ */
+const CHANNELS = /** @satisfies {Record<string, ChannelEntry>} */ ({
   // ── 搜索 / 歌词 / 推荐（invoke） ──────────────────
   'search-music':   { invoke: MAIN, args: [['keyword', t.str(200)], ['source', t.str(32)], ['page', t.int(1, 1000)]] },
   'search-singer':  { invoke: MAIN, args: [['keyword', t.str(200)], ['source', t.str(32)], ['page', t.int(1, 1000)]] },
@@ -269,7 +273,22 @@ const CHANNELS = {
   'update-download-progress':  { receive: MAIN },
   'update-downloaded':         { receive: MAIN },
   'update-error':              { receive: MAIN },
-};
+});
+
+/**
+ * 契约通道名。字面量联合，不是任意 string。
+ * @typedef {keyof typeof CHANNELS} ChannelName
+ */
+
+/**
+ * 声明了 invoke 的通道，register.handle 只收这些。
+ * @typedef {{ [K in ChannelName]: typeof CHANNELS[K] extends { invoke: any } ? K : never }[ChannelName]} InvokeChannel
+ */
+
+/**
+ * 声明了 send 的通道，register.on 只收这些。
+ * @typedef {{ [K in ChannelName]: typeof CHANNELS[K] extends { send: any } ? K : never }[ChannelName]} SendChannel
+ */
 
 // ── 渲染层方法名（camelCase）→ 通道：主窗口 musicAPI 的生成清单 ──
 /** @type {Record<string, string>} */

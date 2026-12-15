@@ -401,6 +401,18 @@ test('normalizeArgs: update-id3-tags 的 tags 走字段级 shape', () => {
   assert.match(badArtist.error, /artist/);
 });
 
+test('bridge.gen.d.ts 的 updateId3Tags 与契约字段级 shape 一致（不再是开放 Record）', () => {
+  const dts = fs.readFileSync(path.join(ROOT, 'src/renderer/app/core/bridge.gen.d.ts'), 'utf8');
+  const spec = CHANNELS['update-id3-tags'].args[1][1];
+  assert.strictEqual(spec.k, 'shape');
+  assert.deepStrictEqual(Object.keys(spec.fields).sort(), ['album', 'artist', 'genre', 'title', 'year']);
+  assert.match(
+    dts,
+    /"updateId3Tags": \(filePath\?: string, tags\?: \{ "title"\?: string; "artist"\?: string; "album"\?: string; "year"\?: unknown; "genre"\?: string \}\) => Promise<unknown>;/,
+  );
+  assert.doesNotMatch(dts, /"updateId3Tags": \(filePath\?: string, tags\?: Record</);
+});
+
 test('normalizeArgs: check-local-exists 的 payload 走字段级 shape', () => {
   // 合法字段原样通过（不复制、不改写）
   const good = { saveDir: 'C:/music', items: [1, 2, 3] };

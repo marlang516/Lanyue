@@ -32,6 +32,12 @@ function _envelope(result) {
   return { [ENVELOPE_KEY]: 1, ok: true, data: result };
 }
 
+/**
+ * 注册 invoke 通道。channel 必须是契约里声明了 invoke 的字面量，
+ * 写错名字在 tsc 阶段就报，而不是拖到启动。
+ * @param {import('../../shared/ipcContract').InvokeChannel} channel
+ * @param {(event: any, ...args: any[]) => any} fn
+ */
 function handle(channel, fn) {
   _entry(channel, 'invoke');
   ipcMain.handle(channel, async (event, ...raw) => {
@@ -69,6 +75,10 @@ function handle(channel, fn) {
  *
  * 注意：不做「失败静默」—— 一律走 logger.error（生产环境也输出）。
  * 被吞掉的异常等于把 bug 藏起来，那比崩溃更难查。
+ *
+ * channel 必须是契约里声明了 send 的字面量，写错名字在 tsc 阶段就报。
+ * @param {import('../../shared/ipcContract').SendChannel} channel
+ * @param {(event: any, ...args: any[]) => any} fn
  */
 function on(channel, fn) {
   _entry(channel, 'send');
@@ -103,7 +113,9 @@ function on(channel, fn) {
  */
 function assertContractCoverage() {
   const missing = [];
-  for (const [channel, e] of Object.entries(CHANNELS)) {
+  for (const [channel, raw] of Object.entries(CHANNELS)) {
+    // 字面量键让每一项的字段集不同，这里只看方向，按契约条目的可选字段读。
+    const e = /** @type {import('../../shared/ipcContract').ChannelEntry} */ (raw);
     const needsHandler = (e.invoke || []).includes('main');
     const needsOn = ((e.send || []).length) > 0;
     if ((needsHandler || needsOn) && !_registered.has(channel)) missing.push(channel);
@@ -118,6 +130,9 @@ function assertContractCoverage() {
  * 主进程内直接调用某个已注册 invoke handler（不经 ipcMain）。
  * 目前唯一用户是 MCP：外部 Agent 触发的调用与渲染层走同一实现、同一契约校验。
  * 返回的函数签名与 ipcMain 包装前一致：fn(event, ...规范化参数)，调用方自备 event 替身。
+ * channel 必须是契约里声明了 invoke 的字面量。
+ * @param {import('../../shared/ipcContract').InvokeChannel} channel
+ * @returns {((event: any, ...args: any[]) => any) | null}
  */
 function getInvokeHandler(channel) {
   return _invokeFns.get(channel) || null;
