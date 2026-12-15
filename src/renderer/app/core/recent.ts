@@ -62,17 +62,23 @@ function persist(): void {
 /** 记录一次播放：同歌同源去重置顶，最多 50 条 */
 export function addRecent(song: RecentSongInput | null | undefined): void {
   if (!song || !song.title) return;
+  // 先把缺省值归一，再用归一后的值做去重键：否则「没传 artist/source 的歌」
+  // 会拿 undefined 去和库里的默认值（unknownArtist / ''）比较，永远匹配不上，
+  // 同一首反复播放会在最近列表里重复堆积。
+  const title = song.title as string;
+  const artist = (song.artist as string) || t('pl.row.unknownArtist');
+  const source = (song.source as string) || '';
   const idx = recent.items.findIndex(
-    (s) => s.title === song.title && s.artist === song.artist && s.source === song.source,
+    (s) => s.title === title && s.artist === artist && s.source === source,
   );
   if (idx >= 0) recent.items.splice(idx, 1);
   recent.items.unshift({
     id: song.id as RecentEntry['id'],
     // 与原实现一致：字段有值就原样落库（调用方通常已过 normalizeSong）
-    title: song.title as string,
-    artist: (song.artist as string) || t('pl.row.unknownArtist'),
+    title,
+    artist,
     album: (song.album as string) || '',
-    source: (song.source as string) || '',
+    source,
     filePath: (song.filePath as string) || '',
     cover: (song.cover as string) || '',
     duration: Number(song.duration) || 0,
@@ -88,8 +94,13 @@ export function clearRecent(): void {
 }
 
 export function removeRecent(entry: RecentSongInput): void {
+  if (!entry || !entry.title) return;
+  // 与 addRecent 用同一套归一，缺 artist / source 时也能命中库里它们各自的默认值。
+  const title = entry.title as string;
+  const artist = (entry.artist as string) || t('pl.row.unknownArtist');
+  const source = (entry.source as string) || '';
   const i = recent.items.findIndex(
-    (s) => s.title === entry.title && s.artist === entry.artist && s.source === entry.source,
+    (s) => s.title === title && s.artist === artist && s.source === source,
   );
   if (i >= 0) recent.items.splice(i, 1);
   persist();
