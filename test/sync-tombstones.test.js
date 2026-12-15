@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   emptyTombstones, normalizeTombstones, recordTombstone, clearTombstone,
-  mergeTombstones, gcTombstones, isTombstoned, MAX_AGE_MS,
+  mergeTombstones, gcTombstones, isTombstoned, playlistSongKey, MAX_AGE_MS,
 } = require('../src/utils/syncTombstones');
 
 test('normalizeTombstones：非对象 / 垃圾输入一律折叠成空墓碑', () => {
@@ -79,4 +79,22 @@ test('isTombstoned：墓碑不旧于实体 ⇒ 删除有效；实体更新过 �
   assert.equal(isTombstoned(t, 'history', 'h1:qq', 301), false);
   assert.equal(isTombstoned(null, 'playlists', 'p1', 0), false);
   assert.equal(isTombstoned(t, 'playlists', '__proto__', 0), false);
+});
+
+test('playlistSongKey：歌单 id 与 songKey 用 @ 接起来，非法键返回空串', () => {
+  assert.equal(playlistSongKey('favorites', '1001', 'netease'), 'favorites@1001:netease');
+  assert.equal(playlistSongKey('pl_1', 9, 'qq'), 'pl_1@9:qq');
+  assert.equal(playlistSongKey('favorites', 'bad id', 'netease'), '');
+  assert.equal(playlistSongKey('', '1', 'qq'), '');
+  assert.equal(playlistSongKey('favorites', '', 'qq'), '');
+  assert.equal(playlistSongKey('favorites', 'x'.repeat(220), 'qq'), '');
+});
+
+test('playlistSongs 是第四类墓碑，合并与对账走同一套规则', () => {
+  const key = playlistSongKey('favorites', '1001', 'netease');
+  let t = recordTombstone(null, 'playlistSongs', key, 200);
+  assert.equal(isTombstoned(t, 'playlistSongs', key, 100), true);
+  assert.equal(isTombstoned(t, 'playlistSongs', key, 201), false);
+  t = clearTombstone(t, 'playlistSongs', key);
+  assert.equal(isTombstoned(t, 'playlistSongs', key, 0), false);
 });

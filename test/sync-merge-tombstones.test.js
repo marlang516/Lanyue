@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mergeSnapshotData } = require('../src/utils/syncMerge');
+const { emptyTombstones, playlistSongKey } = require('../src/utils/syncTombstones');
 
 const pl = (id, updatedAt, songs = []) => ({ id, name: 'pl-' + id, updatedAt, songs });
 const tpl = (id, updatedAt) => ({ id, name: 't-' + id, updatedAt });
@@ -46,7 +47,7 @@ test('无墓碑的旧快照：行为与以前一致（全部保留）', () => {
   const remote = { userPlaylists: [pl('p2', 90)], downloadTemplates: [], downloadHistory: [] };
   const m = mergeSnapshotData(local, remote);
   assert.deepEqual(m.userPlaylists.map(p => p.id).sort(), ['p1', 'p2']);
-  assert.deepEqual(m.tombstones, { playlists: {}, templates: {}, history: {} });
+  assert.deepEqual(m.tombstones, emptyTombstones());
 });
 
 test('两侧墓碑合并取较新', () => {
@@ -62,4 +63,57 @@ test('远端墓碑是垃圾数据：不影响正常合并', () => {
   const m = mergeSnapshotData(local, remote);
   assert.deepEqual(m.userPlaylists.map(p => p.id), ['p1']);
   assert.deepEqual(m.tombstones.playlists, {});
+});
+
+const song = (id, source, addedAt) => ({ id, source, title: id + ':' + source, addedAt });
+
+test('歌单内删歌：较新歌单已无此歌，旧快照有，墓碑不旧于 addedAt ⇒ 不再加回来', () => {
+  const key = playlistSongKey('p1', 's1', 'netease');
+  const local = { userPlaylists: [pl('p1', 300, [song('s2', 'qq', 50)])] };
+  const remote = {
+    userPlaylists: [pl('p1', 100, [song('s1', 'netease', 40), song('s2', 'qq', 50)])],
+    tombstones: { playlistSongs: { [key]: 200 } },
+  };
+  const songs = mergeSnapshotData(local, remote).userPlaylists[0].songs;
+  assert.deepEqual(songs.map(s => s.id), ['s2']);
+});
+
+test('删后又加回：addedAt 新于墓碑 ⇒ 保留', () => {
+  const key = playlistSongKey('p1', 's1', 'netease');
+  const local = { userPlaylists: [pl('p1', 400, [song('s1', 'netease', 350)])] };
+  const remote = {
+    userPlaylists: [pl('p1', 100, [])],
+    tombstones: { playlistSongs: { [key]: 200 } },
+  };
+  assert.deepEqual(mergeSnapshotData(local, remote).userPlaylists[0].songs.map(s => s.id), ['s1']);
+});
+
+test('歌曲墓碑只作用于那一个歌单，同 id 另一张歌单不动', () => {
+  const key = playlistSongKey('p1', 's1', 'netease');
+  const local = { userPlaylists: [pl('p1', 300, []), pl('p2', 300, [song('s1', 'netease', 40)])] };
+  const remote = {
+    userPlaylists: [pl('p1', 100, [song('s1', 'netease', 40)])],
+    tombstones: { playlistSongs: { [key]: 200 } },
+  };
+  const m = mergeSnapshotData(local, remote);
+  const byId = Object.fromEntries(m.userPlaylists.map(p => [p.id, p.songs.map(s => s.id)]));
+  assert.deepEqual(byId, { p1: [], p2: ['s1'] });
+});
+
+test('没有歌曲墓碑时，旧快照里多出来的歌仍并进来', () => {
+  const local = { userPlaylists: [pl('p1', 300, [song('s2', 'qq', 50)])] };
+  const remote = { userPlaylists: [pl('p1', 100, [song('s1', 'netease', 40)])] };
+  assert.deepEqual(
+    mergeSnapshotData(local, remote).userPlaylists[0].songs.map(s => s.id),
+    ['s2', 's1'],
+  );
+});
+
+test('键不安全的歌即使带着垃圾墓碑也不丢', () => {
+  const local = { userPlaylists: [pl('p1', 300, [])] };
+  const remote = {
+    userPlaylists: [pl('p1', 100, [{ id: 'bad id', source: 'netease', addedAt: 10 }])],
+    tombstones: { playlistSongs: { 'p1@bad id:netease': 200 } },
+  };
+  assert.deepEqual(mergeSnapshotData(local, remote).userPlaylists[0].songs.map(s => s.id), ['bad id']);
 });

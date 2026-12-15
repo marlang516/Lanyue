@@ -8,8 +8,10 @@
  *   - 歌单     按 id 并集；同 id 以 updatedAt 较新者为基底，另一方独有的
  *              歌曲按 songKey(id:source) 并入。
  *   - 删除     由墓碑传播（utils/syncTombstones）：墓碑不旧于实体 ⇒ 丢弃；
- *              实体在删除之后又更新过 ⇒ 视为重新创建。歌单内**单首歌**的删除
- *              仍不跨设备传播（歌单级墓碑不覆盖子项），这是现行取舍。
+ *              实体在删除之后又更新过 ⇒ 视为重新创建。歌单内单首歌同样记墓碑，
+ *              与歌曲的 addedAt 对账：加回的时间新于墓碑 ⇒ 视为重新加入。
+ *              mergePlaylists 本身仍是并集；歌曲墓碑在 mergeSnapshotData 里对账，
+ *              这样旧快照（没有歌曲墓碑）的行为不变。
  *   - 下载模板 按 id 并集；同 id updatedAt 新者胜（整条覆盖，无子结构）。
  *   - 历史记录 按 id+source 去重，finishedAt 新者胜；输出 finishedAt 倒序。
  *
@@ -19,7 +21,7 @@
  */
 
 const { migrateLocalSongIds } = require('../shared/localTrackId.mjs');
-const { mergeTombstones, isTombstoned } = require('./syncTombstones');
+const { mergeTombstones, isTombstoned, playlistSongKey } = require('./syncTombstones');
 
 function songKey(s) {
   return String(s && s.id) + ':' + String((s && s.source) || '');
@@ -126,6 +128,24 @@ function mergeHistory(local, remote) {
 }
 
 /**
+ * 并集之后按歌曲墓碑丢掉已删的歌。没有安全键的歌留着（不误删）。
+ * addedAt 缺失按 0：一旦记过墓碑，旧条目不会被另一台设备的快照加回来；
+ * 之后重新加入会写上新的 addedAt，新于墓碑则保留。
+ */
+function withoutTombstonedSongs(playlists, tombstones) {
+  return playlists.map((p) => {
+    const songs = _arr(p && p.songs);
+    const kept = songs.filter((s) => {
+      const key = s && p && p.id != null ? playlistSongKey(p.id, s.id, s.source) : '';
+      if (!key) return true;
+      const added = Number(s.addedAt);
+      return !isTombstoned(tombstones, 'playlistSongs', key, Number.isFinite(added) ? added : 0);
+    });
+    return kept.length === songs.length ? p : { ...p, songs: kept };
+  });
+}
+
+/**
  * 合并两份快照的 data 段（与 export-all-data 的 data 键对齐）
  */
 function mergeSnapshotData(localData, remoteData) {
@@ -134,8 +154,10 @@ function mergeSnapshotData(localData, remoteData) {
   // 墓碑先合并，再拿合并后的墓碑对账并集结果：单侧删除也能传播到另一侧。
   const tombstones = mergeTombstones(l.tombstones, r.tombstones);
   return {
-    userPlaylists: mergePlaylists(l.userPlaylists, r.userPlaylists)
-      .filter(p => !isTombstoned(tombstones, 'playlists', String(p.id), _ts(p))),
+    userPlaylists: withoutTombstonedSongs(
+      mergePlaylists(l.userPlaylists, r.userPlaylists),
+      tombstones,
+    ).filter(p => !isTombstoned(tombstones, 'playlists', String(p.id), _ts(p))),
     downloadTemplates: mergeTemplates(l.downloadTemplates, r.downloadTemplates)
       .filter(t => !isTombstoned(tombstones, 'templates', String(t.id), _ts(t))),
     downloadHistory: mergeHistory(l.downloadHistory, r.downloadHistory)
