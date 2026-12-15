@@ -48,7 +48,7 @@
 - **主进程 / shared 类型化**：渲染层已 strict TS（`vue-tsc` 0 error），主进程与 shared 仍是 JSDoc `checkJs`。按 `ipc/` → `main/` → `utils/` 渐进迁 `.ts` 或收紧 JSDoc，优先 IPC 契约、下载队列、云同步、MCP 四个高风险域。
 - **路径沙箱 TOCTOU 收口**：`approvedDirs` / `realpathContain` 的词法 + realpath 双闸已挡静态符号链接；校验与使用之间换链接的竞态是已知残余，彻底闭合需打开文件时用句柄复核（`fs.fstat` + 父目录句柄），属较大改造，单独立项。
 - **依赖供应链**：继续烧减 `scripts/audit-allowlist.json` 豁免（能升的已用 `overrides` 升）；保持 `check:sdk-activity` 盯 `@neteasecloudmusicapienhanced/api` 停更；评估 `qq-music-api` 内置 express 树的隔离 / 替换；上游修复后及时回收 overrides。
-- **测试体系**：`test/quarantine/` 契约测试归位；新安全闸口保持「纯函数 + 注入式 transport/时钟」单测，不触网、不靠 `sleep`。
+- **测试体系**：`test/quarantine/contract.test.js` 的离线契约断言已由 `test/platform-contract.test.js`（主套件，加载插件 + 冻结 CORS/派生）覆盖；其独有的 `search`/`getUrl` 真实调用会走 netease SDK / bilibili cid 等非 `src/api/request` 通道（`mockRequest` 桩不住、实测仍真出网约 15s），不适合进门禁，保留为隔离区手动巡检（2026-12-12 复核）。新安全闸口保持「纯函数 + 注入式 transport/时钟」单测，不触网、不靠 `sleep`。
 
 ### P2 — 播放与核心体验稳定化
 
@@ -84,7 +84,7 @@ npm run verify
 
 ### P2 — 二级窗 CSP 外置（需手动 QA，勿盲改）
 
-现状：`mini-player.html` / `desktop-lyric.html` 的 CSP 仍含 `script-src 'self' 'unsafe-inline'`（内联 `<script>`，mini 还有 `onclick=`）。当前**无可达注入点**：远端标题 / 艺术家 / 歌词 / 逐字歌词 / 时间 / 音质全部 `textContent` + `createElement('span')`，`innerHTML` 仅两处静态 SVG 常量，控制通道名固定、封面受 `img-src http(s)/data:` 限制。故仅纵深防御，非现存漏洞。
+现状：`mini-player.html` / `desktop-lyric.html` 的 CSP 已去掉 `script-src` 的 `unsafe-inline`，改为 sha256 哈希放行内联脚本（852b899 P4），`onclick=` 已改为 `data-action`。内联脚本仍留在 HTML 里，只是靠哈希放行；`style-src` 仍含 `unsafe-inline`，待收。当前**无可达注入点**：远端标题 / 艺术家 / 歌词 / 逐字歌词 / 时间 / 音质全部 `textContent` + `createElement('span')`，`innerHTML` 仅两处静态 SVG 常量，控制通道名固定、封面受 `img-src http(s)/data:` 限制。故仅纵深防御，非现存漏洞。
 
 约束：两窗刻意内联成单文件、不走 Vite、`file://` 不加载模块；`scripts/postbuild.js` 在构建时把 `coverParticles.js` / `spectrumAtmosphere.js` 剥 `export` 包 IIFE 注入 desktop-lyric 的 `/*__*_RUNTIME__*/` 标记，且 postbuild 不拷贝 renderer 侧 `.js`。
 
@@ -96,7 +96,7 @@ npm run verify
 
 ### P1/P2 — `player.ts` 播放状态机收敛（架构，非现存 bug）
 
-`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。建议**增量**而非大重写：先抽“元素归属与回收”（`owners` / `keyOfEl` / `spares` / `isPinned` / `recycleElement`）为独立模块，再把切换封印收敛为显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
+`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。已做（增量）：“元素归属与回收”已抽为独立模块（4b936e7），“正在打开的元素”已抽成 `core/openingSlot`（3c40ca6），冷切 / 换源封印已收敛为显式状态对象（5b97de3）。剩余：把切换封印进一步收敛为显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
 
 ### P3 — 类型覆盖盲区
 
