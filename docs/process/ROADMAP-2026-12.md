@@ -96,7 +96,7 @@ npm run verify
 
 ### P1/P2 — `player.ts` 播放状态机收敛（架构，非现存 bug）
 
-`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。已做（增量）：“元素归属与回收”已抽为独立模块（4b936e7），“正在打开的元素”已抽成 `core/openingSlot`（3c40ca6），冷切 / 换源封印已收敛为显式状态对象（5b97de3），单源交接封印已抽成 `core/handoffSeal`（`begin` / `end`，事件里只读 `active`），交叉会话已抽成 `core/crossfadeHold`（`start` / `take` / `markMetaSwapped`，中点前留出去的一路）。剩余：把冷切、交接、交叉收成同一个显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
+`src/renderer/app/stores/player.ts` 约 1909 行，仍持有音频元素池归属、取流竞态（`_reqSeq`）和按元素身份过滤的事件监听。冷切、交接、交叉不再各写各的模块级封印：`core/playbackPhase` 是同一台显式状态机，相位为 idle / loading / cold / handoff / crossfade（优先级 handoff > crossfade > cold > loading > idle）。会话字段仍由 `coldSwitch` / `handoffSeal` / `crossfadeHold` 保管，状态机只负责事件与相位。loading 不另写一份，只读界面上的 `player.loading`；冷切盖住它。交接可以压在未收口的冷切上，开始交叉也不清冷切（调用方先 `cancelPendingPlay`）。自动连播改问 `blocksAutoAdvance()`：这三态挡住，单独 loading 不挡。正确性由 node 测试（playback-phase / player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。已做（增量）：“元素归属与回收”已抽为独立模块（4b936e7），“正在打开的元素”已抽成 `core/openingSlot`（3c40ca6），冷切 / 换源封印已收敛为显式状态对象（5b97de3），单源交接封印已抽成 `core/handoffSeal`（6b21403），交叉会话已抽成 `core/crossfadeHold`（6b21403），三套封印加上 loading 已收成 `core/playbackPhase`（94d3a9d、dfaeff7、441b324、65ac3ad）。剩余：事件监听仍按「哪个元素」分支，没有收成相位上的一张转移表；`openingSlot` 仍在状态机外。这两步都要动出声路径，无手动播放 QA 时不要一次性重写。旧引擎 `crossfadeTo` 继续返回 null，生产交叉不迁回去。
 
 ### P3 — 类型覆盖盲区
 
