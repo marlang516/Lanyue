@@ -281,6 +281,51 @@ test('冷切盖住 loading：收口后若仍在加载则回到 loading', () => {
   assert.equal(phase.kind, 'idle');
 });
 
+test('打开槽收在相位里：不占相位，序号不符不收回', () => {
+  const phase = createPlaybackPhase();
+  const el = { id: 'spare' };
+  const other = { id: 'other' };
+  assert.equal(phase.openingEl, null);
+  assert.equal(phase.isOpening(el), false);
+  phase.beginOpening(el, 7);
+  assert.equal(phase.kind, 'idle');
+  assert.equal(phase.openingEl, el);
+  assert.equal(phase.isOpening(el), true);
+  assert.equal(phase.openingOwnedBy(el, 7), true);
+  assert.equal(phase.openingOwnedBy(el, 8), false);
+  assert.equal(phase.releaseOpening(el, 8), false);
+  assert.equal(phase.isOpening(el), true);
+  phase.beginOpening(other, 9);
+  assert.equal(phase.openingEl, other);
+  assert.equal(phase.isOpening(el), true);
+  assert.equal(phase.releaseOpening(el, 7), true);
+  assert.equal(phase.openingEl, other);
+  phase.settleOpening(other);
+  assert.equal(phase.isOpening(other), false);
+  assert.equal(phase.openingEl, null);
+  assert.equal(phase.kind, 'idle');
+});
+
+test('同步打开不拥有序号：ownedBy 恒为 false，settle 清掉', () => {
+  const phase = createPlaybackPhase();
+  const el = { id: 'to' };
+  phase.beginHandoff();
+  phase.beginOpening(el);
+  assert.equal(phase.kind, 'handoff');
+  assert.equal(phase.openingOwnedBy(el, 0), false);
+  phase.settleOpening(el);
+  phase.endHandoff();
+  assert.equal(phase.isOpening(el), false);
+  assert.equal(phase.kind, 'idle');
+});
+
+test('非对象问 isOpening 不算打开中，release 返回 false', () => {
+  const phase = createPlaybackPhase();
+  assert.equal(phase.isOpening('el-a'), false);
+  assert.equal(phase.releaseOpening('el-a', 1), false);
+  assert.equal(phase.openingOwnedBy('el-a', 1), false);
+});
+
 test('交接和交叉都挡住自动切歌，即使界面不在 loading', () => {
   const phase = createPlaybackPhase({ isLoading: () => false });
   phase.beginHandoff();

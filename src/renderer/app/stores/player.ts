@@ -32,8 +32,8 @@ import {
 } from '../core/crossfade';
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import { createElementOwnership } from '../core/elementOwnership';
-import { createOpeningSlot } from '../core/openingSlot';
 import { createPlaybackPhase } from '../core/playbackPhase';
+import type { AudioAction, AudioEventName } from '../core/playbackPhase';
 import {
   awaitWithin,
   firstPlayDeadlineMs,
@@ -170,14 +170,13 @@ const idOfEl = new WeakMap<HTMLAudioElement, string>();
 let gainSeq = 0;
 
 /**
- * 播放相位。交接、冷切 / 换源、交叉会话都在这台状态机里。
- * loading 只读界面上的那一个布尔，不另记一份。淡入淡出时钟仍在 xfCtrl。
+ * 播放相位。交接、冷切 / 换源、交叉会话、正在打开的元素都在这台状态机里。
+ * 出声事件只问 routeAudio。loading 只读界面上的那一个布尔，不另记一份。
+ * 淡入淡出时钟仍在 xfCtrl。
  */
 const phase = createPlaybackPhase<HTMLAudioElement, Song>({
   isLoading: () => player.loading,
 });
-/** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
-const opening = createOpeningSlot<HTMLAudioElement>();
 
 interface CrossfadeClock {
   now: number;
@@ -411,71 +410,73 @@ function createBoundAudio(): HTMLAudioElement {
   applyAudibleVolume(a);
   a.playbackRate = player.rate;
   // 备用元素也会 play/pause（用来逼 Chromium 真的去缓冲）。
-  // 不是当前元素的事件一律丢掉，否则预热会把界面打成「已暂停」。
-  a.addEventListener('timeupdate', () => {
-    if (phase.handoffActive) return;
-    // 中点之后进度跟进来的那首，哪怕主元素还没交过去。
-    if (phase.crossfade && phase.crossfade.metaSwapped && a === phase.crossfade.toEl) {
-      player.progress = a.currentTime || 0;
-      if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
-      output.syncOutputs();
-      return;
-    }
-    if (a !== activeEl) return;
-    // 切歌失败时 current 已换成新歌，元素仍是上一首。进度不能再跟那首走。
-    const owned = elements.keyOf(a);
-    const curKey = player.current ? prepKey(player.current, player.quality) : null;
-    if (owned !== curKey) return;
-    player.progress = a.currentTime || 0;
-    if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
-    output.syncOutputs();
-    maybeAutoCrossfade(a);
-  });
-  a.addEventListener('play', () => {
-    if (phase.handoffActive) return;
-    if (phase.crossfade && a === phase.crossfade.fromEl) return;
-    if (a !== activeEl) return;
-    player.playing = true;
-    output.syncOutputs(true);
-  });
-  a.addEventListener('pause', () => {
-    if (phase.handoffActive) return;
-    // 出去的歌播到结尾会先 pause 再 ended。交叉还没完时这不是用户暂停。
-    if (phase.crossfade && (a === phase.crossfade.fromEl || a === phase.crossfade.toEl)) return;
-    if (a !== activeEl) return;
-    player.playing = false;
-    output.syncOutputs(true);
-  });
-  a.addEventListener('ended', () => {
-    if (phase.handoffActive) return;
-    // 冷切 / 换源还在等新流：当前曲播完也不往前跳，等这次请求收口。
-    if (phase.coldActive && a === activeEl) {
-      phase.noteColdEnded();
-      return;
-    }
-    if (phase.crossfade && (a === phase.crossfade.fromEl || a === phase.crossfade.toEl)) return;
-    if (a !== activeEl) return;
-    next(true);
-  });
-  a.addEventListener('error', () => {
-    if (phase.handoffActive) return;
-    if (phase.crossfade && a === phase.crossfade.toEl) {
-      const song = phase.crossfade.toSong;
-      const index = phase.crossfade.toIndex;
-      collapseCrossfade('from');
-      void playSong(song, { index, forceHard: true });
-      return;
-    }
-    // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
-    if (phase.coldActive && a !== activeEl) return;
-    if (a !== activeEl) return;
-    // 删掉当前曲后摘了地址的元素，不算播放失败。
-    if (!a.src) return;
-    player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
-    player.playing = false;
-  });
+  // 谁的事件算数由相位转移表决定，监听本身不再按元素身份分支。
+  for (const event of AUDIBLE_EVENTS) {
+    a.addEventListener(event, () => { onAudibleEvent(a, event); });
+  }
   output.bindMediaHandlers();
   return a;
+}
+
+const AUDIBLE_EVENTS: readonly AudioEventName[] = ['timeupdate', 'play', 'pause', 'ended', 'error'];
+
+/** 元素上的曲目键是否就是界面正在显示的那首。 */
+function ownsPlaybackClock(el: HTMLAudioElement): boolean {
+  const owned = elements.keyOf(el);
+  const curKey = player.current ? prepKey(player.current, player.quality) : null;
+  return owned === curKey;
+}
+
+/** 转移表点名的界面副作用。冷切 ended 的记账已经在 routeAudio 里做完。 */
+function applyAudioAction(el: HTMLAudioElement, action: AudioAction): void {
+  switch (action) {
+    case 'ignore':
+    case 'note-cold-ended':
+      return;
+    case 'sync-progress':
+    case 'sync-progress-and-maybe-fade':
+      player.progress = el.currentTime || 0;
+      if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
+      output.syncOutputs();
+      if (action === 'sync-progress-and-maybe-fade') maybeAutoCrossfade(el);
+      return;
+    case 'mark-playing':
+      player.playing = true;
+      output.syncOutputs(true);
+      return;
+    case 'mark-paused':
+      player.playing = false;
+      output.syncOutputs(true);
+      return;
+    case 'advance':
+      next(true);
+      return;
+    case 'incoming-error': {
+      // 先抄走进来的那首，collapse 会把会话取走。
+      const song = phase.crossfade ? phase.crossfade.toSong : null;
+      const index = phase.crossfade ? phase.crossfade.toIndex : -1;
+      collapseCrossfade('from');
+      if (song) void playSong(song, { index, forceHard: true });
+      return;
+    }
+    case 'report-error':
+      player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
+      player.playing = false;
+      return;
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+function onAudibleEvent(el: HTMLAudioElement, event: AudioEventName): void {
+  const transition = phase.routeAudio(event, el, {
+    active: activeEl,
+    ownsClock: ownsPlaybackClock(el),
+    hasSrc: !!el.src,
+  });
+  applyAudioAction(el, transition.action);
 }
 
 function ensureActive(): HTMLAudioElement {
@@ -490,7 +491,7 @@ function ensureActive(): HTMLAudioElement {
  * 打开中的元素被拿去预热别的歌，挂起的 play() 会被打断，这次点击就白点了。
  */
 function isPinned(el: HTMLAudioElement): boolean {
-  if (el === activeEl || opening.isOpening(el)) return true;
+  if (el === activeEl || phase.isOpening(el)) return true;
   const session = phase.crossfade;
   return !!(session && (el === session.fromEl || el === session.toEl));
 }
@@ -503,7 +504,7 @@ function isPinned(el: HTMLAudioElement): boolean {
 function prime(el: HTMLAudioElement): void {
   if (el === activeEl) return;
   audibleSlots.hiddenWarmup(elementId(el), undefined, {
-    stayHidden: () => el !== activeEl && !opening.isOpening(el) && !(phase.crossfade && el === phase.crossfade.toEl),
+    stayHidden: () => el !== activeEl && !phase.isOpening(el) && !(phase.crossfade && el === phase.crossfade.toEl),
   });
 }
 
@@ -627,7 +628,7 @@ function beginHandoff(
   song: Song,
   index: number,
 ): boolean {
-  opening.begin(toEl);
+  phase.beginOpening(toEl);
   phase.beginHandoff();
   try {
     const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
@@ -652,7 +653,7 @@ function beginHandoff(
     }
     return true;
   } finally {
-    opening.settle(toEl);
+    phase.settleOpening(toEl);
     phase.endHandoff();
   }
 }
@@ -1102,7 +1103,7 @@ async function activateOnSpare(
   key: string | null,
   reqId: number,
 ): Promise<boolean> {
-  opening.begin(el, reqId);
+  phase.beginOpening(el, reqId);
   try {
     if (elements.urlOf(el) !== fileUrl || !el.src) attachUrl(el, key, fileUrl, false);
     // play() 挂起期间备用元素保持静音：新旧两路不会同时出声，
@@ -1154,13 +1155,13 @@ async function activateOnSpare(
     if (!isBenignPlayError(e)) throw e;
     return false;
   } finally {
-    opening.release(el, reqId);
+    phase.releaseOpening(el, reqId);
   }
 }
 
 /** 过期或失败的打开：只有发起它的那次请求能收回元素，后来的同曲请求可能正在用它。 */
 function dropOpening(el: HTMLAudioElement, reqId: number): void {
-  if (!opening.release(el, reqId)) return;
+  if (!phase.releaseOpening(el, reqId)) return;
   if (isPinned(el)) return;
   elements.recycleElement(el);
 }
