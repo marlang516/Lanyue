@@ -107,3 +107,7 @@ npm run verify
 ### P3 — 类型覆盖盲区
 
 `src/renderer/app/core/lyricMotion.js`、`spectrumAtmosphere.js`、`coverParticles.js` 仍为 `.js`；两个原生窗内联 JS 在 vue-tsc / checkJs 之外。方向：给三个 `.js` 开 JSDoc / checkJs 或转 `.ts`；桌面歌词的纯逻辑（`desktopTrackSignature`、二分 `locate`、舞台时钟、频谱 / 微尘 packet 判定）随 CSP 外置一并抽成可单测模块。
+
+已做（2026-12-15）：三个 `.js` 无需改扩展名。它们已在 `tsconfig.renderer.json` 的 `include` 里，`checkJs` 与 `strict` 开着，JSDoc 已写全；`vue-tsc` 的文件列表包含这三个文件，本轮 `tsc` 与 `vue-tsc` 均为 0 error。改成 `.ts` 会牵动带 `.js` 后缀的 import，以及 postbuild 对微尘 / 频谱剥 `export` 再注入桌面窗，并不能多盖住一段现在没检查的代码。
+
+桌面歌词的纯判定已抽到 `src/renderer/app/core/desktopLyricInline.js`（回归 `test/desktop-lyric-inline.test.js`）。轨签名和二分行号继续用 `lyricMotion` 里已有的 `desktopTrackSignature` / `activeLineIndex`，不另写一份；新模块补的是内联 `locate` 在定位之后重画还是只点亮逐字、舞台时钟从锚点外推、频谱抽样绕开歌词时钟、微尘包不跟着抽样走。`desktop-lyric.html` 与 CSP 哈希未改，内联拷贝还在，外置脚本留到上面的 P2。
