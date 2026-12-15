@@ -34,8 +34,8 @@ import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import { createElementOwnership } from '../core/elementOwnership';
 import { createColdSwitch } from '../core/coldSwitch';
 import { createCrossfadeHold } from '../core/crossfadeHold';
-import { createHandoffSeal } from '../core/handoffSeal';
 import { createOpeningSlot } from '../core/openingSlot';
+import { createPlaybackPhase } from '../core/playbackPhase';
 import {
   awaitWithin,
   firstPlayDeadlineMs,
@@ -173,8 +173,11 @@ let gainSeq = 0;
 
 /** 正在进行的交叉。只保管这一次会话，淡入淡出时钟仍在 xfCtrl。 */
 const xfade = createCrossfadeHold<HTMLAudioElement, Song>();
-/** 交接进行中：这段时间元素的 pause/play 不是用户操作。 */
-const handoffSeal = createHandoffSeal();
+/**
+ * 播放相位。这一步只把交接收进状态机（idle ↔ handoff）；
+ * 冷切与交叉仍是旁边两套对象，事件里交接只读 handoffActive。
+ */
+const phase = createPlaybackPhase();
 /** 冷切 / 换源期间的封印状态（字段语义见 core/coldSwitch 头注）。 */
 const coldSwitch = createColdSwitch<HTMLAudioElement>();
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
@@ -414,7 +417,7 @@ function createBoundAudio(): HTMLAudioElement {
   // 备用元素也会 play/pause（用来逼 Chromium 真的去缓冲）。
   // 不是当前元素的事件一律丢掉，否则预热会把界面打成「已暂停」。
   a.addEventListener('timeupdate', () => {
-    if (handoffSeal.active) return;
+    if (phase.handoffActive) return;
     // 中点之后进度跟进来的那首，哪怕主元素还没交过去。
     if (xfade.current && xfade.current.metaSwapped && a === xfade.current.toEl) {
       player.progress = a.currentTime || 0;
@@ -433,14 +436,14 @@ function createBoundAudio(): HTMLAudioElement {
     maybeAutoCrossfade(a);
   });
   a.addEventListener('play', () => {
-    if (handoffSeal.active) return;
+    if (phase.handoffActive) return;
     if (xfade.current && a === xfade.current.fromEl) return;
     if (a !== activeEl) return;
     player.playing = true;
     output.syncOutputs(true);
   });
   a.addEventListener('pause', () => {
-    if (handoffSeal.active) return;
+    if (phase.handoffActive) return;
     // 出去的歌播到结尾会先 pause 再 ended。交叉还没完时这不是用户暂停。
     if (xfade.current && (a === xfade.current.fromEl || a === xfade.current.toEl)) return;
     if (a !== activeEl) return;
@@ -448,7 +451,7 @@ function createBoundAudio(): HTMLAudioElement {
     output.syncOutputs(true);
   });
   a.addEventListener('ended', () => {
-    if (handoffSeal.active) return;
+    if (phase.handoffActive) return;
     // 冷切 / 换源还在等新流：当前曲播完也不往前跳，等这次请求收口。
     if (coldSwitch.active && a === activeEl) {
       coldSwitch.noteActiveEnded();
@@ -459,7 +462,7 @@ function createBoundAudio(): HTMLAudioElement {
     next(true);
   });
   a.addEventListener('error', () => {
-    if (handoffSeal.active) return;
+    if (phase.handoffActive) return;
     if (xfade.current && a === xfade.current.toEl) {
       const song = xfade.current.toSong;
       const index = xfade.current.toIndex;
@@ -629,7 +632,7 @@ function beginHandoff(
   index: number,
 ): boolean {
   opening.begin(toEl);
-  handoffSeal.begin();
+  phase.beginHandoff();
   try {
     const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
       prepare: (el) => {
@@ -654,7 +657,7 @@ function beginHandoff(
     return true;
   } finally {
     opening.settle(toEl);
-    handoffSeal.end();
+    phase.endHandoff();
   }
 }
 
@@ -891,7 +894,7 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
   // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
   if (coldSwitch.active) return;
-  if (handoffSeal.active || xfade.active || el !== activeEl || el.paused) return;
+  if (phase.handoffActive || xfade.active || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
   const idx = neighborIndex(player.queue.length, player.queueIdx, player.mode, 1);
