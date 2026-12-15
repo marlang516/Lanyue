@@ -8,40 +8,97 @@
  * 相位优先级与 player.ts 事件监听的判断顺序一致：
  *   handoff > crossfade > cold > loading > idle
  *
- * 这一步只接入交接：idle ↔ handoff。
- * 冷切、交叉、loading 仍留在调用方，随后按同一台机器接进来。
- * 交接是同步的一小段，可能压在尚未收口的冷切上，所以 begin 不假定自己独占世界。
+ * 已接入：交接（idle ↔ handoff）、冷切 / 换源封印。
+ * 交叉和 loading 仍留在调用方。
+ *
+ * 交接是同步的一小段，可能压在尚未收口的冷切上。beginHandoff 不清除冷切载荷：
+ * 交接失败时冷切还在；交接成功后由调用方 clearCold。交叉开始也不在这里清冷切。
  */
+import { createColdSwitch } from './coldSwitch';
+import type { ColdSwitchOptions } from './coldSwitch';
 import { createHandoffSeal } from './handoffSeal';
 
-export type PlaybackPhaseKind = 'idle' | 'handoff';
+export type PlaybackPhaseKind = 'idle' | 'cold' | 'handoff';
 
-export interface PlaybackPhase {
-  /** 当前相位。交接中是 handoff，否则 idle。 */
+export interface PlaybackPhase<TEl> {
+  /** 当前相位。交接盖住冷切，冷切盖住空闲。 */
   readonly kind: PlaybackPhaseKind;
   /** 交接进行中。事件监听只读这一位，与原先 handoffSeal.active 相同。 */
   readonly handoffActive: boolean;
-  /** 开始一次交接封印。重复调用仍是 handoff。 */
+  /** 冷切 / 换源封印中。与原先 coldSwitch.active 相同，不因交接而清掉。 */
+  readonly coldActive: boolean;
+  /** 封印期间当前元素已经 ended。 */
+  readonly coldSawEnded: boolean;
+  /** 在飞切换的目标下标（-1 = 没有）。 */
+  readonly pendingIndex: number;
+  /** 在飞切换的曲目键。 */
+  readonly pendingKey: string;
+  /** 开始一次交接封印。重复调用仍是 handoff，不改冷切载荷。 */
   beginHandoff(): void;
-  /** 交接收口。未开始就调用仍是 idle。 */
+  /** 交接收口。未开始就调用不改变相位；冷切还在则回到 cold。 */
   endHandoff(): void;
+  /** 开始一次冷切 / 换源封印。重复调用按这一次的参数重写，不残留上一次。 */
+  beginCold(opts?: ColdSwitchOptions<TEl>): void;
+  /** 只清挂起目标与 held 元素，封印保持。 */
+  resetColdPending(): void;
+  /** 冷切全部归零。交接还在时相位仍是 handoff。 */
+  clearCold(): void;
+  /** 封印期间当前元素 ended。不解除封印。 */
+  noteColdEnded(): void;
+  /** 取走冷切开始时正在出声的元素。 */
+  takeHeldElement(): TEl | null;
+  /** 队列变化后同步挂起下标。没有挂起目标时是空操作。 */
+  shiftColdPending(shift: (idx: number) => number): void;
 }
 
-export function createPlaybackPhase(): PlaybackPhase {
+export function createPlaybackPhase<TEl = unknown>(): PlaybackPhase<TEl> {
   const handoff = createHandoffSeal();
+  const cold = createColdSwitch<TEl>();
 
   return {
     get kind() {
-      return handoff.active ? 'handoff' : 'idle';
+      if (handoff.active) return 'handoff';
+      if (cold.active) return 'cold';
+      return 'idle';
     },
     get handoffActive() {
       return handoff.active;
+    },
+    get coldActive() {
+      return cold.active;
+    },
+    get coldSawEnded() {
+      return cold.sawEnded;
+    },
+    get pendingIndex() {
+      return cold.pendingIndex;
+    },
+    get pendingKey() {
+      return cold.pendingKey;
     },
     beginHandoff() {
       handoff.begin();
     },
     endHandoff() {
       handoff.end();
+    },
+    beginCold(opts) {
+      cold.begin(opts);
+    },
+    resetColdPending() {
+      cold.resetPending();
+    },
+    clearCold() {
+      cold.clear();
+    },
+    noteColdEnded() {
+      cold.noteActiveEnded();
+    },
+    takeHeldElement() {
+      return cold.takeHeldElement();
+    },
+    shiftColdPending(shift) {
+      cold.shiftPending(shift);
     },
   };
 }

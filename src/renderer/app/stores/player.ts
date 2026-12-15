@@ -32,7 +32,6 @@ import {
 } from '../core/crossfade';
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
 import { createElementOwnership } from '../core/elementOwnership';
-import { createColdSwitch } from '../core/coldSwitch';
 import { createCrossfadeHold } from '../core/crossfadeHold';
 import { createOpeningSlot } from '../core/openingSlot';
 import { createPlaybackPhase } from '../core/playbackPhase';
@@ -174,12 +173,10 @@ let gainSeq = 0;
 /** 正在进行的交叉。只保管这一次会话，淡入淡出时钟仍在 xfCtrl。 */
 const xfade = createCrossfadeHold<HTMLAudioElement, Song>();
 /**
- * 播放相位。这一步只把交接收进状态机（idle ↔ handoff）；
- * 冷切与交叉仍是旁边两套对象，事件里交接只读 handoffActive。
+ * 播放相位。交接与冷切 / 换源封印都在这台状态机里；
+ * 交叉仍是旁边的会话。事件里交接只读 handoffActive，冷切只读 coldActive。
  */
-const phase = createPlaybackPhase();
-/** 冷切 / 换源期间的封印状态（字段语义见 core/coldSwitch 头注）。 */
-const coldSwitch = createColdSwitch<HTMLAudioElement>();
+const phase = createPlaybackPhase<HTMLAudioElement>();
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 const opening = createOpeningSlot<HTMLAudioElement>();
 
@@ -453,8 +450,8 @@ function createBoundAudio(): HTMLAudioElement {
   a.addEventListener('ended', () => {
     if (phase.handoffActive) return;
     // 冷切 / 换源还在等新流：当前曲播完也不往前跳，等这次请求收口。
-    if (coldSwitch.active && a === activeEl) {
-      coldSwitch.noteActiveEnded();
+    if (phase.coldActive && a === activeEl) {
+      phase.noteColdEnded();
       return;
     }
     if (xfade.current && (a === xfade.current.fromEl || a === xfade.current.toEl)) return;
@@ -471,7 +468,7 @@ function createBoundAudio(): HTMLAudioElement {
       return;
     }
     // 冷切歌挂在备用元素上的失败由 playPreparedOrCold 收口，不把正在听的那首打成失败。
-    if (coldSwitch.active && a !== activeEl) return;
+    if (phase.coldActive && a !== activeEl) return;
     if (a !== activeEl) return;
     // 删掉当前曲后摘了地址的元素，不算播放失败。
     if (!a.src) return;
@@ -566,7 +563,7 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
  */
 function cancelPendingPlay(): void {
   _reqSeq += 1;
-  coldSwitch.clear();
+  phase.clearCold();
   player.loading = false;
 }
 
@@ -582,7 +579,7 @@ function markStopped(): void {
 /** 冷切已经把备用元素换成主元素，但目标歌不在队列里了：丢掉这一路，回到原来那首。 */
 function restoreHeldAudio(): void {
   const spare = activeEl;
-  const prev = coldSwitch.takeHeldElement();
+  const prev = phase.takeHeldElement();
   if (spare && prev && spare !== prev) {
     activeEl = prev;
     elements.recycleElement(spare);
@@ -893,7 +890,7 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
  */
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
   // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
-  if (coldSwitch.active) return;
+  if (phase.coldActive) return;
   if (phase.handoffActive || xfade.active || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
@@ -996,15 +993,15 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     const row = index >= 0 && index < player.queue.length ? player.queue[index] : null;
     if (row && songKey(row) === songKey(s)) {
       targetInQueue = true;
-      coldSwitch.begin({ heldEl: activeEl, pendingIndex: index, pendingKey: songKey(s) });
+      phase.beginCold({ heldEl: activeEl, pendingIndex: index, pendingKey: songKey(s) });
     } else {
-      coldSwitch.begin({ heldEl: activeEl });
+      phase.beginCold({ heldEl: activeEl });
     }
   } else {
-    coldSwitch.resetPending();
+    phase.resetColdPending();
     // 换源等待期间也封住当前元素的 ended，免得播完自动下一首把这次换源作废。
     if (switching && activeEl && activeEl.src) {
-      coldSwitch.begin({ sawEnded: !!activeEl.ended });
+      phase.beginCold({ sawEnded: !!activeEl.ended });
     }
   }
   try {
@@ -1055,7 +1052,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
       armNeighbors(null);
     } else if (switching && activeEl && activeEl.src) {
       // 换源失败：原来的那路还在。等待期间已经 ended 就停在当前曲，不再往前跳。
-      if (coldSwitch.sawEnded || activeEl.ended) markStopped();
+      if (phase.coldSawEnded || activeEl.ended) markStopped();
       else player.playing = !activeEl.paused;
     } else if (holdCurrent) {
       // 取流 / 备用元素 play 失败：标题、进度、声音都留在当前这首。
@@ -1076,7 +1073,7 @@ export async function playSong(song: unknown, request: PlaySongRequest = {}): Pr
     }
   } finally {
     if (reqId === _reqSeq) {
-      coldSwitch.clear();
+      phase.clearCold();
       player.loading = false;
     }
   }
@@ -1518,7 +1515,7 @@ function pickIndex(dir: number): number {
 
 /** 有在飞冷切时，连点下一首 / 上一首按即将落地的那首接着算。 */
 function anchorIndex(): number {
-  const pending = coldSwitch.pendingIndex;
+  const pending = phase.pendingIndex;
   return pending >= 0 ? pending : player.queueIdx;
 }
 
@@ -1746,8 +1743,8 @@ export function removeFromQueue(index: number): void {
   if (fading) collapseCrossfade(fading);
   if (index < 0 || index >= player.queue.length) return;
   const removed = player.queue[index];
-  if (removed && coldSwitch.pendingKey && songKey(removed) === coldSwitch.pendingKey) cancelPendingPlay();
-  else coldSwitch.shiftPending((idx) => (idx > index ? idx - 1 : idx));
+  if (removed && phase.pendingKey && songKey(removed) === phase.pendingKey) cancelPendingPlay();
+  else phase.shiftColdPending((idx) => (idx > index ? idx - 1 : idx));
   const wasCurrent = index === player.queueIdx;
   const wasPlaying = player.playing || player.loading;
   player.queue.splice(index, 1);
@@ -1793,12 +1790,12 @@ function shiftQueueIndex(idx: number, from: number, to: number): number {
 export function reorderQueue(from: number, to: number): void {
   if (from < 0 || to < 0 || from >= player.queue.length || to >= player.queue.length || from === to) return;
   const item = player.queue[from];
-  const hitsPending = !!(item && coldSwitch.pendingKey && songKey(item) === coldSwitch.pendingKey);
+  const hitsPending = !!(item && phase.pendingKey && songKey(item) === phase.pendingKey);
   if (hitsPending) cancelPendingPlay();
   const [moved] = player.queue.splice(from, 1);
   player.queue.splice(to, 0, moved);
   player.queueIdx = shiftQueueIndex(player.queueIdx, from, to);
-  if (!hitsPending) coldSwitch.shiftPending((idx) => shiftQueueIndex(idx, from, to));
+  if (!hitsPending) phase.shiftColdPending((idx) => shiftQueueIndex(idx, from, to));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
 }
 
