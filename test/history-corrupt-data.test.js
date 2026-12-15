@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 
@@ -15,7 +16,7 @@ const require = createRequire(import.meta.url);
  * 「清空历史」也拿不到快照而失败 —— 一条坏数据同时废掉展示与唯一的手动恢复路径。
  * 现在坏行只跳过并记 warn；add 合并按「没有旧内容」处理；清空始终可用。
  */
-const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HISTORY = path.join(ROOT, 'src/utils/history.js');
 
 function freshHistory() {
