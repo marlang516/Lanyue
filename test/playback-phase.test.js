@@ -2,7 +2,7 @@
  * core/playbackPhase 单测：交接相位。
  *
  * 先钉住从 handoffSeal / coldSwitch 搬过来的语义，再让 player.ts 改读这台状态机。
- * 纯状态，不需要 DOM。交叉还没接进来，这里不断言它。
+ * 纯状态，不需要 DOM。loading 还没映进来，这里不断言它。
  *
  * 交接和冷切会叠在一起：交接失败时冷切载荷必须还在；
  * 交接成功后调用方 clearCold，相位仍停在 handoff，直到 endHandoff。
@@ -162,4 +162,92 @@ test('交接成功后先清冷切：相位仍是 handoff，收口才回 idle', (
   phase.endHandoff();
   assert.equal(phase.kind, 'idle');
   assert.equal(phase.handoffActive, false);
+});
+
+function startPair(phase) {
+  phase.startCrossfade({
+    fromEl: 'from',
+    toEl: 'to',
+    toSong: { title: 'B' },
+    toIndex: 2,
+    fromSong: { title: 'A' },
+    fromIndex: 1,
+  });
+}
+
+test('默认没有交叉会话', () => {
+  const phase = createPlaybackPhase();
+  assert.equal(phase.crossfadeActive, false);
+  assert.equal(phase.crossfade, null);
+  assert.equal(phase.crossfadeKeepSide(), null);
+  assert.equal(phase.markCrossfadeMetaSwapped(), false);
+  assert.equal(phase.takeCrossfade(), null);
+  assert.equal(phase.kind, 'idle');
+});
+
+test('startCrossfade：记两路，中点前留下出去的那路', () => {
+  const phase = createPlaybackPhase();
+  startPair(phase);
+  assert.equal(phase.kind, 'crossfade');
+  assert.equal(phase.crossfadeActive, true);
+  assert.equal(phase.crossfade.fromEl, 'from');
+  assert.equal(phase.crossfade.toEl, 'to');
+  assert.equal(phase.crossfade.toIndex, 2);
+  assert.equal(phase.crossfade.metaSwapped, false);
+  assert.equal(phase.crossfadeKeepSide(), 'from');
+});
+
+test('startCrossfade：已有会话时换成新的一次，旧的中点标记不残留', () => {
+  const phase = createPlaybackPhase();
+  startPair(phase);
+  phase.markCrossfadeMetaSwapped();
+  phase.startCrossfade({
+    fromEl: 'from2',
+    toEl: 'to2',
+    toSong: { title: 'C' },
+    toIndex: 4,
+    fromSong: null,
+    fromIndex: -1,
+  });
+  assert.equal(phase.crossfade.fromEl, 'from2');
+  assert.equal(phase.crossfade.metaSwapped, false);
+  assert.equal(phase.crossfadeKeepSide(), 'from');
+  assert.equal(phase.kind, 'crossfade');
+});
+
+test('markCrossfadeMetaSwapped：只在第一次返回 true，之后留下进来的那路', () => {
+  const phase = createPlaybackPhase();
+  startPair(phase);
+  assert.equal(phase.markCrossfadeMetaSwapped(), true);
+  assert.equal(phase.crossfade.metaSwapped, true);
+  assert.equal(phase.crossfadeKeepSide(), 'to');
+  assert.equal(phase.markCrossfadeMetaSwapped(), false);
+});
+
+test('takeCrossfade：取走后会话清空，冷切还在则回到 cold', () => {
+  const phase = createPlaybackPhase();
+  phase.beginCold({ pendingIndex: 3, pendingKey: 'k' });
+  startPair(phase);
+  phase.markCrossfadeMetaSwapped();
+  assert.equal(phase.kind, 'crossfade');
+  assert.equal(phase.coldActive, true, '开始交叉不清冷切，调用方自己先取消在飞请求');
+  assert.equal(phase.pendingIndex, 3);
+  const taken = phase.takeCrossfade();
+  assert.equal(taken.toEl, 'to');
+  assert.equal(taken.metaSwapped, true);
+  assert.equal(phase.crossfade, null);
+  assert.equal(phase.kind, 'cold');
+  assert.equal(phase.takeCrossfade(), null);
+});
+
+test('交接盖住交叉：结束交接后回到 crossfade，会话还在', () => {
+  const phase = createPlaybackPhase();
+  startPair(phase);
+  phase.beginHandoff();
+  assert.equal(phase.kind, 'handoff');
+  assert.equal(phase.crossfadeActive, true);
+  assert.equal(phase.crossfade.toEl, 'to');
+  phase.endHandoff();
+  assert.equal(phase.kind, 'crossfade');
+  assert.equal(phase.crossfade.fromEl, 'from');
 });

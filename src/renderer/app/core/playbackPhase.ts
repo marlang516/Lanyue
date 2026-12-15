@@ -8,20 +8,23 @@
  * 相位优先级与 player.ts 事件监听的判断顺序一致：
  *   handoff > crossfade > cold > loading > idle
  *
- * 已接入：交接（idle ↔ handoff）、冷切 / 换源封印。
- * 交叉和 loading 仍留在调用方。
+ * 已接入：交接、冷切 / 换源封印、交叉会话。
+ * loading 仍是调用方的界面标志，下一步再映进相位。
  *
  * 交接是同步的一小段，可能压在尚未收口的冷切上。beginHandoff 不清除冷切载荷：
- * 交接失败时冷切还在；交接成功后由调用方 clearCold。交叉开始也不在这里清冷切。
+ * 交接失败时冷切还在；交接成功后由调用方 clearCold。
+ * startCrossfade 同样不清冷切——调用方先 cancelPendingPlay。
  */
 import { createColdSwitch } from './coldSwitch';
 import type { ColdSwitchOptions } from './coldSwitch';
+import { createCrossfadeHold } from './crossfadeHold';
+import type { CrossfadeSession, CrossfadeStart } from './crossfadeHold';
 import { createHandoffSeal } from './handoffSeal';
 
-export type PlaybackPhaseKind = 'idle' | 'cold' | 'handoff';
+export type PlaybackPhaseKind = 'idle' | 'cold' | 'handoff' | 'crossfade';
 
-export interface PlaybackPhase<TEl> {
-  /** 当前相位。交接盖住冷切，冷切盖住空闲。 */
+export interface PlaybackPhase<TEl, TSong> {
+  /** 当前相位。交接盖住交叉，交叉盖住冷切，冷切盖住空闲。 */
   readonly kind: PlaybackPhaseKind;
   /** 交接进行中。事件监听只读这一位，与原先 handoffSeal.active 相同。 */
   readonly handoffActive: boolean;
@@ -35,13 +38,13 @@ export interface PlaybackPhase<TEl> {
   readonly pendingKey: string;
   /** 开始一次交接封印。重复调用仍是 handoff，不改冷切载荷。 */
   beginHandoff(): void;
-  /** 交接收口。未开始就调用不改变相位；冷切还在则回到 cold。 */
+  /** 交接收口。未开始就调用不改变相位；交叉还在则回到 crossfade，否则冷切还在则回到 cold。 */
   endHandoff(): void;
   /** 开始一次冷切 / 换源封印。重复调用按这一次的参数重写，不残留上一次。 */
   beginCold(opts?: ColdSwitchOptions<TEl>): void;
   /** 只清挂起目标与 held 元素，封印保持。 */
   resetColdPending(): void;
-  /** 冷切全部归零。交接还在时相位仍是 handoff。 */
+  /** 冷切全部归零。交接或交叉还在时相位不因此回到 idle。 */
   clearCold(): void;
   /** 封印期间当前元素 ended。不解除封印。 */
   noteColdEnded(): void;
@@ -49,15 +52,29 @@ export interface PlaybackPhase<TEl> {
   takeHeldElement(): TEl | null;
   /** 队列变化后同步挂起下标。没有挂起目标时是空操作。 */
   shiftColdPending(shift: (idx: number) => number): void;
+  /** 正在进行的交叉会话。没有则 null。与原先 xfade.current 相同。 */
+  readonly crossfade: CrossfadeSession<TEl, TSong> | null;
+  /** 有一次交叉还没收口。 */
+  readonly crossfadeActive: boolean;
+  /** 开始一次交叉。已有会话时换成这一次，不碰冷切 / 交接。 */
+  startCrossfade(input: CrossfadeStart<TEl, TSong>): void;
+  /** 取走并清空交叉会话。 */
+  takeCrossfade(): CrossfadeSession<TEl, TSong> | null;
+  /** 中点换歌只记一次。尚无会话时返回 false。 */
+  markCrossfadeMetaSwapped(): boolean;
+  /** 收交叉时该留下的一路。没有会话时返回 null。 */
+  crossfadeKeepSide(): 'from' | 'to' | null;
 }
 
-export function createPlaybackPhase<TEl = unknown>(): PlaybackPhase<TEl> {
+export function createPlaybackPhase<TEl = unknown, TSong = unknown>(): PlaybackPhase<TEl, TSong> {
   const handoff = createHandoffSeal();
   const cold = createColdSwitch<TEl>();
+  const hold = createCrossfadeHold<TEl, TSong>();
 
   return {
     get kind() {
       if (handoff.active) return 'handoff';
+      if (hold.active) return 'crossfade';
       if (cold.active) return 'cold';
       return 'idle';
     },
@@ -99,6 +116,24 @@ export function createPlaybackPhase<TEl = unknown>(): PlaybackPhase<TEl> {
     },
     shiftColdPending(shift) {
       cold.shiftPending(shift);
+    },
+    get crossfade() {
+      return hold.current;
+    },
+    get crossfadeActive() {
+      return hold.active;
+    },
+    startCrossfade(input) {
+      hold.start(input);
+    },
+    takeCrossfade() {
+      return hold.take();
+    },
+    markCrossfadeMetaSwapped() {
+      return hold.markMetaSwapped();
+    },
+    crossfadeKeepSide() {
+      return hold.keepSide();
     },
   };
 }
