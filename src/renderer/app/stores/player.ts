@@ -171,9 +171,11 @@ let gainSeq = 0;
 
 /**
  * 播放相位。交接、冷切 / 换源、交叉会话都在这台状态机里。
- * 淡入淡出时钟仍在 xfCtrl。事件里只读 handoffActive / coldActive / crossfade。
+ * loading 只读界面上的那一个布尔，不另记一份。淡入淡出时钟仍在 xfCtrl。
  */
-const phase = createPlaybackPhase<HTMLAudioElement, Song>();
+const phase = createPlaybackPhase<HTMLAudioElement, Song>({
+  isLoading: () => player.loading,
+});
 /** 即将成为唯一出声源的元素。预热的 pause 不能落在它身上。 */
 const opening = createOpeningSlot<HTMLAudioElement>();
 
@@ -886,9 +888,9 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
  * 单源交接仍由独立偏好控制。
  */
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
-  // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
-  if (phase.coldActive) return;
-  if (phase.handoffActive || phase.crossfadeActive || el !== activeEl || el.paused) return;
+  // 冷切 / 换源 / 交接 / 交叉还没完：当前曲临近结尾也不自动交给下一首。
+  // 只有 loading 时不挡，立即换标题的取流仍可能在这一拍收到 timeupdate。
+  if (phase.blocksAutoAdvance() || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
   const idx = neighborIndex(player.queue.length, player.queueIdx, player.mode, 1);

@@ -2,7 +2,7 @@
  * core/playbackPhase 单测：交接相位。
  *
  * 先钉住从 handoffSeal / coldSwitch 搬过来的语义，再让 player.ts 改读这台状态机。
- * 纯状态，不需要 DOM。loading 还没映进来，这里不断言它。
+ * 纯状态，不需要 DOM。loading 由调用方的回调映进来，不另写一份。
  *
  * 交接和冷切会叠在一起：交接失败时冷切载荷必须还在；
  * 交接成功后调用方 clearCold，相位仍停在 handoff，直到 endHandoff。
@@ -250,4 +250,53 @@ test('交接盖住交叉：结束交接后回到 crossfade，会话还在', () =
   phase.endHandoff();
   assert.equal(phase.kind, 'crossfade');
   assert.equal(phase.crossfade.fromEl, 'from');
+});
+
+test('loading 单独出现时相位是 loading，不挡住自动切歌', () => {
+  let loading = false;
+  const phase = createPlaybackPhase({ isLoading: () => loading });
+  assert.equal(phase.kind, 'idle');
+  assert.equal(phase.loading, false);
+  assert.equal(phase.blocksAutoAdvance(), false);
+  loading = true;
+  assert.equal(phase.kind, 'loading');
+  assert.equal(phase.loading, true);
+  assert.equal(phase.blocksAutoAdvance(), false);
+  loading = false;
+  assert.equal(phase.kind, 'idle');
+});
+
+test('冷切盖住 loading：收口后若仍在加载则回到 loading', () => {
+  let loading = true;
+  const phase = createPlaybackPhase({ isLoading: () => loading });
+  phase.beginCold({ pendingIndex: 1, pendingKey: 'k' });
+  assert.equal(phase.kind, 'cold');
+  assert.equal(phase.loading, true);
+  assert.equal(phase.blocksAutoAdvance(), true);
+  phase.clearCold();
+  assert.equal(phase.kind, 'loading');
+  assert.equal(phase.blocksAutoAdvance(), false);
+  assert.equal(phase.pendingIndex, -1);
+  loading = false;
+  assert.equal(phase.kind, 'idle');
+});
+
+test('交接和交叉都挡住自动切歌，即使界面不在 loading', () => {
+  const phase = createPlaybackPhase({ isLoading: () => false });
+  phase.beginHandoff();
+  assert.equal(phase.blocksAutoAdvance(), true);
+  phase.endHandoff();
+  phase.startCrossfade({
+    fromEl: 'from',
+    toEl: 'to',
+    toSong: { title: 'B' },
+    toIndex: 1,
+    fromSong: null,
+    fromIndex: 0,
+  });
+  assert.equal(phase.kind, 'crossfade');
+  assert.equal(phase.blocksAutoAdvance(), true);
+  phase.takeCrossfade();
+  assert.equal(phase.blocksAutoAdvance(), false);
+  assert.equal(phase.kind, 'idle');
 });

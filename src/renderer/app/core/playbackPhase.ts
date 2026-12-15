@@ -8,8 +8,8 @@
  * 相位优先级与 player.ts 事件监听的判断顺序一致：
  *   handoff > crossfade > cold > loading > idle
  *
- * 已接入：交接、冷切 / 换源封印、交叉会话。
- * loading 仍是调用方的界面标志，下一步再映进相位。
+ * 已接入：交接、冷切 / 换源封印、交叉会话，以及调用方的 loading 标志。
+ * loading 不另写一份：界面仍是那一个布尔，这里只在没有更高相位时把它报成 loading。
  *
  * 交接是同步的一小段，可能压在尚未收口的冷切上。beginHandoff 不清除冷切载荷：
  * 交接失败时冷切还在；交接成功后由调用方 clearCold。
@@ -21,10 +21,18 @@ import { createCrossfadeHold } from './crossfadeHold';
 import type { CrossfadeSession, CrossfadeStart } from './crossfadeHold';
 import { createHandoffSeal } from './handoffSeal';
 
-export type PlaybackPhaseKind = 'idle' | 'cold' | 'handoff' | 'crossfade';
+export type PlaybackPhaseKind = 'idle' | 'loading' | 'cold' | 'handoff' | 'crossfade';
+
+export interface PlaybackPhaseOptions {
+  /**
+   * 界面上的 loading。冷切等待期间它也是 true，相位仍报 cold。
+   * 缺省当作没在加载。
+   */
+  isLoading?: () => boolean;
+}
 
 export interface PlaybackPhase<TEl, TSong> {
-  /** 当前相位。交接盖住交叉，交叉盖住冷切，冷切盖住空闲。 */
+  /** 当前相位。交接盖住交叉，交叉盖住冷切，冷切盖住 loading，loading 盖住空闲。 */
   readonly kind: PlaybackPhaseKind;
   /** 交接进行中。事件监听只读这一位，与原先 handoffSeal.active 相同。 */
   readonly handoffActive: boolean;
@@ -64,19 +72,34 @@ export interface PlaybackPhase<TEl, TSong> {
   markCrossfadeMetaSwapped(): boolean;
   /** 收交叉时该留下的一路。没有会话时返回 null。 */
   crossfadeKeepSide(): 'from' | 'to' | null;
+  /** 调用方此刻是否在 loading。与 kind 无关，冷切期间也可以是 true。 */
+  readonly loading: boolean;
+  /**
+   * 冷切、交接、交叉进行中：自动切歌不能往前跳。
+   * 只有 loading 时不挡——立即换标题的那条路径本来就会在取流期间收到 timeupdate。
+   */
+  blocksAutoAdvance(): boolean;
 }
 
-export function createPlaybackPhase<TEl = unknown, TSong = unknown>(): PlaybackPhase<TEl, TSong> {
+export function createPlaybackPhase<TEl = unknown, TSong = unknown>(
+  options: PlaybackPhaseOptions = {},
+): PlaybackPhase<TEl, TSong> {
   const handoff = createHandoffSeal();
   const cold = createColdSwitch<TEl>();
   const hold = createCrossfadeHold<TEl, TSong>();
+  const isLoading = typeof options.isLoading === 'function' ? options.isLoading : () => false;
+
+  const currentKind = (): PlaybackPhaseKind => {
+    if (handoff.active) return 'handoff';
+    if (hold.active) return 'crossfade';
+    if (cold.active) return 'cold';
+    if (isLoading()) return 'loading';
+    return 'idle';
+  };
 
   return {
     get kind() {
-      if (handoff.active) return 'handoff';
-      if (hold.active) return 'crossfade';
-      if (cold.active) return 'cold';
-      return 'idle';
+      return currentKind();
     },
     get handoffActive() {
       return handoff.active;
@@ -134,6 +157,13 @@ export function createPlaybackPhase<TEl = unknown, TSong = unknown>(): PlaybackP
     },
     crossfadeKeepSide() {
       return hold.keepSide();
+    },
+    get loading() {
+      return isLoading();
+    },
+    blocksAutoAdvance() {
+      const kind = currentKind();
+      return kind === 'handoff' || kind === 'crossfade' || kind === 'cold';
     },
   };
 }
