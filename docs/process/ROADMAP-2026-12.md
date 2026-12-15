@@ -96,7 +96,7 @@ npm run verify
 
 ### P1/P2 — `player.ts` 播放状态机收敛（架构，非现存 bug）
 
-`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。已做（增量）：“元素归属与回收”已抽为独立模块（4b936e7），“正在打开的元素”已抽成 `core/openingSlot`（3c40ca6），冷切 / 换源封印已收敛为显式状态对象（5b97de3）。剩余：把切换封印进一步收敛为显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
+`src/renderer/app/stores/player.ts` 约 2022 行，持有音频元素池归属 + crossfade / handoff / 冷切三套交错状态机，以及十余个模块级可变封印（`xfade`、`handoffSeal`、`coldSeal`、`pendingIndex/pendingKey`、`heldEl/openingEl`、`sealSawEnded`、`_reqSeq`）。正确性现由 node 测试（player-cold-cut / crossfade / handoff / queue-pause / playback-resume / heartbeat-refill / alt-source 等）全绿兜底。已做（增量）：“元素归属与回收”已抽为独立模块（4b936e7），“正在打开的元素”已抽成 `core/openingSlot`（3c40ca6），冷切 / 换源封印已收敛为显式状态对象（5b97de3），单源交接封印已抽成 `core/handoffSeal`（`begin` / `end`，事件里只读 `active`），交叉会话已抽成 `core/crossfadeHold`（`start` / `take` / `markMetaSwapped`，中点前留出去的一路）。剩余：把冷切、交接、交叉收成同一个显式有限状态机（idle / loading / cold / handoff / crossfade + 事件），每步保持现有测试绿并补特征测试。无手动播放 QA 时不要一次性重写。
 
 ### P3 — 类型覆盖盲区
 
