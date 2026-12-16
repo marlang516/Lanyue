@@ -7,6 +7,8 @@ const childProcess = require('child_process');
 const logger = require('./logger');
 const fsa = require('./fsAsync');
 const { isTransportFailure } = require('../shared/netClass');
+const { assertDirStable } = require('./secureOpen');
+const { realpathDeep } = require('./realpathContain');
 
 /**
  * 限速 Transform 流（令牌桶 + 正确背压）
@@ -480,6 +482,25 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
       const fullSize = rangedTotal > 0
         ? rangedTotal
         : (totalSize > 0 ? totalSize + startOffset : 0);
+
+      // TOCTOU 收口（item 8）：在写入瞬间复核父目录句柄身份与闸 2 算出的
+      // 期望真实路径是否一致；不一致（校验后目录被换成链接/删除重建）则
+      // 拒绝写入，避免文件落到沙箱外。
+      const saveDir = path.dirname(savePath);
+      let expectedReal;
+      try { expectedReal = realpathDeep(saveDir); } catch (_e) { expectedReal = null; }
+      if (!expectedReal) {
+        discardResponse(res);
+        cleanupTmp();
+        return reject(new Error(`下载目录无法验证（fail-closed）：${saveDir}`));
+      }
+      try {
+        assertDirStable(saveDir, expectedReal);
+      } catch (e) {
+        discardResponse(res);
+        cleanupTmp();
+        return reject(new Error(`下载目录在校验与使用之间被替换（TOCTOU）：${saveDir}`));
+      }
 
       writeStream = fs.createWriteStream(tmpPath, { flags: isResume ? 'a' : 'w' });
 

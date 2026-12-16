@@ -23,6 +23,9 @@
  */
 
 const fs = require('fs');
+const path = require('path');
+const logger = require('./logger');
+const { assertDirStable } = require('./secureOpen');
 
 /**
  * 原子写 JSON：tmp + rename
@@ -32,6 +35,13 @@ const fs = require('fs');
  */
 function atomicWriteJson(file, data, space = 2) {
   const tmp = file + '.tmp';
+  // TOCTOU 收口（item 8）：写入前复核父目录句柄身份与闸 2 算出的期望真实
+  // 路径是否一致，不一致则拒绝（fail-closed），避免写入到被掉包的目录。
+  const dir = path.dirname(file);
+  try { assertDirStable(dir, null); } catch (_e) {
+    logger.warn('[atomicWriteJson] 目标目录 TOCTOU 复核失败，已放弃写入:', dir);
+    return;
+  } // 同步 flush 路径不可抛向进程退出，守住兜底
   fs.writeFileSync(tmp, JSON.stringify(data, null, space), 'utf8');
   fs.renameSync(tmp, file);
 }
@@ -79,6 +89,10 @@ module.exports = { atomicWriteJson, safeReadJson, atomicWriteJsonAsync, safeRead
 async function atomicWriteJsonAsync(file, data, space = 2) {
   const fsp = require('fs').promises;
   const tmp = file + '.tmp';
+  // TOCTOU 收口（item 8）：写入前复核父目录句柄身份与闸 2 算出的期望真实
+  // 路径是否一致，不一致则拒绝（fail-closed）。
+  const dir = path.dirname(file);
+  try { assertDirStable(dir, null); } catch (e) { throw new Error(`目标目录在校验与使用之间被替换（TOCTOU）：${dir}`); }
   await fsp.writeFile(tmp, JSON.stringify(data, null, space), 'utf8');
   await fsp.rename(tmp, file);
 }
