@@ -211,6 +211,7 @@ const CHANNELS = {
 
   // ── 云同步 / 更新（invoke） ───────────────────────
   'export-all-data':    { invoke: MAIN },
+  'export-diagnostics': { invoke: MAIN },
   'import-all-data':    { invoke: MAIN },
   'cloud-sync-config-get': { invoke: MAIN },
   'cloud-sync-config-set': { invoke: MAIN, args: [['cfg', t.shape({ fields: { url: t.str(2048), user: t.str(512), pass: t.str(1024), allowInsecure: t.bool() }, required: [] })]] },
@@ -367,6 +368,7 @@ const METHODS = {
   aggregateCrossSource: 'aggregate-cross-source',
   // 云
   exportAllData: 'export-all-data',
+  exportDiagnostics: 'export-diagnostics',
   importAllData: 'import-all-data',
   // 更新
   checkForUpdate: 'check-for-update',

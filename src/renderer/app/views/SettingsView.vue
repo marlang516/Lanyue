@@ -3,10 +3,10 @@ import { computed, onMounted } from 'vue';
 import {
   settings, TABS, loadSettings, setTab,
   chooseTheme, chooseLanguage, chooseQuality, changeVolume, changeRate,
-  changeCrossfade, changeHandoff, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
+  changeHandoff, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
   toggleCookieEditor, saveCookie, verifyCookie, clearCookie, openLogin,
   saveTemplate, deleteTemplate, activateTemplate,
-  exportData, importData, checkUpdate, downloadUpdate, restartInstall,
+  exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
 } from '../stores/settings';
 import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
@@ -16,7 +16,6 @@ import { promptDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
 import McpPanel from '../components/settings/McpPanel.vue';
-import { CROSSFADE_STEPS, crossfadeStepLabel } from '../core/crossfade';
 
 onMounted(loadSettings);
 
@@ -35,9 +34,6 @@ const qualityText = computed(() => {
   if (q === 'standard') return t('settings.playback.qualityStandard');
   return raw || t('settings.playback.qualityStandard');
 });
-
-/** 交叉档位标签：0 档在 core/crossfade.ts 里写死成「关」，这里换成词典文案 */
-const crossfadeLabel = (ms: number) => (ms ? crossfadeStepLabel(ms) : t('settings.playback.off'));
 
 async function newTemplate() {
   const name = await promptDialog({
@@ -148,26 +144,7 @@ function onHeartbeatToggle(e: Event) {
           </div>
         </div>
 
-        <!--
-          无缝交叉：交叉档位仅保留以兼容已有偏好；不会启用两首歌重叠淡入淡出，
-          单源交接由下方设置独立控制。
-        -->
-        <div class="group">
-          <h4>{{ t('settings.playback.crossfade') }}</h4>
-          <p class="hint">{{ t('settings.playback.crossfadeHint') }}</p>
-          <div class="row">
-            <button
-              v-for="ms in CROSSFADE_STEPS"
-              :key="ms"
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': player.crossfadeMs === ms }"
-              :aria-pressed="player.crossfadeMs === ms"
-              @click="changeCrossfade(ms)"
-            >{{ crossfadeLabel(ms) }}</button>
-          </div>
-        </div>
-
-        <!-- 单源交接：与交叉档位并列，打开后这一次切歌不再重叠。 -->
+        <!-- 单源交接：生产切歌始终硬切，交叉时长偏好仅内部兼容保留，不在界面暴露。 -->
         <div class="group">
           <h4>{{ t('settings.playback.handoff') }}</h4>
           <p class="hint">{{ t('settings.playback.handoffHint') }}</p>
@@ -341,6 +318,16 @@ function onHeartbeatToggle(e: Event) {
             </button>
           </div>
           <p class="hint">{{ t('settings.advanced.exportHint') }}</p>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.advanced.diagnosticsTitle') }}</h4>
+          <div class="row">
+            <button class="ly-btn" :disabled="settings.busy === 'diagnostics'" @click="exportDiagnostics">
+              <Icon name="download" :size="14" /> {{ t('settings.advanced.exportDiagnostics') }}
+            </button>
+          </div>
+          <p class="hint">{{ t('settings.advanced.exportDiagnosticsHint') }}</p>
         </div>
 
         <div class="group">

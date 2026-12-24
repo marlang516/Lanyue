@@ -122,10 +122,10 @@ test('redactValue：深度/长度截断（防环形引用与超大对象把诊�
 });
 
 test('isSensitiveKey：大小写与分隔符无关，且不误伤 hotkey 之类', () => {
-  for (const k of ['apiKey', 'API_KEY', 'api-key', 'mcpToken', 'Password', 'sessionId', 'clientSecret']) {
+  for (const k of ['apiKey', 'API_KEY', 'api-key', 'mcpToken', 'Password', 'sessionId', 'clientSecret', 'pass', 'webdavPass']) {
     assert.ok(isSensitiveKey(k), `${k} 应判为敏感`);
   }
-  for (const k of ['saveDir', 'concurrency', 'namingTemplate', 'hotkey', 'monkey', 'eqPreset', 'title']) {
+  for (const k of ['saveDir', 'concurrency', 'namingTemplate', 'hotkey', 'monkey', 'eqPreset', 'title', 'bypass', 'passThrough']) {
     assert.ok(!isSensitiveKey(k), `${k} 不该判为敏感（过度脱敏会毁掉诊断信息）`);
   }
 });

@@ -157,6 +157,9 @@ function isSensitiveKey(key) {
   const k = String(key).toLowerCase().replace(/[-_]/g, '');
   if (k === 'cookies' || k === 'cookie') return true;
   if (/(token|secret|password|passwd|pwd|apikey|credential|privatekey|session|csrf|xsrf)/.test(k)) return true;
+  // 后缀 pass（pass=... / webdavPass）：注释早写了 pass 但旧正则只收 password/passwd/pwd，
+  // 导致裸 `pass=xxx` 漏脱敏。后缀匹配 + 排除 bypass/compass，避免误伤 passThrough 之类。
+  if (k.endsWith('pass') && !k.endsWith('bypass') && !k.endsWith('compass')) return true;
   // 平台签名参数里**独特**的那些：非 URL 上下文（配置片段、日志中间串）里
   // 出现 `sign=xxx` / `authst=xxx` 同样是鉴权态，必须抹。
   // 刻意**不含** data / key / uid：这三个词在正常日志里太常见（`data=data`、

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
  * 结果是把「网络抖动」放大成「应用不可用」。
  *
  * 守卫按「每个 await ncm.xxx( 调用点向后看 600 字符」判断：不依赖参数对象的
- * 书写形态（是否套了 `/** @type {any} *​/ (` 类型放宽都不影响），新增调用漏写
+ * 书写形态（是否用 @type {any} 标注放宽类型都不影响），新增调用漏写
  * timeout 会直接红。
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

@@ -101,13 +101,14 @@ test('增强包真实导出：10 个被消费方法全部存在且为函数（�
 //   - 剩 4 项 high：增强包根 + basic-ftp/get-uri/pac-proxy-agent 链（PAC 分支
 //     仅在用户配置 PAC 代理时实例化，本项目未走）。
 
-test('豁免清单：四个分组保留，server_never_launched 组理由换成换装后的新事实', () => {
+test('豁免清单：五个分组保留，server_never_launched 组理由换成换装后的新事实', () => {
   const raw = JSON.parse(read('scripts/audit-allowlist.json'));
   const groups = Object.keys(raw).filter((k) => !k.startsWith('_')).sort();
   assert.deepStrictEqual(groups, [
     'unreachable_but_packaged',
     'unreachable_excluded',
     'upstream_locked',
+    'upstream_locked_parser_unused',
     'upstream_locked_server_never_launched',
   ]);
   const g = raw.upstream_locked_server_never_launched;

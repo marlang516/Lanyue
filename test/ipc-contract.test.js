@@ -101,12 +101,12 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   应用内 AI 助手 3（tools/plan/tool-call）、AI 关联 4（get-song-story / get-taste-profile /
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
-  assert.strictEqual(MAIN_INVOKE.size, 90);
+  assert.strictEqual(MAIN_INVOKE.size, 91); // 2026-12-24：+export-diagnostics（恢复诊断包导出 UI 对应通道）
   assert.strictEqual(MAIN_SEND.size, 16);
   assert.strictEqual(MAIN_RECEIVE.size, 23); // 阶段 1 摘掉 2 条（subscriptions-updated / convert-audio-progress），阶段 1b 再摘掉 1 条（sleep-timer：睡眠定时随旧层一起放弃）
   assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 91); // 阶段 1 摘掉 21 个方法（mcp-* 走 ipcRenderer.invoke，不进 METHODS 语法糖）
+  assert.strictEqual(Object.keys(METHODS).length, 92); // 2026-12-24：+exportDiagnostics（对应 export-diagnostics）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {

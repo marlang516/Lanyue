@@ -393,6 +393,26 @@ export async function exportData(): Promise<void> {
   }
 }
 
+/** 导出诊断包（主进程生成前经用户确认，保存对话框取消不算失败） */
+export async function exportDiagnostics(): Promise<void> {
+  const ok = await confirmDialog({
+    title: t('settings.advanced.exportDiagnostics'),
+    body: t('settings.advanced.exportDiagnosticsConfirmBody'),
+    okText: t('common.confirm'),
+  });
+  if (!ok) return;
+  settings.busy = 'diagnostics';
+  try {
+    const r = await callSafe<MutationResult | null>('exportDiagnostics', [], null);
+    if (r && r.success) {
+      toast.success(t('toast.exportDone', { path: r.path || t('settings.general.exportFallbackLocation') }));
+    } else if (r && r.canceled) { /* 用户取消 */ }
+    else toast.error((r && r.error) || t('toast.exportFailedShort'));
+  } finally {
+    settings.busy = '';
+  }
+}
+
 export async function importData(): Promise<void> {
   const ok = await confirmDialog({
     title: t('settings.advanced.importData'),
