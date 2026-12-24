@@ -443,18 +443,16 @@ test('生产播放器只在 audibleVolume 一处写元素音量，交叉不走�
   assert.doesNotMatch(src, /crossfadeTo\(/);
 });
 
-test('设置页露出交叉档位，prefs 键进白名单', async () => {
+test('设置页不露出不生效的交叉档位（生产恒硬切），crossfadeMs 偏好仍兼容保留', async () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
   const settings = read('../src/renderer/app/stores/settings.ts');
-  // 这两条断言跟着界面文案走：文案进了语言包，断言就得盯键而不是盯中文字面量，
-  // 否则中文文案一旦改字（或换成别的语言），测试会以一个跟功能无关的理由红。
-  assert.match(view, /settings\.playback\.crossfade'/);
-  assert.match(view, /settings\.playback\.crossfadeHint/);
-  // 「自动连播也会在当前曲结束前交叉」这句旧文案不得复活 ——
-  // 现在文案住在语言包里，所以要盯语言包，而不是盯视图源码。
+  // 2026-12-24 D5A 产品决策：生产切歌恒为硬切，交叉档位点了不生效属误导，
+  // 故设置页不再展示交叉时长按钮；crossfadeMs 偏好与内部兼容逻辑保留，不删用户已存值。
+  assert.doesNotMatch(view, /settings\.playback\.crossfade'/);
+  assert.doesNotMatch(view, /settings\.playback\.crossfadeHint/);
+  assert.doesNotMatch(view, /CROSSFADE_STEPS/);
+  assert.doesNotMatch(view, /changeCrossfade/);
   assert.doesNotMatch(read('../src/renderer/app/core/lang/zh.json'), /自动连播也会在当前曲结束前交叉/);
-  assert.match(view, /CROSSFADE_STEPS/);
-  assert.match(view, /changeCrossfade/);
   assert.match(settings, /setCrossfadeMs/);
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);

@@ -89,6 +89,12 @@ function registerAllIpcHandlers(deps = {}) {
     },
   });
   ipcMcp.register({ port: { app } });
+  // 诊断包导出（设置 → 高级）：模块内部 require，不改动 deps 组装契约
+  const ipcDiagnostics = require('./diagnostics');
+  ipcDiagnostics.register({
+    showSaveDialog: dialog.showSaveDialog.bind(dialog),
+    getAppVersion: () => app.getVersion(),
+  });
   // MCP 依赖各 ipc 模块已把 handler 挂进注册表，必须在全部 register 之后自启
   ipcMcp.startIfEnabled().catch(e => logger.warn('[mcp] 自启失败:', e));
 

@@ -21,6 +21,7 @@ export interface BridgeMethods {
   "deleteUserPlaylist": (playlistId?: string) => Promise<unknown>;
   "downloadUpdate": () => Promise<unknown>;
   "exportAllData": () => Promise<unknown>;
+  "exportDiagnostics": () => Promise<unknown>;
   "exportPlaylist": (params?: { "songs"?: unknown[]; "format"?: "m3u" | "pls"; "name"?: string }) => Promise<unknown>;
   "fetchOnlineCover": (title?: string, artist?: string) => Promise<unknown>;
   "findContentDuplicates": (dirPath?: string) => Promise<unknown>;
@@ -88,7 +89,7 @@ export interface BridgeMethods {
   "toggleFavorite": (source?: string, songId?: unknown, song?: unknown) => Promise<unknown>;
   "trayUpdatePlayState": (state?: unknown) => Promise<unknown>;
   "updateId3Cover": (filePath?: string, imageBase64?: string) => Promise<unknown>;
-  "updateId3Tags": (filePath?: string, tags?: Record<string, unknown>) => Promise<unknown>;
+  "updateId3Tags": (filePath?: string, tags?: { "title"?: string; "artist"?: string; "album"?: string; "year"?: unknown; "genre"?: string }) => Promise<unknown>;
   "verifyCookie": (platform?: string, cookie?: string) => Promise<unknown>;
   "windowClose": () => Promise<unknown>;
   "windowMaximize": () => Promise<unknown>;
