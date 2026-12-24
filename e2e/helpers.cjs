@@ -52,6 +52,9 @@ async function launchApp(reuse = null) {
   if (!fs.existsSync(path.join(ROOT, 'dist', 'main', 'index.js'))) {
     throw new Error('缺少 dist/main/index.js —— 请先运行 npm run build');
   }
+  if (!fs.existsSync(LOCAL_ELECTRON)) {
+    throw new Error('E2E Electron 二进制不存在: ' + LOCAL_ELECTRON + '（请确认 electron postinstall 未跳过下载）');
+  }
   fs.writeFileSync(ROOT_TMP_MAIN, "'use strict'; require('./e2e/launcher-runtime.cjs');\n", 'utf8');
 
   const sb = reuse || makeSandbox();

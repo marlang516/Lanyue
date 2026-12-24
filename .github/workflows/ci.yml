@@ -300,7 +300,14 @@ jobs:
       - name: Build app bundles
         run: npm run build
 
+      - name: Verify Electron binary launches
+        shell: bash
+        run: |
+          ls -la node_modules/electron/dist/
+          ./node_modules/electron/dist/electron.exe --version
+
       - name: Run Playwright Electron E2E
+        env:/n          DEBUG: pw:browser
         run: npm run test:e2e
 
       - name: Upload E2E failure artifacts
