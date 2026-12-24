@@ -285,6 +285,10 @@ jobs:
     runs-on: windows-latest
     needs: lint-test
     timeout-minutes: 15
+    env:
+      # GitHub windows runner 镜像全局预置 ELECTRON_SKIP_BINARY_DOWNLOAD=1，会让 npm ci 跳过 electron 二进制下载。
+      # 必须给空字符串 ''（注意字符串 '0' 在 install.js 的真值判断里仍是真！）让本 job 正常装 electron 二进制。
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -300,15 +304,17 @@ jobs:
       - name: Build app bundles
         run: npm run build
 
-      - name: Verify Electron binary launches
+      - name: Ensure Electron binary present
         shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ''
         run: |
-          ls -la node_modules/electron/dist/
+          if [ ! -f node_modules/electron/dist/electron.exe ]; then
+            node node_modules/electron/install.js
+          fi
           ./node_modules/electron/dist/electron.exe --version
 
       - name: Run Playwright Electron E2E
-        env:
-          DEBUG: pw:browser
         run: npm run test:e2e
 
       - name: Upload E2E failure artifacts
