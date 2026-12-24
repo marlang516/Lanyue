@@ -278,3 +278,36 @@ jobs:
           path: .preview/release-smoke/win-unpacked
           if-no-files-found: warn
           retention-days: 7
+
+  # ── 第三层：真实 Electron E2E（本地离线数据，不碰公网音源）──────────
+  e2e:
+    name: E2E (Electron)
+    runs-on: windows-latest
+    needs: lint-test
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # E2E 拉起 electron + dist/main/index.js（app.getAppPath() 保持仓库根）
+      - name: Build app bundles
+        run: npm run build
+
+      - name: Run Playwright Electron E2E
+        run: npm run test:e2e
+
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-artifacts-${{ github.sha }}
+          path: .preview/e2e-artifacts
+          if-no-files-found: warn
+          retention-days: 7

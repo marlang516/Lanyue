@@ -10,6 +10,9 @@
 
 ## [未发布]
 
+### 新增（工程测试）
+- **Playwright Electron E2E 自动化**：新增 6 条纯离线用户旅程（冷启动七视图、语言切换、本地曲库授权扫描与真实本地播放、重启恢复队列、导出诊断包落盘、新建歌单持久化），接入 CI 独立 job 运行。
+
 ### 新增（工程与安全）
 - **发版产物自动核验与来源证明**：发版流水线硬闸核对 `latest.yml` 的 `sha512`/`size` 与实际安装包一致，随 Release 发布 `SHA256SUMS.txt` 清单，并为安装包生成 GitHub Artifact Attestations 构建来源证明（可用 `gh attestation verify` 验证来源 commit，不采购代码签名证书）。
 - **供应链安全扫描工作流**：新增 CodeQL 定期与 PR 静态扫描（依赖审计继续由每次 PR/push 运行的 `audit:deps` 按豁免区间模型承担）。

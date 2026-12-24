@@ -13,11 +13,12 @@
     "publish": "npm run build && electron-builder --config build/config.cjs --publish never",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test --test-concurrency=4 \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
+    "test:e2e": "playwright test --config e2e/playwright.config.cjs",
     "test:coverage": "node --test --test-concurrency=4 --experimental-test-coverage \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
     "test:stable": "node scripts/test-stable.cjs",
     "bench": "node scripts/bench.js",
     "setup:hooks": "node scripts/setup-hooks.js",
-    "lint": "eslint src/ test/ scripts/ci-doctor.cjs",
+    "lint": "eslint src/ test/ scripts/ci-doctor.cjs e2e/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:renderer": "vue-tsc -p tsconfig.renderer.json --noEmit",
     "smoke:asar": "node scripts/smoke-asar.js",
@@ -30,7 +31,8 @@
     "verify": "npm run lint && npm test && npm run check:dead-deps && npm run check:attack-surface && npm run check:icons && npm run build && npm run smoke:asar",
     "verify:release": "npm run verify && npm run smoke:release",
     "check:attack-surface": "node scripts/audit-attack-surface.cjs",
-    "check:sdk-activity": "node scripts/check-sdk-activity.cjs"
+    "check:sdk-activity": "node scripts/check-sdk-activity.cjs",
+    "verify:e2e": "npm run build && npm run test:e2e"
   },
   "keywords": [
     "music",
@@ -63,6 +65,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.5",
     "@vitejs/plugin-vue": "^6.1.1",
     "electron": "^44.12.2",

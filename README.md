@@ -78,7 +78,7 @@ npm run build
 npm run package
 ```
 
-常用质量命令：`npm run lint`、`npm test`、`npm run verify`（含构建与 asar 冒烟）。
+常用质量命令：`npm run lint`、`npm test`、`npm run verify`（含构建与 asar 冒烟）、`npm run test:e2e`（真实 Electron 离线 E2E 旅程，需先 `npm run build`）。
 
 ## 技术架构
 
