@@ -108,7 +108,17 @@ test('downloadFile: 用户取消后写流句柄必须释放，错误带 cancelle
   try {
     const pending = downloadFile(url + '/f.mp3', savePath, () => firstProgress(), {}, 0,
       { ...OPTS, token: 'fd-test-token' });
-    await gotProgress; // 确保写流已创建、首段已落盘
+    await gotProgress;
+    // 修正竞态：gotProgress 在收到网络数据时触发，不等于已写入磁盘（Windows 高并发下 open 未完成即取消，.tmp 尚未生成）。
+    // 本用例测的是「取消后释放句柄且保留已写入的 .tmp 供续传」，因此先等到首段真实落盘再取消。
+    const deadline = Date.now() + 3000;
+    while (true) {
+      let size = 0;
+      try { size = fs.statSync(savePath + '.tmp').size; } catch (_e) { size = 0; }
+      if (size >= part1.length) break;
+      if (Date.now() > deadline) throw new Error('等待首段写入 .tmp 超时（3 秒未完成落盘）');
+      await new Promise((r) => setTimeout(r, 10));
+    }
     assert.strictEqual(cancelDownload('fd-test-token'), true);
     await assert.rejects(pending, (e) => e.cancelled === true);
     assert.strictEqual(cap.streams.length, 1);

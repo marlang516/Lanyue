@@ -278,3 +278,50 @@ jobs:
           path: .preview/release-smoke/win-unpacked
           if-no-files-found: warn
           retention-days: 7
+
+  # ── 第三层：真实 Electron E2E（本地离线数据，不碰公网音源）──────────
+  e2e:
+    name: E2E (Electron)
+    runs-on: windows-latest
+    needs: lint-test
+    timeout-minutes: 15
+    env:
+      # GitHub windows runner 镜像全局预置 ELECTRON_SKIP_BINARY_DOWNLOAD=1，会让 npm ci 跳过 electron 二进制下载。
+      # 必须给空字符串 ''（注意字符串 '0' 在 install.js 的真值判断里仍是真！）让本 job 正常装 electron 二进制。
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # E2E 拉起 electron + dist/main/index.js（app.getAppPath() 保持仓库根）
+      - name: Build app bundles
+        run: npm run build
+
+      - name: Ensure Electron binary present
+        shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+        run: |
+          if [ ! -f node_modules/electron/dist/electron.exe ]; then
+            node node_modules/electron/install.js
+          fi
+          ./node_modules/electron/dist/electron.exe --version
+
+      - name: Run Playwright Electron E2E
+        run: npm run test:e2e
+
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-artifacts-${{ github.sha }}
+          path: .preview/e2e-artifacts
+          if-no-files-found: warn
+          retention-days: 7
