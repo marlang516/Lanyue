@@ -74,9 +74,10 @@
   随 Release 发布，并用 GitHub Artifact Attestations（`actions/attest-build-provenance`，
   钉 commit SHA）为 `.exe` 生成 SLSA 来源证明。用户可用 `gh attestation verify <安装包.exe>
   -R marlang516/Lanyue` 验证产物确由官方仓库某 commit 构建；这**不会**消除 Windows SmartScreen。
-- CI 供应链检查：`codeql.yml`（CodeQL 静态扫描，每周定期 + PR/push）、`dependency-review.yml`
-  （PR 新增/变更依赖引入 high 及以上漏洞即阻断，不申请 PR 写权限）与 `audit:deps`（全量运行时树
-  按显式豁免区间复核）三层并行。
+- CI 供应链检查：`codeql.yml`（CodeQL 静态扫描，每周定期 + PR/push）与 `audit:deps`
+  （每次 PR/push 扫全量运行时依赖树，按 `audit-allowlist.json` 精确 advisory 区间复核豁免）
+  配合运行；不启用 GitHub 原生 dependency-review-action，因其依赖后台 Dependency graph 开关且
+  不支持本仓的区间化豁免判据（一刀切误报反而训练绕过）。
 
 ### 2. 本地 API 依赖上游第三方 SDK
 

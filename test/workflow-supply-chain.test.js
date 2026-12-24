@@ -6,8 +6,8 @@
  * 钉住最容易被后续编辑悄悄改坏的安全不变量：
  *   - release.yml 的 OIDC / attestations 权限只在 build job 声明（不污染顶层与 draft-release）；
  *   - verify-release-assets 在 upload-artifact 之前执行，SHA256SUMS.txt 进上传清单与草稿 Release；
- *   - codeql.yml 与 dependency-review.yml 所有第三方 action 钉完整 40 位 commit SHA；
- *   - dependency-review 不开 PR 评论（避免申请 pull-requests: write 写权限）。
+ *   - codeql.yml 所有第三方 action 钉完整 40 位 commit SHA；
+ *   - ci.yml / release.yml 保留带豁免区间模型的 audit:deps 审计闸。
  */
 
 const test = require('node:test');
@@ -17,11 +17,6 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const readWf = (name) => fs.readFileSync(path.join(ROOT, '.github', 'workflows', name), 'utf8');
-
-/** 去掉整行注释与空行，防止注释里的说明文字被当成配置匹配 */
-function stripCommentLines(text) {
-  return text.split(/\r?\n/).filter((l) => l.trim() !== '' && !/^\s*#/.test(l)).join('\n');
-}
 
 function topPermissionsEntries(yml) {
   const lines = yml.split(/\r?\n/);
@@ -62,8 +57,8 @@ test('release.yml：来源证明与 latest.yml sha512 硬闸接入正确，OIDC 
   assert.ok(yml.includes('gh attestation verify'), 'Release notes 必须给出 gh attestation verify 核验指引');
 });
 
-test('release.yml / codeql.yml / dependency-review.yml 所有 uses 步骤均钉完整 40 位 commit SHA', () => {
-  for (const name of ['release.yml', 'codeql.yml', 'dependency-review.yml']) {
+test('release.yml / codeql.yml 所有 uses 步骤均钉完整 40 位 commit SHA', () => {
+  for (const name of ['release.yml', 'codeql.yml']) {
     const yml = readWf(name);
     const usesLines = yml.split(/\r?\n/).filter((l) => /^\s*(?:-\s+)?uses:\s*/.test(l));
     assert.ok(usesLines.length > 0, `${name} 应有至少一个 uses 步骤`);
@@ -82,10 +77,12 @@ test('codeql.yml：解释型免构建扫描，最小权限与周期巡检', () =
   assert.deepEqual(topPermissionsEntries(yml), ['contents: read'], 'security-events: write 不得放顶层');
 });
 
-test('dependency-review.yml：high 阻断、不申请 PR 写权限', () => {
-  const yml = readWf('dependency-review.yml');
-  assert.match(yml, /fail-on-severity:\s*high/);
-  assert.match(yml, /comment-summary-in-pr:\s*never/);
-  assert.deepEqual(topPermissionsEntries(yml), ['contents: read']);
-  assert.doesNotMatch(stripCommentLines(yml), /pull-requests:\s*write/, '不得申请 pull-requests: write');
+test('本仓 PR/push 继续走带豁免区间复核的 audit:deps 依赖审计（比不支持豁免的 dependency-review 更贴合本仓策略）', () => {
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const rel = readWf('release.yml');
+  assert.match(ci, /npm run audit:deps/, 'ci.yml 必须保留 audit:deps 依赖审计');
+  assert.match(rel, /npm run audit:deps/, 'release.yml 必须保留 audit:deps 依赖审计');
+  const gate = fs.readFileSync(path.join(ROOT, 'scripts', 'audit-gate.cjs'), 'utf8');
+  assert.match(gate, /audit-allowlist\.json/, 'audit-gate 必须读取豁免清单按精确区间复核');
+  assert.match(gate, /unreachable|exempt/, 'audit-gate 必须区分豁免与未豁免项');
 });
