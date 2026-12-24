@@ -1,0 +1,51 @@
+# CodeQL 静态安全扫描（javascript-typescript，覆盖主进程 / 契约 / 网关 / 工具层）
+#
+# 设计说明：
+# - Lanyue 为公开仓库，CodeQL code scanning 免费可用。
+# - 使用 build-mode: none（解释型语言免构建），不拖慢日常 CI 主链；
+#   扫描结果进 GitHub Security → Code scanning 面板，作为独立检查与合并门禁并存。
+# - 查询集先用默认 security 套件（不加 queries 覆盖），先跑通基线再评估 security-extended 降噪。
+# - 权限最小化：顶层只读，仅 codeql job 声明 security-events: write（上传 SARIF 用）。
+# - 所有第三方 action 钉完整 commit SHA。
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # 每周一 03:27 UTC（北京时间周一 11:27）定期跑
+    - cron: '27 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL Analyze (js-ts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ['javascript-typescript']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          category: '/language:${{ matrix.language }}'

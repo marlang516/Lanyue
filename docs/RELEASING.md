@@ -119,7 +119,10 @@ git push origin HEAD:main --follow-tags      # 本地当前分支 → origin/mai
 ```
 
 流水线随后会：校验 tag ↔ package.json ↔ package-lock 三方一致 → 检查 CHANGELOG 条目
-→ 跑 lint/audit/单测 → 真实打 NSIS + 便携版 → asar 冒烟 → **生成草稿 Release**。
+→ 跑 lint/audit/单测 → 真实打 NSIS + 便携版 → asar 冒烟 → **自动核验 `latest.yml` 的
+`sha512`/`size` 与实际安装包一致并生成 `SHA256SUMS.txt`**（不一致直接失败，不会出草稿）
+→ 为安装包生成 **GitHub Artifact Attestations 构建来源证明**（把产物哈希绑定到 tag commit
+与 workflow，公开仓库免费，不采购代码签名证书）→ **生成草稿 Release**。
 
 ### 最后一步是人工的，且必须人工
 
@@ -127,7 +130,10 @@ git push origin HEAD:main --follow-tags      # 本地当前分支 → origin/mai
 
 1. 安装包能正常安装并启动（别只看上传成功）
 2. 包内版本号与 tag 一致
-3. `latest.yml` 里的 `sha512` 与实际文件匹配 —— electron-updater 完全依赖它
+3. Release 资产包含 `SHA256SUMS.txt`（`latest.yml` 的 `sha512`/`size` 已由流水线脚本硬闸核对），
+   在本地执行 `gh attestation verify <安装包.exe> -R marlang516/Lanyue` 与
+   `sha256sum -c SHA256SUMS.txt` 均可通过（来源证明用于证明「文件确实由本仓库该 commit 构建且未被篡改」，
+   **不会消除**未签名导致的 Windows SmartScreen 提示）
 
 **Publish 之后自动更新会立刻把这个版本推给所有已装用户，没有反悔余地。**
 

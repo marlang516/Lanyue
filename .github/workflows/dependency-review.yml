@@ -1,0 +1,31 @@
+# 依赖审查（仅 PR）：新增/变更依赖若引入 high 及以上已知漏洞则阻断
+#
+# 与 ci.yml 的 audit:deps 分工：
+# - audit:deps 扫全量运行时依赖树并按显式豁免清单复核存量（对应 package-lock 整体）；
+# - dependency-review 只 diff PR 相对 base 新引入/升级的依赖变化，在写代码引入新包的那一刻就拦下。
+# - 不开 PR 评论（comment-summary-in-pr: never），因此**不需要** pull-requests: write 权限。
+
+name: Dependency Review
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Dependency review gate
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never

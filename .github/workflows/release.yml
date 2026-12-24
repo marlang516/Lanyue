@@ -260,6 +260,13 @@ jobs:
     needs: [verify-version, quality]
     outputs:
       version: ${{ needs.verify-version.outputs.version }}
+    permissions:
+      # job 级 permissions 会覆盖顶层 contents:read，故在此重新声明只读。
+      # 仅 build job 拥有生成构建来源证明（SLSA attestation）所需的 OIDC 写权限；
+      # quality 与 draft-release 均没有该权限，draft-release 只保留发版必需的 contents: write。
+      contents: read
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -284,6 +291,19 @@ jobs:
       - name: Asar smoke test
         run: npm run smoke:asar
 
+      # 把原先「靠人肉看第 3 步提示核对 latest.yml sha512」变成硬闸：sha512/size 不一致即失败，
+      # 通过后才写标准格式 SHA256SUMS.txt，随 draft-release 的 files: assets/* 一起进草稿。
+      - name: Verify latest.yml sha512 and generate SHA256SUMS
+        run: node scripts/verify-release-assets.cjs --dir release
+
+      # GitHub Artifact Attestations（SLSA 构建来源证明）：公开仓库免费、不采购证书；
+      # 密码学证明安装包由本仓库哪个 commit / 哪条 workflow 构建。它不替代代码签名证书，
+      # 不消除 Windows SmartScreen（与 SECURITY.md 第四节口径一致）。
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: release/*.exe
+
       - name: 列出产物（确认真的打出来了）
         run: |
           Get-ChildItem release -Include *.exe,*.yml,*.blockmap -Recurse |
@@ -297,6 +317,7 @@ jobs:
             release/*.exe
             release/*.yml
             release/*.blockmap
+            release/SHA256SUMS.txt
           retention-days: 30
           if-no-files-found: error
 
@@ -355,6 +376,11 @@ jobs:
             echo
             echo "---"
             echo "由 Release workflow 自动生成。安装包**未做代码签名**，Windows 可能显示 SmartScreen 提示（见 SECURITY.md 第四节）。"
+            echo
+            echo "### 下载后核验（产物来源与完整性）"
+            echo "- 构建来源证明：本机装有 GitHub CLI 时执行 \`gh attestation verify <安装包.exe> -R ${{ github.repository }}\`"
+            echo "- 构建来源 commit：\`${{ github.sha }}\`"
+            echo "- SHA256 清单：下载 SHA256SUMS.txt 后执行 \`sha256sum -c SHA256SUMS.txt\`（Git Bash / Linux / macOS）"
           } > notes.md
           cat notes.md
 
@@ -377,5 +403,5 @@ jobs:
           echo "发布前请确认："
           echo "  1. 安装包能正常安装与启动"
           echo "  2. 安装包内版本号与 tag 一致"
-          echo "  3. latest.yml 里的 sha512 与实际文件匹配（electron-updater 依赖它）"
+          echo "  3. 确认 Release 资产包含 SHA256SUMS.txt（latest.yml sha512/size 一致性已由脚本硬闸通过）"
           echo "发布后自动更新会把该版本推给所有已装用户 —— 这一步没有反悔余地。"

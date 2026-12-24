@@ -69,6 +69,14 @@
   成本与收益不匹配，故不作为待办。⇒ `publisherName` 不会出现，
   上面那个开关将长期不产生实际约束 —— 这是**已知且已接受**的状态，不是待修缺陷。
 - 设置页常驻提示「当前更新包未启用安装包签名校验，请仅从官方渠道获取」。
+- 补充来源证明（2026-12-24，不替代 Authenticode 证书）：Release workflow 在打包后自动核对
+  `latest.yml` 的 `sha512`/`size` 与实际安装包字节（不一致即失败），生成 `SHA256SUMS.txt`
+  随 Release 发布，并用 GitHub Artifact Attestations（`actions/attest-build-provenance`，
+  钉 commit SHA）为 `.exe` 生成 SLSA 来源证明。用户可用 `gh attestation verify <安装包.exe>
+  -R marlang516/Lanyue` 验证产物确由官方仓库某 commit 构建；这**不会**消除 Windows SmartScreen。
+- CI 供应链检查：`codeql.yml`（CodeQL 静态扫描，每周定期 + PR/push）、`dependency-review.yml`
+  （PR 新增/变更依赖引入 high 及以上漏洞即阻断，不申请 PR 写权限）与 `audit:deps`（全量运行时树
+  按显式豁免区间复核）三层并行。
 
 ### 2. 本地 API 依赖上游第三方 SDK
 
