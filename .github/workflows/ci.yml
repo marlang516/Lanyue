@@ -307,7 +307,8 @@ jobs:
           ./node_modules/electron/dist/electron.exe --version
 
       - name: Run Playwright Electron E2E
-        env:/n          DEBUG: pw:browser
+        env:
+          DEBUG: pw:browser
         run: npm run test:e2e
 
       - name: Upload E2E failure artifacts
