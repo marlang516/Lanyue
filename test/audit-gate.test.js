@@ -109,13 +109,14 @@ test('仓库里的 audit-allowlist.json 自身合规（分组、理由、日期�
   }
 });
 
-test('豁免分组的四个可选值（新增分组必须先想清楚依据属于哪一类；改名/合组同步改此钉）', () => {
+test('豁免分组的五个可选值（新增分组必须先想清楚依据属于哪一类；改名/合组同步改此钉）', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'audit-allowlist.json'), 'utf8'));
   const groups = Object.keys(raw).filter((k) => !k.startsWith('_')).sort();
   assert.deepStrictEqual(groups, [
     'unreachable_but_packaged',
     'unreachable_excluded',
     'upstream_locked',
+    'upstream_locked_parser_unused',
     'upstream_locked_server_never_launched',
   ]);
 });

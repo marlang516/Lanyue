@@ -1,10 +1,16 @@
 {
-  "_comment": "npm audit 豁免清单。每条都必须写清「为什么豁免」，否则 scripts/audit-gate.cjs 拒绝放行 —— 豁免必须是可复核的判断，不是黑名单。分组依据与机器判据见 SECURITY.md 与 scripts/audit-gate.cjs 头注。四个分组的可达性/攻击面层级：unreachable_excluded（不在产物）< unreachable_but_packaged（在产物但无代码路径加载）< upstream_locked_server_never_launched（漏洞版本只存在于从未加载/从未启动的 server 分支；运行时实际加载的同名包版本无 advisory）< upstream_locked（可达且攻击面在运行路径）。2026-11-12 方案 C 换装后：express 系漏洞版本（4.x/1.x/0.1.x）来自 qq-music-api 与 unblockmusic-utils 两条从不加载的链，运行时加载的 express 5.3.0 无 advisory，分组语义按此更新。",
+  "_comment": "npm audit 豁免清单。每条都必须写清「为什么豁免」并由机器判据挂钩复核，否则 scripts/audit-gate.cjs 拒绝放行 —— 豁免必须是可复核的判断，不是黑名单。分组依据与机器判据见 SECURITY.md 与 scripts/audit-gate.cjs 头注。五个分组的攻击面层级：unreachable_excluded（不在产物）< unreachable_but_packaged（在产物但模块不被加载）< upstream_locked_parser_unused（模块被 require 加载，但 HTML 解析入口函数从未被调用）< upstream_locked_server_never_launched（被加载且 HTTP 监听分支不可达）< upstream_locked（可达且攻击面在运行路径）。2026-12-24 新增 upstream_locked_parser_unused 承接新披露的 cheerio/jsdom 解析链 DoS advisory（解析入口不可达，由 test/html-parser-reachability.test.js 每次 CI 离线复核）。",
   "unreachable_excluded": {
     "_why": "运行时插桩 + 源码静态引用（scripts/check-dead-deps.cjs 的判据）均未命中，且 build/config.cjs 已把它们排除出 asar —— 这些代码根本不在发布产物里，漏洞不可达。",
     "_verified": "2026-12-12",
     "_expires": "2027-06-30",
-    "packages": ["jade", "constantinople", "uglify-js", "transformers", "clean-css"],
+    "packages": [
+      "jade",
+      "constantinople",
+      "uglify-js",
+      "transformers",
+      "clean-css"
+    ],
     "ranges": {
       "jade": ">=0.30.0",
       "constantinople": "<3.1.1",
@@ -17,9 +23,37 @@
     "_why": "运行时插桩与静态引用均未命中：会被打进 asar，但没有任何代码路径加载它。与上一类的差别是「产物里存在」，故单列以示区分。",
     "_verified": "2026-12-12",
     "_expires": "2027-06-30",
-    "packages": ["useragent"],
+    "packages": [
+      "useragent"
+    ],
     "ranges": {
       "useragent": "*"
+    }
+  },
+  "upstream_locked_parser_unused": {
+    "_why": "本轮新披露的 HTML 解析器 DoS advisory（domutils 深嵌套二次复杂度/栈溢出、parse5 低代理对错误配对等）全部作用于解析函数被调用时。模块虽随上游 SDK 启动被 require，但解析入口在运行路径上不可达：① cheerio 解析链（cheerio-select/css-select/domutils/htmlparser2/parse5/parse5-htmlparser2-tree-adapter）：qq-music-api 仅 album/desc 之外的 / 根路径、recommend 的 /daily /banner、singer 的 /desc 调用 cheerio.load，本项目 safeQQApi 只调 JSON 路由（album/songs、recommend/playlist/u、singer/songs|album|list 等），无动态路由参数；② jsdom 的 parse5：仅 SDK register_checktoken_v2.js 引用 JSDOM，输入为硬编码常量 HTML，且本项目从未调用该方法。不可强行 overrides 跨大版本（parse5@8 / domutils@4 / css-what@8 均为纯 ESM，强塞进 CJS 链会双类型树/加载崩）。机器判据：test/html-parser-reachability.test.js 每次 CI 离线扫描 src 全部 safeQQApi/qqMusic.api 调用路由并直接断言其目标函数 fn.toString() 不含 cheerio.load，同时钉死 ncm.* 调用方法集不含 register_checktoken_v2、全仓无 checktoken 调用、JSDOM 输入仍为常量 HTML；漂移即红、当轮重评。",
+    "_verified": "2026-12-24",
+    "_expires": "2027-06-30",
+    "_revisit": "本项目新增任何含 cheerio.load 分支的 QQ 路由、新增 ncm 调用方法或 checktoken 调用、qq-music-api / @neteasecloudmusicapienhanced/api 升级改变路由实现或 JSDOM 用法时立即重评；上游发布同大版本修复版（或 CJS 兼容修复）时优先改 overrides 升级并移出本组",
+    "packages": [
+      "cheerio",
+      "cheerio-select",
+      "css-select",
+      "domutils",
+      "htmlparser2",
+      "jsdom",
+      "parse5",
+      "parse5-htmlparser2-tree-adapter"
+    ],
+    "ranges": {
+      "cheerio": ">=0.13.0",
+      "cheerio-select": ">=1.0.0",
+      "css-select": "<=6.0.0",
+      "domutils": "<=4.0.2",
+      "htmlparser2": "3.4.0 - 10.1.0",
+      "jsdom": "20.0.0 - 27.0.0",
+      "parse5": "7.0.0 - 8.1.0",
+      "parse5-htmlparser2-tree-adapter": "7.0.0 - 7.1.0"
     }
   },
   "upstream_locked_server_never_launched": {
@@ -27,7 +61,11 @@
     "_verified": "2026-12-12",
     "_expires": "2027-06-30",
     "_revisit": "express 5.x 出现新 advisory、qq-music-api 入口开始加载 server、或本项目启用 PAC/启动 SDK server 时重新评估",
-    "packages": ["express", "body-parser", "path-to-regexp"],
+    "packages": [
+      "express",
+      "body-parser",
+      "path-to-regexp"
+    ],
     "ranges": {
       "express": "<=4.21.2 || 5.0.0-alpha.1 - 5.0.0",
       "body-parser": "<=1.20.8",
@@ -39,7 +77,12 @@
     "_verified": "2026-12-12",
     "_expires": "2027-06-30",
     "_revisit": "增强包发布新版本时重新评估；npm run check:sdk-activity 对停更超过 180 天的情况发 warn",
-    "packages": ["@neteasecloudmusicapienhanced/api", "basic-ftp", "get-uri", "pac-proxy-agent"],
+    "packages": [
+      "@neteasecloudmusicapienhanced/api",
+      "basic-ftp",
+      "get-uri",
+      "pac-proxy-agent"
+    ],
     "ranges": {
       "@neteasecloudmusicapienhanced/api": "*",
       "basic-ftp": "<=6.2.3",

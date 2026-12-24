@@ -85,14 +85,15 @@
 根本修不了。因此审计门禁改为 `scripts/audit-gate.cjs`：读 `scripts/audit-allowlist.json`
 的显式豁免，**剩余的 high/critical 仍然阻断**。
 
-豁免分四组，每条都带理由与核查日期（缺任一字段门禁直接失败 —— 豁免必须是可复核的
-判断，不是黑名单）。分组即攻击面层级，从严到宽：**不在产物 → 在产物但无代码路径
-加载 → 被 require 但 HTTP 监听分支不可达 → 可达且攻击面在运行路径**：
+豁免分五组，每条都带理由与核查日期（缺任一字段门禁直接失败 —— 豁免必须是可复核的
+判断，不是黑名单）。分组即攻击面层级，从严到宽：**不在产物 → 在产物但模块不被加载
+→ 模块被 require 但 HTML 解析入口不可达 → 被 require 但 HTTP 监听分支不可达 → 可达且攻击面在运行路径**：
 
 | 分组 | 包 | 依据 |
 | --- | --- | --- |
 | `unreachable_excluded` | `jade` `constantinople` `uglify-js` `transformers` `clean-css` | 运行时插桩与源码静态引用（`scripts/check-dead-deps.cjs` 的判据）均未命中，且 `build/config.cjs` 已把它们排除出 asar —— 不在发布产物里 |
 | `unreachable_but_packaged` | `useragent` | 同上判据未命中；差别是会打进产物，故单列以示区分 |
+| `upstream_locked_parser_unused` | `cheerio` `cheerio-select` `css-select` `domutils` `htmlparser2` `jsdom` `parse5` `parse5-htmlparser2-tree-adapter` | 2026-12-24 新披露的 HTML 解析器 DoS advisory（深嵌套二次复杂度/栈溢出、低代理对错误配对）。模块随上游 SDK 启动被 require，但解析入口不可达：QQ 侧只有 `album '/'`、`recommend '/daily'/'/banner'`、`singer '/desc'` 调 `cheerio.load`，本项目 `safeQQApi` 只调 JSON 路由且无动态参数；网易云侧仅 `register_checktoken_v2` 用 JSDOM 且 HTML 为硬编码常量，本项目不调该方法。不强行跨大版本 overrides（`parse5@8`/`domutils@4`/`css-what@8` 均为纯 ESM）。**机器判据：`test/html-parser-reachability.test.js` 每次 CI 离线复核调用路由 handler 函数体与 `ncm.*` 消费方法集，漂移即红** |
 | `upstream_locked_server_never_launched` | `express` `body-parser` `path-to-regexp` | **漏洞版本与实际加载版本是两棵不同的树**（2026-11-12 运行时插桩实测）：报 high 的 express 4.16.4 / body-parser 1.18.3 / path-to-regexp 0.1.7 来自 `qq-music-api` 内置树，其入口加载时**零命中**；express 4.22.3 / body-parser 1.20.9 / path-to-regexp 0.1.13 来自 `unblockmusic-utils`，只在 SDK `server.js:348` 的路由回调里被 require，而该 server 从未启动。真正被加载的是 express 5.3.0 / body-parser 2.4.0 / path-to-regexp 8.4.2（SDK main.js 末尾无条件 `require('./server')` 拉入），三者均无 advisory。全仓唯一的 `createServer+listen` 在 `mcpServer.js`，本项目消费面只有 SDK 的 10 个纯数据方法 —— HTTP 监听分支从未执行，攻击面收敛到「供应链投毒」而非「HTTP 请求解析」。**该组理由由 `npm run check:attack-surface` 每次机器复核**（ADR-20261017-01 方案 A，2026-10-17 落地），四条判据不再满足时 CI 必红 |
 | `upstream_locked` | `@neteasecloudmusicapienhanced/api` `basic-ftp` `get-uri` `pac-proxy-agent` | **可达**，根因是增强包自身仍依赖 `pac-proxy-agent@7.2.0 → get-uri → basic-ftp` 代理链，advisory 无修复版。该链仅在 SDK `util/request.js:459` 的 PAC 代理分支被实例化（用户配置了 PAC 代理才走），本项目从未使用该配置分支，属配置门分支不可达。`node-forge` 已用 `overrides` 升到 1.4.3（2026-11-04 发布的修复版）移出本组 —— 能修的就修，不靠豁免。处置路线见 `docs/adr/ADR-20261017-01-NeteaseCloudMusicApi-处置评估.md` |
 
