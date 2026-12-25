@@ -12,9 +12,10 @@
  *   npm run bench -- --json        输出 JSON（便于 CI 或本机留档对比）
  *   npm run bench -- --save        连同基线写入 bench-baseline.json
  *   npm run bench -- --check       与 bench-baseline.json 对比，劣化超阈值则退出码 1
+ *   npm run bench -- --warn        非阻断告警：劣化 > 20% 且绝对耗时 > 3ms 时输出 ::warning::
  *
- * 阈值口径（--check）：单项劣化 > 30% 且绝对耗时 > 3ms 才判失败。绝对下限是为了
- * 滤掉「0.02ms 变 0.03ms」这种测量噪声；相对阈值是为了不把基准变成随机数竞赛。
+ * 阈值口径（--check）：单项劣化 > 30% 且绝对耗时 > 3ms 才判失败；--warn 用 20% 提前预警。
+ * 绝对下限是为了滤掉「0.02ms 变 0.03ms」这种测量噪声；相对阈值是为了不把基准变成随机数竞赛。
  *
  * 诚实说明：这不是科学测量（单次进程内计时、受 JIT 与 GC 影响），它的价值是
  * **同机同版本的前后对比**，跨机器比较没有意义。基线文件因此不进版本库
@@ -28,8 +29,9 @@ const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..');
 
-const REL_THRESHOLD = 0.30;  // 劣化 30%
-const ABS_FLOOR_MS = 3;      // 且绝对耗时 > 3ms 才判失败
+const REL_THRESHOLD = 0.30;  // 劣化 30%（--check 阻断阈值）
+const WARN_THRESHOLD = 0.20; // 劣化 20%（--warn 非阻断预警）
+const ABS_FLOOR_MS = 3;      // 且绝对耗时 > 3ms 才判失败/告警
 
 // ── 计时器 ────────────────────────────────────────────────
 function bench(name, fn, { iterations = 1, size = 0 } = {}) {
@@ -176,14 +178,14 @@ function fmt(results) {
   return lines.join('\n');
 }
 
-function compare(results, baseline) {
+function compare(results, baseline, threshold = REL_THRESHOLD) {
   const bad = [];
   const prev = new Map((baseline.results || []).map((r) => [r.name, r]));
   for (const r of results) {
     const p = prev.get(r.name);
     if (!p || p.ms == null || r.ms == null) continue;
     const ratio = r.ms / p.ms;
-    if (ratio > 1 + REL_THRESHOLD && r.ms > ABS_FLOOR_MS) {
+    if (ratio > 1 + threshold && r.ms > ABS_FLOOR_MS) {
       bad.push(`${r.name}: ${p.ms.toFixed(3)}ms → ${r.ms.toFixed(3)}ms（${(ratio - 1) * 100 | 0}% 劣化）`);
     }
   }
@@ -208,7 +210,7 @@ function main() {
     console.error(`\n基线已写入 ${path.relative(ROOT, baselinePath)}`);
   }
 
-  if (has('--check')) {
+  if (has('--check') || has('--warn')) {
     if (!fs.existsSync(baselinePath)) {
       console.error('\n无 bench-baseline.json，跳过对比（先跑 npm run bench -- --save）');
       return;
@@ -220,11 +222,16 @@ function main() {
       console.error(`\n基线文件损坏（${e.message}），跳过对比`);
       return;
     }
-    const bad = compare(results, baseline);
+    const isWarn = has('--warn') && !has('--check');
+    const bad = compare(results, baseline, isWarn ? WARN_THRESHOLD : REL_THRESHOLD);
     if (bad.length) {
-      console.error(`\n✖ ${bad.length} 项相对基线显著劣化：`);
-      bad.forEach((b) => console.error(`  · ${b}`));
-      process.exitCode = 1;
+      if (isWarn) {
+        bad.forEach((b) => console.error(`::warning::性能预警 ${b}`));
+      } else {
+        console.error(`\n✖ ${bad.length} 项相对基线显著劣化：`);
+        bad.forEach((b) => console.error(`  · ${b}`));
+        process.exitCode = 1;
+      }
     } else {
       console.error('\n✔ 全部基准项相对基线无显著劣化');
     }

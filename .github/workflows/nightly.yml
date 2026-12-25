@@ -1,0 +1,94 @@
+name: Nightly
+
+# FR-F3 长稳与性能预算：每日 5 分钟短冒烟门禁 + 性能基准报告；
+# 需要完整 2h / 4h 长稳时在 Actions 手动触发并选 mode。
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Soak 模式（smoke=5min / full=2h / nightly=4h）'
+        required: false
+        default: 'smoke'
+        type: choice
+        options: [smoke, full, nightly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    name: Soak (${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }})
+    runs-on: windows-latest
+    timeout-minutes: 300
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure Electron binary present
+        shell: bash
+        run: |
+          if [ ! -f node_modules/electron/dist/electron.exe ]; then
+            node node_modules/electron/install.js
+          fi
+          ./node_modules/electron/dist/electron.exe --version
+
+      - name: Build app bundles
+        run: npm run build
+
+      # 2026-12-25 实测发现 audioPool 存在音频元素累积（切歌后 GC 不释放），
+      # 修复前先以「可见但非阻断」运行，失败时仍上传 CSV/报告供跟踪；修复后去掉 continue-on-error 转硬门禁。
+      - name: Run long-running soak
+        continue-on-error: true
+        run: node scripts/soak-player.cjs --mode ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
+
+      - name: Upload soak samples & report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: soak-report-${{ github.sha }}
+          path: .preview/soak
+          if-no-files-found: warn
+          retention-days: 14
+
+  bench:
+    name: Performance benchmark (advisory)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run benchmark (warn on >20% regression vs baseline if present)
+        continue-on-error: true
+        run: npm run bench -- --json --warn > bench-report.json
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bench-report-${{ github.sha }}
+          path: bench-report.json
+          if-no-files-found: warn
+          retention-days: 14

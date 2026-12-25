@@ -321,11 +321,57 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # ── 发版前长稳冒烟（FR-F3：5 分钟离线真实 Electron 压力）────────
+  soak-smoke:
+    name: Soak smoke (5min)
+    runs-on: windows-latest
+    needs: [verify-version, quality]
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: "${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure Electron binary present
+        shell: bash
+        run: |
+          if [ ! -f node_modules/electron/dist/electron.exe ]; then
+            node node_modules/electron/install.js
+          fi
+          ./node_modules/electron/dist/electron.exe --version
+
+      - name: Build app bundles
+        run: npm run build
+
+      # 已知 audioPool 元素累积问题修复前，先收集报告不阻断发版；修复后去掉 continue-on-error 转硬前置。
+      - name: Run 5-minute soak smoke
+        continue-on-error: true
+        run: npm run soak:smoke
+
+      - name: Upload soak samples & report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: soak-smoke-${{ github.sha }}
+          path: .preview/soak
+          if-no-files-found: warn
+          retention-days: 14
+
   # ── 生成草稿 Release（人工确认后再 publish）────────────────
   draft-release:
     name: Draft GitHub Release
     runs-on: ubuntu-latest
-    needs: [verify-version, build]
+    needs: [verify-version, build, soak-smoke]
     permissions:
       contents: write
     steps:
