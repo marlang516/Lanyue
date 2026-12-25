@@ -94,6 +94,20 @@ function registerAllIpcHandlers(deps = {}) {
   ipcDiagnostics.register({
     showSaveDialog: dialog.showSaveDialog.bind(dialog),
     getAppVersion: () => app.getVersion(),
+    // FR-E2：崩溃/异常退出摘要。只读 session-state.json 与 CrashDumps 目录名，
+    // 不把任何绝对路径交给渲染层与诊断包。
+    getCrashInfo: () => {
+      const fsSync = require('fs');
+      const pathMod = require('path');
+      const sessionMarker = require('../sessionMarker');
+      const userData = app.getPath('userData');
+      const summary = sessionMarker.readSummary(fsSync, pathMod.join(userData, 'session-state.json'));
+      let dumps = { total: 0, dumps: [] };
+      try {
+        dumps = sessionMarker.listCrashDumps(fsSync, pathMod.join(userData, 'CrashDumps'));
+      } catch (_e) { /* 目录不存在或不可读：按 0 报 */ }
+      return { ...summary, dumpCount: dumps.total, dumps: dumps.dumps };
+    },
   });
   // MCP 依赖各 ipc 模块已把 handler 挂进注册表，必须在全部 register 之后自启
   ipcMcp.startIfEnabled().catch(e => logger.warn('[mcp] 自启失败:', e));

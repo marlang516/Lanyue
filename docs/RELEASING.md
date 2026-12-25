@@ -137,6 +137,27 @@ git push origin HEAD:main --follow-tags      # 本地当前分支 → origin/mai
 
 **Publish 之后自动更新会立刻把这个版本推给所有已装用户，没有反悔余地。**
 
+### 发布后：用户报崩溃时怎么处理（FR-E2）
+
+崩溃转储**只在用户本机**，不会上传：
+
+1. 请用户在 `设置 → 高级 → 导出诊断包` 里导出文本，先看
+   `==== 崩溃与异常退出 ====` 段：`unexpectedExits` 是否大于 0、`dumps` 里有没有 `.dmp`；
+2. 让用户把 `%APPDATA%\Lanyue\CrashDumps\reports\*.dmp` 手动发给你（体积可能几十 MB，
+   说明用途与本地留存策略后再索取）；
+3. 拿到堆栈文本（`main.log` 里的 `at fn (file:///.../assets/index-xxx.js:L:C)`）后，
+   用发版流水线的私有 sourcemap artifact 符号化：
+
+```bash
+# sourcemap 只作为 CI artifact 保存 30 天（sourcemaps-<sha>），不随 Release 发布
+gh run download <run-id> -n sourcemaps-<sha> -D .artifacts/sourcemaps
+node scripts/symbolicate-crash.cjs --stack crash-stack.txt --maps .artifacts/sourcemaps
+# 输出形如：vp → src/renderer/app/stores/player.ts:407:13
+```
+
+4. `.dmp` 的原生堆栈需要 `minidump_stackwalk` + 平台符号，本仓不内置；
+   脚本对 `--dmp` 只打印元信息并明确说明，不做假符号化。
+
 ### 回滚
 
 已发布版本无法回滚（用户已下载）。能做的是：

@@ -5,6 +5,7 @@ const { app, BrowserWindow, Notification, protocol, session, dialog, shell } = r
 const { handle: ipcHandle, on: ipcOn, assertContractCoverage } = require('./ipc/register');
 const { defaultDownloadDir } = require('../shared/downloadDefaults');
 const path = require('path');
+const fsSync = require('fs');
 const { setCookieStore } = require('../api');
 const logger = require('../utils/logger');
 const { installRejectionGuard } = require('../utils/rejectionGuard');
@@ -50,6 +51,7 @@ const globalShortcuts = require('./globalShortcuts');
 const { installCorsHeaders } = require('./corsHeaders');
 const { installPermissionGuards } = require('./permissions');
 const { initCrashReporter } = require('./crash');
+const sessionMarker = require('./sessionMarker');
 
 // 修复 B15：使用 context.js 提供的统一 safeSend，避免代码漂移
 const safeSend = ctxSafeSend;
@@ -61,6 +63,30 @@ let libraryWatcher = null;
 // 初始化失败只记日志，不阻断启动（实现见 main/crash.js）。
 const crashDumpsDir = initCrashReporter(app, logger);
 if (crashDumpsDir) logger.log('[crash] 本地转储目录:', crashDumpsDir);
+
+// ─── 会话标记：区分「用户正常退出」与「崩溃/强杀」（FR-E2）──────
+// 上次会话没走到 markCleanExit 就说明进程非正常结束（crash / 任务管理器强杀 / 断电）。
+// 计数写进 session-state.json，诊断包摘要直接读取；读写失败只记日志，绝不阻断启动。
+const userDataPath = app.getPath('userData');
+// userData 解析异常（空/相对/等于 cwd）时宁可不写，也不把观测文件落到仓库或安装目录
+const SESSION_STATE_FILE = sessionMarker.isPersistableDir(userDataPath, process.cwd())
+  ? path.join(userDataPath, 'session-state.json')
+  : '';
+let sessionBoot = { previousUnclean: false, unexpectedExits: 0 };
+try {
+  const began = SESSION_STATE_FILE
+    ? sessionMarker.beginSession(fsSync, SESSION_STATE_FILE, new Date().toISOString())
+    : { previousUnclean: false, state: sessionMarker.emptyState() };
+  sessionBoot = { previousUnclean: began.previousUnclean, unexpectedExits: began.state.unexpectedExits };
+  if (began.previousUnclean) {
+    logger.warn(
+      `[session] 上次会话未正常退出（累计 ${began.state.unexpectedExits} 次）；` +
+      `崩溃转储目录: ${crashDumpsDir || '（默认）'}`
+    );
+  }
+} catch (e) {
+  logger.warn('[session] 会话标记初始化失败（仅观测缺失）:', e && e.message ? e.message : e);
+}
 
 // ─── 权限护栏：覆盖所有会话 ─────────────────────────────
 // 登录窗口按 partition: `login-${platform}` 建独立会话（远程第三方登录页），
@@ -442,7 +468,14 @@ if (gotSingleInstanceLock) {
 // 任何来源的 app.quit()（托盘退出、quitAndInstall、系统信号）都先标记「正在退出」，
 // 否则主窗口的 close 会被改成藏到托盘，preventDefault 直接把这次退出取消掉。
 app.on('before-quit', () => { trayMod.markQuitting(); });
-app.on('will-quit', () => { flushBeforeExit(); });
+app.on('will-quit', () => {
+  flushBeforeExit();
+  // 正常退出的唯一标记：写在这里而不是 before-quit，因为 before-quit 之后仍可能被取消。
+  if (!SESSION_STATE_FILE) return;
+  try {
+    sessionMarker.markCleanExit(fsSync, SESSION_STATE_FILE, new Date().toISOString());
+  } catch (_e) { /* 标记失败只影响下次启动的判定，不阻断退出 */ }
+});
 
 // 终端里 Ctrl+C / 被 kill：走正常退出流程，让上面的落盘有机会执行
 for (const sig of ['SIGINT', 'SIGTERM']) {

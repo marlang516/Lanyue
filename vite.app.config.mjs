@@ -31,6 +31,12 @@ const projectRoot = process.cwd();
 // 而它的用途恰恰是「不装 Electron 也能调新层」。
 const isBrowserPreview = process.env.npm_lifecycle_event === 'dev:app';
 
+// FR-E2：sourcemap 只在显式请求时产出（发版流水线置 LANYUE_SOURCEMAP=1）。
+// 默认关闭：日常构建/PR 产物不含源码映射，避免误打进 asar 或公开分发。
+// 产出的 .map 由 scripts/collect-sourcemaps.cjs 从 dist 移到 .artifacts/sourcemaps，
+// 只作为 CI 私有 artifact 保留 30 天，不随 Release 资产发布。
+const buildSourcemap = process.env.LANYUE_SOURCEMAP === '1';
+
 // 读取版本号 + git commit hash（不依赖外部 node/git 命令，避免环境差异）。
 // 注入成渲染层全局，供「关于」类界面显示版本与提交号。
 const pkg = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf-8'));
@@ -70,6 +76,7 @@ const ELECTRON_ENTRIES = [
     onstart: startElectron,
     vite: {
       build: {
+        sourcemap: buildSourcemap,
         outDir: path.resolve(projectRoot, 'dist/main'),
         rollupOptions: {
           external: ['electron', '@neteasecloudmusicapienhanced/api', 'qq-music-api', 'music-metadata'],
@@ -82,6 +89,7 @@ const ELECTRON_ENTRIES = [
     onstart: startElectron,
     vite: {
       build: {
+        sourcemap: buildSourcemap,
         outDir: path.resolve(projectRoot, 'dist/preload'),
         rollupOptions: {
           external: ['electron'],
@@ -94,6 +102,7 @@ const ELECTRON_ENTRIES = [
     onstart: startElectron,
     vite: {
       build: {
+        sourcemap: buildSourcemap,
         outDir: path.resolve(projectRoot, 'dist/preload'),
         rollupOptions: {
           external: ['electron'],
@@ -118,6 +127,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(projectRoot, 'dist/renderer'),
     emptyOutDir: true,
+    sourcemap: buildSourcemap,
   },
   resolve: {
     alias: {
