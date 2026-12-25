@@ -47,6 +47,13 @@ function register(options = {}) {
     getHistoryStats: () => {
       try { return history.stats(); } catch (_e) { return {}; }
     },
+    // FR-E2：崩溃/异常退出摘要（只含计数、文件名、大小、时间；不含绝对路径）
+    getCrashInfo: () => {
+      try {
+        if (typeof options.getCrashInfo === 'function') return options.getCrashInfo();
+      } catch (_e) { /* 摘要失败不影响诊断包其余部分 */ }
+      return {};
+    },
     getLogPaths: () => {
       const st = logger.logFileState();
       return st && st.path ? [st.path, st.path + '.1'] : [];

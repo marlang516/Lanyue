@@ -29,10 +29,12 @@
 
 | 版本 | 修复安全性问题 |
 |---|---|
-| 1.0.36 及以后 | ✅ |
-| 1.0.35 及更早 | ❌ 仅建议升级 |
+| 最新正式稳定版及同一补丁线（当前 `1.2.x`） | ✅ |
+| 更早的次要版本（`1.1.x` 及更早） | ❌ 仅建议升级到最新稳定版 |
 
-本项目尚未发布商业化支持窗口；1.0.36 之前的版本不再回补。
+支持窗口收窄为「**最新一个正式稳定版 + 最近一个补丁线**」：只有该范围内的版本会收到安全修复，
+更早版本不再回补（旧口径「1.0.36 及以后全部支持」已与实际维护能力不符，2026-12-25 收敛）。
+预发布版（`X.Y.Z-beta.N`）不承诺安全修复，仅用于灰度验证。
 
 ---
 
@@ -164,6 +166,13 @@ Agent 通过 MCP 做的每一次 `tools/call` 都写一条审计：`userData/mcp
 - WebDAV 密码与 MCP 令牌同样加密；日志落盘前脱敏
 - WebDAV 快照只含歌单 / 下载模板 / 下载历史，不含目录等本机设置，也不含 MCP 调用审计
 - 导出诊断包前会对偏好值再做一次脱敏（凭据类键一律剔除）
+- 崩溃转储**只落本机**：`crashReporter` 以空 `submitURL` + `uploadToServer: false` 启动，
+  转储写 `userData/CrashDumps`，**不上传任何服务器**；诊断包只列文件名/大小/时间与
+  「上次是否非正常退出」的计数，不含转储内容与绝对路径（`src/main/crash.js`、
+  `src/main/sessionMarker.js`，守卫 `test/crash-privacy-guard.test.js`）
+- 符号化用的 sourcemap 只在发版构建时产出（`LANYUE_SOURCEMAP=1`），由
+  `scripts/collect-sourcemaps.cjs` 移出 `dist` 并作为 CI 私有 artifact 保留 30 天；
+  `build/config.cjs` 另有 `!**/*.map` 兜底，安装包与 Release 资产都不含映射文件
 - 本机曲目的 id 曾等于它的绝对路径。2026-11-12 起这一类已堵上：本地曲目 id 改为路径哈希
   （`src/shared/localTrackId.mjs`，id = 'l' + SHA-1(filePath) 前 16 位 hex），收藏折叠、
   m3u 导入、跨源聚合三处统一产哈希 id；存量旧形状在读出边界迁移（歌单

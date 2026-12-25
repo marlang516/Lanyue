@@ -8,7 +8,7 @@
     "dev:app": "vite --config vite.app.config.mjs",
     "start": "electron .",
     "build:app": "vite build --config vite.app.config.mjs",
-    "build": "vite build --config vite.app.config.mjs && node scripts/postbuild.js",
+    "build": "vite build --config vite.app.config.mjs && node scripts/postbuild.js && node scripts/collect-sourcemaps.cjs",
     "package": "npm run build && electron-builder --config build/config.cjs --win --x64",
     "publish": "npm run build && electron-builder --config build/config.cjs --publish never",
     "postinstall": "electron-builder install-app-deps",
@@ -36,7 +36,8 @@
     "typecheck:strict-batch1": "tsc -p tsconfig.strict-batch1.json --noEmit",
     "soak": "node scripts/soak-player.cjs",
     "soak:smoke": "node scripts/soak-player.cjs --mode smoke",
-    "soak:nightly": "node scripts/soak-player.cjs --mode nightly"
+    "soak:nightly": "node scripts/soak-player.cjs --mode nightly",
+    "symbolicate": "node scripts/symbolicate-crash.cjs"
   },
   "keywords": [
     "music",

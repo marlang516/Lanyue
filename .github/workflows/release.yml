@@ -277,7 +277,12 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run build
+      # FR-E2：发版构建产出 sourcemap，但立刻由 collect-sourcemaps 移出 dist，
+      # 只作为私有 artifact 保存 30 天供内部符号化；不随 Release 资产发布（RIK-06）。
+      - name: Build app bundles (with private sourcemaps)
+        run: npm run build
+        env:
+          LANYUE_SOURCEMAP: '1'
 
       # 这里打完整 nsis + portable（而不是 CI 里的 --dir 冒烟）：
       # 发版产物必须是真实打出来的，否则「构建通过」只证明了目录能解开。
@@ -295,6 +300,14 @@ jobs:
       # 通过后才写标准格式 SHA256SUMS.txt，随 draft-release 的 files: assets/* 一起进草稿。
       - name: Verify latest.yml sha512 and generate SHA256SUMS
         run: node scripts/verify-release-assets.cjs --dir release
+
+      - name: Upload private sourcemaps (retention 30d, never published)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sourcemaps-${{ github.sha }}
+          path: .artifacts/sourcemaps
+          retention-days: 30
+          if-no-files-found: warn
 
       # GitHub Artifact Attestations（SLSA 构建来源证明）：公开仓库免费、不采购证书；
       # 密码学证明安装包由本仓库哪个 commit / 哪条 workflow 构建。它不替代代码签名证书，

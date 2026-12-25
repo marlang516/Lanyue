@@ -69,6 +69,7 @@ async function readLogTail(filePath, maxBytes = MAX_LOG_BYTES_PER_FILE) {
  * @param {string[]} [input.loggedInSources] 已登录平台 id（小写）
  * @param {Object} [input.prefsAll] 全量偏好（函数内部只挑白名单）
  * @param {Object} [input.historyStats] 下载历史统计数值
+ * @param {Object} [input.crashInfo] 崩溃/异常退出摘要（计数 + 转储文件名，无绝对路径）
  * @param {Array<{label:string, content:string|null}>} [input.logs] 日志段
  * @returns {string}
  */
@@ -99,6 +100,21 @@ function buildDiagnosticsText(input = {}) {
     (input.historyStats && typeof input.historyStats === 'object') ? input.historyStats : {},
   );
 
+  // FR-E2：崩溃摘要只保留计数、文件名、大小与时间；文件路径一律不出现。
+  const rawCrash = (input.crashInfo && typeof input.crashInfo === 'object') ? input.crashInfo : {};
+  const crashSummary = redactValue({
+    bootCount: Number(rawCrash.bootCount) || 0,
+    unexpectedExits: Number(rawCrash.unexpectedExits) || 0,
+    lastUncleanAt: rawCrash.lastUncleanAt || null,
+    lastCleanExitAt: rawCrash.lastCleanExitAt || null,
+    dumpCount: Number(rawCrash.dumpCount) || 0,
+    dumps: (Array.isArray(rawCrash.dumps) ? rawCrash.dumps : []).slice(0, 10).map((d) => ({
+      name: String((d && d.name) || ''),
+      size: Number((d && d.size) || 0),
+      mtime: (d && d.mtime) || null,
+    })),
+  });
+
   const parts = [
     '揽乐 Lanyue 诊断包',
     `生成时间: ${generatedAt}`,
@@ -115,6 +131,9 @@ function buildDiagnosticsText(input = {}) {
     '',
     '==== 下载历史统计 ====',
     JSON.stringify(historyStats, null, 2),
+    '',
+    '==== 崩溃与异常退出（本地转储，未上传任何服务器） ====',
+    JSON.stringify(crashSummary, null, 2),
   ];
 
   const logs = Array.isArray(input.logs) ? input.logs : [];
@@ -178,6 +197,7 @@ async function exportDiagnosticsFlow(ports = {}) {
     const loggedInSources = typeof p.getLoggedInSources === 'function' ? p.getLoggedInSources() : [];
     const prefsAll = typeof p.getPrefsAll === 'function' ? p.getPrefsAll() : {};
     const historyStats = typeof p.getHistoryStats === 'function' ? p.getHistoryStats() : {};
+    const crashInfo = typeof p.getCrashInfo === 'function' ? p.getCrashInfo() : {};
 
     const text = buildDiagnosticsText({
       generatedAt: now.toISOString(),
@@ -186,6 +206,7 @@ async function exportDiagnosticsFlow(ports = {}) {
       loggedInSources,
       prefsAll,
       historyStats,
+      crashInfo,
       logs,
     });
 
