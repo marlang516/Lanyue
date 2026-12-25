@@ -1,7 +1,7 @@
 {
   "name": "music-downloader",
   "version": "1.2.1",
-  "description": "多平台音乐下载器 - 支持网易云/QQ音乐/B站/酷狗/酷我/咪咕/汽水/5sing",
+  "description": "\u591a\u5e73\u53f0\u97f3\u4e50\u4e0b\u8f7d\u5668 - \u652f\u6301\u7f51\u6613\u4e91/QQ\u97f3\u4e50/B\u7ad9/\u9177\u72d7/\u9177\u6211/\u54aa\u5495/\u6c7d\u6c34/5sing",
   "main": "dist/main/index.js",
   "scripts": {
     "dev": "vite --config vite.app.config.mjs",
@@ -32,7 +32,8 @@
     "verify:release": "npm run verify && npm run smoke:release",
     "check:attack-surface": "node scripts/audit-attack-surface.cjs",
     "check:sdk-activity": "node scripts/check-sdk-activity.cjs",
-    "verify:e2e": "npm run build && npm run test:e2e"
+    "verify:e2e": "npm run build && npm run test:e2e",
+    "typecheck:strict-batch1": "tsc -p tsconfig.strict-batch1.json --noEmit"
   },
   "keywords": [
     "music",
@@ -47,7 +48,7 @@
     "webdav"
   ],
   "author": {
-    "name": "揽乐",
+    "name": "\u63fd\u4e50",
     "email": "maliang04110233@gmail.com"
   },
   "desktopName": "lanyue.desktop",

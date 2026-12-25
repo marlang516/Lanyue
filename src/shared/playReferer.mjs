@@ -22,16 +22,20 @@ const PLAY_REFERERS = {
  * @returns {string}
  */
 function playReferer(source, result) {
-  return (result && result.referer) || PLAY_REFERERS[source] || '';
+  const s = typeof source === 'string' ? source : '';
+  const mapped = Object.prototype.hasOwnProperty.call(PLAY_REFERERS, s)
+    ? /** @type {Record<string, string>} */ (PLAY_REFERERS)[s]
+    : '';
+  return (result && result.referer) || mapped || '';
 }
 
 /**
  * 给 testAudioLink 的请求头。没有 Referer 时返回空对象，不送一个空头。
- * @param {{source?: string, referer?: string}|null} result
- * @returns {Object}
+ * @param {{source?: string, referer?: string}|null} [result]
+ * @returns {Record<string, string>}
  */
 function probeHeaders(result) {
-  const referer = playReferer(result && result.source, result);
+  const referer = playReferer(result && result.source ? result.source : undefined, result || null);
   return referer ? { Referer: referer } : {};
 }
 
