@@ -292,7 +292,6 @@
   "player.pause": "暂停",
   "player.pickFromList": "从列表点一首开始",
   "player.play": "播放",
-  "player.playMode": "播放模式",
   "player.playQueue": "播放队列",
   "player.playSongAria": "播放 {title} - {artist}",
   "player.playSongTitleAria": "播放 {title}",

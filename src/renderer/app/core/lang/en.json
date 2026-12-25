@@ -292,7 +292,6 @@
   "player.pause": "Pause",
   "player.pickFromList": "Pick a song from a list to start",
   "player.play": "Play",
-  "player.playMode": "Play Mode",
   "player.playQueue": "Queue",
   "player.playSongAria": "Play {title} - {artist}",
   "player.playSongTitleAria": "Play {title}",

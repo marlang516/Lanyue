@@ -274,4 +274,17 @@ function dropBrokenImg(e: Event): void {
 .ttx { flex: 1; min-width: 0; }
 .ttx b { display: block; font-size: var(--fs-sm); font-weight: var(--fw-med); }
 .ttx small { font-size: var(--fs-2xs); color: var(--ink-3); }
+
+/* 窄窗：标题独占一行，操作组整体下移，防止 hacts 把歌名压到 0 宽或逐字竖排 */
+@media (max-width: 1100px) {
+  .pv { grid-template-columns: 210px 1fr; }
+  .head { flex-wrap: wrap; }
+  .htx { flex: 1 1 100%; }
+  .hacts { flex-shrink: 0; justify-content: flex-start; }
+}
+@media (max-width: 920px) {
+  .pv { grid-template-columns: 180px 1fr; }
+  .cover { width: 56px; height: 56px; }
+  .detail { padding: var(--sp-3); }
+}
 </style>

@@ -206,3 +206,11 @@ button { font: inherit; color: inherit; }
 /* 旧层 7 套主题别名：新层只认 light/dark，挂错值时不至于整站无样式 */
 [data-theme="cyber"], [data-theme="aurora"], [data-theme="sunset"],
 [data-theme="forest"], [data-theme="void"] { color-scheme: dark; }
+
+/* ── 响应式骨架：窗口最小 900×600，窄窗统一收紧全局骨架（各视图断点由此派生） ── */
+@media (max-width: 1100px) {
+  :root { --gap-app: 12px; --gutter: 20px; --rail-w: 70px; }
+}
+@media (max-width: 920px) {
+  :root { --gap-app: 10px; --gutter: 16px; --rail-w: 64px; --topbar-h: 56px; }
+}

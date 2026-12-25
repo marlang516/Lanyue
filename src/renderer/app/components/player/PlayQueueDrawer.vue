@@ -138,7 +138,8 @@ function dropBrokenImg(e: Event): void {
 
 <style scoped>
 .mask {
-  position: fixed; inset: 0; z-index: var(--z-popover);
+  /* 必须高于全屏歌词层（--z-modal），否则从全屏页点开队列时抽屉会被盖住 */
+  position: fixed; inset: 0; z-index: calc(var(--z-modal) + 1);
   background: rgba(12, 16, 28, .28);
   backdrop-filter: blur(3px);
   display: flex; justify-content: flex-end;

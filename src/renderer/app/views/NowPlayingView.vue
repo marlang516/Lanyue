@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import {
   player, togglePlay, next, prev, seekTo, setVolume, cycleMode,
 } from '../stores/player';
+import type { PlayMode } from '../stores/types';
 import { useModalAccessibility } from '../composables/useModalAccessibility';
 import { fmtDuration, pct } from '../core/format';
 import { downloadSongs } from '../stores/search';
@@ -14,6 +15,17 @@ import SpectrumAtmosphereLayer from '../components/player/SpectrumAtmosphereLaye
 import Icon from '../components/common/Icon.vue';
 
 const progressPct = computed(() => pct(player.progress, player.duration));
+
+/** 播放模式图标与文案与播放条共用同一套映射，避免全屏页恒显示 repeat */
+const MODE_ICON: Readonly<Record<PlayMode, string>> = {
+  order: 'list', 'list-loop': 'repeat', single: 'repeatOne', shuffle: 'shuffle',
+};
+const MODE_LABEL_KEY: Readonly<Record<PlayMode, string>> = {
+  order: 'player.modeOrder', 'list-loop': 'player.modeListLoop',
+  single: 'player.modeSingle', shuffle: 'player.modeShuffle',
+};
+const modeIcon = computed(() => MODE_ICON[player.mode] || 'list');
+const modeLabel = computed(() => t(MODE_LABEL_KEY[player.mode] || 'player.modeOrder'));
 
 /**
  * 背景封面只接受 http(s) 与 data:image：远端 cover 未校验就拼进 CSS url()，
@@ -134,8 +146,8 @@ async function onDownload() {
           <div class="row">
             <div class="left-stub"></div>
             <div class="btns">
-              <button class="ly-icon-btn" :title="t('player.playMode')" :aria-label="t('player.playMode')" @click="cycleMode">
-                <Icon name="repeat" :size="17" />
+              <button class="ly-icon-btn" :title="modeLabel" :aria-label="modeLabel" @click="cycleMode">
+                <Icon :name="modeIcon" :size="17" />
               </button>
               <button class="ly-icon-btn" :title="t('player.prevSong')" :aria-label="t('player.prevSong')" @click="prev">
                 <Icon name="prev" :size="17" />
@@ -221,9 +233,13 @@ async function onDownload() {
 }
 .scrub { display: flex; align-items: center; gap: var(--sp-3); }
 .time { width: 42px; flex-shrink: 0; text-align: center; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.track { flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; }
+.track { position: relative; flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; }
 .track:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; border-radius: var(--r-full); }
-.track > i { display: block; height: 4px; border-radius: var(--r-full); background: var(--au-grad); }
+.track::before {
+  content: ""; position: absolute; left: 0; right: 0; height: 4px;
+  border-radius: var(--r-full); background: var(--hairline-2);
+}
+.track > i { position: relative; display: block; height: 4px; border-radius: var(--r-full); background: var(--au-grad); }
 .track:hover > i { height: 6px; }
 
 .row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--sp-4); }
