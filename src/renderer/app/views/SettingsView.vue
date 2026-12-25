@@ -55,6 +55,14 @@ function cookieState(p: PlatformInfo) {
   return !!(settings.cookies && settings.cookies[p.id]);
 }
 
+/** 账号页只显示脱敏片段（界面提示已承诺），完整值仅在用户主动粘贴的编辑框内可见 */
+function maskCookie(raw: string | undefined): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.length <= 10) return '••••';
+  return `${s.slice(0, 6)}…${s.slice(-4)}`;
+}
+
 /** 音量滑杆：取值按 HTMLInputElement 收窄 */
 function onVolumeInput(e: Event) {
   if (e.target instanceof HTMLInputElement) changeVolume(e.target.value);
@@ -290,7 +298,7 @@ function onHeartbeatToggle(e: Event) {
                 <button v-if="cookieState(p)" class="ly-btn ly-btn-sm ly-btn-danger" @click="clearCookie(p.id)">{{ t('settings.accounts.clear') }}</button>
               </div>
             </div>
-            <div v-if="cookieState(p)" class="acc-cookie">{{ settings.cookies[p.id] }}</div>
+            <div v-if="cookieState(p)" class="acc-cookie">{{ maskCookie(settings.cookies[p.id]) }}</div>
 
             <div v-if="settings.cookieOpen[p.id]" class="editor">
               <textarea v-model="settings.cookieDraft[p.id]" class="ly-input cookiebox" rows="4" :placeholder="t('settings.accounts.cookiePlaceholder')"></textarea>
@@ -466,4 +474,16 @@ function onHeartbeatToggle(e: Event) {
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .skels { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+@media (max-width: 1100px) {
+  .stv { grid-template-columns: 170px 1fr; }
+  .body { padding: var(--sp-5); }
+}
+@media (max-width: 920px) {
+  .stv { grid-template-columns: 150px 1fr; }
+  .body { padding: var(--sp-4); }
+  .cards.two { grid-template-columns: 1fr; }
+  .acc-head { flex-wrap: wrap; }
+  .acc-acts { flex-wrap: wrap; }
+}
 </style>

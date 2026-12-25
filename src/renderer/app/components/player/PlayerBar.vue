@@ -290,7 +290,7 @@ function onHeart(): void {
 
 .scrub { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; }
 .time { width: 38px; flex-shrink: 0; text-align: center; font-size: var(--fs-2xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.track { flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer; }
+.track { position: relative; flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer; }
 .track:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; border-radius: var(--r-full); }
 .track > i {
   position: relative; display: block; width: 0; height: 4px; border-radius: var(--r-full);
@@ -304,7 +304,7 @@ function onHeart(): void {
 }
 .track:hover > i b { opacity: 1; }
 .track::before {
-  content: ""; position: absolute; height: 4px; border-radius: var(--r-full);
+  content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: var(--r-full);
   background: var(--hairline-2);
 }
 .err { font-size: var(--fs-2xs); color: var(--danger); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

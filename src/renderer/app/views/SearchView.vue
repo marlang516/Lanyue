@@ -500,4 +500,13 @@ function dropBrokenImg(e: Event): void {
 }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .batch input { accent-color: var(--au-1); }
+
+@media (max-width: 1100px) {
+  .input-wrap { flex: 1 1 100%; order: -1; }
+  .src, .q { width: 112px; }
+}
+@media (max-width: 920px) {
+  .res-head { flex-wrap: wrap; }
+  .rh-acts { flex-wrap: wrap; }
+}
 </style>

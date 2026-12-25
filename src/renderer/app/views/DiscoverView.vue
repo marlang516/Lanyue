@@ -548,4 +548,14 @@ function openStage(): void {
 /* ── 卡片 hover 升起 ── */
 .ly-card { transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
 .ly-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+
+/* 窄窗：侧栏舞台逐级收窄，最小窗优先保证榜单可读（舞台可由播放条进全屏歌词） */
+@media (max-width: 1100px) {
+  .cols { grid-template-columns: 1fr 250px; }
+  .feed { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+}
+@media (max-width: 920px) {
+  .cols { grid-template-columns: 1fr; }
+  .side { display: none; }
+}
 </style>

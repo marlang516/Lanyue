@@ -71,7 +71,7 @@ defineExpose({ focusSearch });
 }
 .drag-blank { flex: 1; min-width: 8px; -webkit-app-region: drag; }
 
-.top-search { width: min(560px, 52vw); flex-shrink: 0; -webkit-app-region: no-drag; }
+.top-search { flex: 0 1 min(560px, 52vw); min-width: 180px; -webkit-app-region: no-drag; }
 .top-search kbd {
   font-family: var(--font-mono); font-size: var(--fs-2xs);
   color: var(--ink-3); border: 1px solid var(--hairline);

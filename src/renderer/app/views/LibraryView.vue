@@ -172,4 +172,12 @@ function exitBatch() {
 .batch input { accent-color: var(--au-1); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 1100px) {
+  .fmt, .qual, .sort { width: 108px; }
+}
+@media (max-width: 920px) {
+  .stats { flex-wrap: wrap; }
+  .st { flex: 1 1 45%; }
+}
 </style>

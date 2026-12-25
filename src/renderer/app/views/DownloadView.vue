@@ -351,4 +351,15 @@ function dropBrokenImg(e: Event): void {
 .hsize { width: 72px; flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-2); }
 .htime { width: 82px; flex-shrink: 0; text-align: right; font-size: var(--fs-2xs); color: var(--ink-3); }
 .pager { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); font-size: var(--fs-sm); color: var(--ink-2); }
+
+@media (max-width: 1100px) {
+  .head { flex-wrap: wrap; }
+  .htx { flex: 1 1 100%; }
+  .acts { flex-wrap: wrap; }
+}
+@media (max-width: 920px) {
+  .htools { flex-wrap: wrap; }
+  .hkw { flex: 1 1 100%; }
+  .st, .so { flex: 1 1 40%; width: auto; }
+}
 </style>
