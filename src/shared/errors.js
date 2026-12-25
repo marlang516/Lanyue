@@ -48,26 +48,26 @@ const ERROR_CODES = {
  * @type {Record<string, (platform?: string) => string>}
  */
 const ERROR_MESSAGES = {
-  [ERROR_CODES.VIP_REQUIRED]:         (p) => `该歌曲需要 ${p || ''}VIP 会员，请在设置中填入已登录的 Cookie`,
-  [ERROR_CODES.AUTH_EXPIRED]:         (p) => `${p || ''}鉴权已过期，请重新登录获取 Cookie`,
-  [ERROR_CODES.LOGIN_REQUIRED]:       (p) => `${p || ''}需要登录才能获取，请在设置中登录`,
-  [ERROR_CODES.COOKIE_INVALID]:       (p) => `${p || ''}Cookie 无效或已过期，请重新获取`,
+  [ERROR_CODES.VIP_REQUIRED]:         (/** @type {string|undefined} */ p) => `该歌曲需要 ${p || ''}VIP 会员，请在设置中填入已登录的 Cookie`,
+  [ERROR_CODES.AUTH_EXPIRED]:         (/** @type {string|undefined} */ p) => `${p || ''}鉴权已过期，请重新登录获取 Cookie`,
+  [ERROR_CODES.LOGIN_REQUIRED]:       (/** @type {string|undefined} */ p) => `${p || ''}需要登录才能获取，请在设置中登录`,
+  [ERROR_CODES.COOKIE_INVALID]:       (/** @type {string|undefined} */ p) => `${p || ''}Cookie 无效或已过期，请重新获取`,
 
-  [ERROR_CODES.COPYRIGHT_RESTRICTED]: (p) => `该歌曲受版权限制，${p || ''}无法下载`,
-  [ERROR_CODES.UNAVAILABLE]:          (p) => `该歌曲在 ${p || ''}已下架或不可用`,
-  [ERROR_CODES.NO_AUDIO_STREAM]:      (p) => `${p || ''}无法获取音频流`,
+  [ERROR_CODES.COPYRIGHT_RESTRICTED]: (/** @type {string|undefined} */ p) => `该歌曲受版权限制，${p || ''}无法下载`,
+  [ERROR_CODES.UNAVAILABLE]:          (/** @type {string|undefined} */ p) => `该歌曲在 ${p || ''}已下架或不可用`,
+  [ERROR_CODES.NO_AUDIO_STREAM]:      (/** @type {string|undefined} */ p) => `${p || ''}无法获取音频流`,
 
-  [ERROR_CODES.PLATFORM_CHANGED]:     (p) => `${p || ''}接口已变更，请等待更新`,
+  [ERROR_CODES.PLATFORM_CHANGED]:     (/** @type {string|undefined} */ p) => `${p || ''}接口已变更，请等待更新`,
   [ERROR_CODES.UNKNOWN_PLATFORM]:     () =>  '未知平台',
-  [ERROR_CODES.CDN_EMPTY]:            (p) => `${p || ''}CDN 地址为空`,
+  [ERROR_CODES.CDN_EMPTY]:            (/** @type {string|undefined} */ p) => `${p || ''}CDN 地址为空`,
 
-  [ERROR_CODES.NETWORK_TIMEOUT]:      (p) => `${p || ''}请求超时，请检查网络后重试`,
-  [ERROR_CODES.NETWORK_ERROR]:        (p) => `${p || ''}网络错误，请检查网络连接`,
+  [ERROR_CODES.NETWORK_TIMEOUT]:      (/** @type {string|undefined} */ p) => `${p || ''}请求超时，请检查网络后重试`,
+  [ERROR_CODES.NETWORK_ERROR]:        (/** @type {string|undefined} */ p) => `${p || ''}网络错误，请检查网络连接`,
 
-  [ERROR_CODES.SEARCH_EMPTY]:         (p) => `在 ${p || ''}未找到相关结果`,
+  [ERROR_CODES.SEARCH_EMPTY]:         (/** @type {string|undefined} */ p) => `在 ${p || ''}未找到相关结果`,
   [ERROR_CODES.KEYWORD_INVALID]:      () =>  '搜索关键词不能为空',
 
-  [ERROR_CODES.INTERNAL_ERROR]:       (p) => `${p || ''}内部错误，请重试`,
+  [ERROR_CODES.INTERNAL_ERROR]:       (/** @type {string|undefined} */ p) => `${p || ''}内部错误，请重试`,
 };
 
 // ── 错误对象工厂 ──────────────────────────────────────────
@@ -81,7 +81,7 @@ const ERROR_MESSAGES = {
  * 创建标准化错误对象
  * @param {string} code - 错误码
  * @param {string} [platform] - 平台名称（可选）
- * @param {object} [extra] - 额外信息（可选）
+ * @param {Record<string, any>} [extra] - 额外信息（可选）
  * @returns {AppErrorResult}
  */
 function createError(code, platform, extra = {}) {
@@ -100,7 +100,7 @@ function createError(code, platform, extra = {}) {
  * 创建可重试的错误（非 fatal）。形状与 createError 一致，仅 fatal 置为 false。
  * @param {string} code - 错误码
  * @param {string} [platform] - 平台名称（可选）
- * @param {object} [extra] - 额外信息（可选）
+ * @param {Record<string, any>} [extra] - 额外信息（可选）
  * @returns {AppErrorResult}
  */
 function createRetryableError(code, platform, extra = {}) {
@@ -110,26 +110,26 @@ function createRetryableError(code, platform, extra = {}) {
 // ── 快捷工厂方法 ──────────────────────────────────────────
 
 const AppError = {
-  vipRequired:    (p) => createError(ERROR_CODES.VIP_REQUIRED, p),
-  authExpired:    (p) => createError(ERROR_CODES.AUTH_EXPIRED, p),
-  loginRequired:  (p) => createError(ERROR_CODES.LOGIN_REQUIRED, p),
-  cookieInvalid:  (p) => createError(ERROR_CODES.COOKIE_INVALID, p),
+  /** @param {string} [p] */ vipRequired:    (p) => createError(ERROR_CODES.VIP_REQUIRED, p),
+  /** @param {string} [p] */ authExpired:    (p) => createError(ERROR_CODES.AUTH_EXPIRED, p),
+  /** @param {string} [p] */ loginRequired:  (p) => createError(ERROR_CODES.LOGIN_REQUIRED, p),
+  /** @param {string} [p] */ cookieInvalid:  (p) => createError(ERROR_CODES.COOKIE_INVALID, p),
 
-  copyright:      (p) => createError(ERROR_CODES.COPYRIGHT_RESTRICTED, p),
-  unavailable:    (p) => createError(ERROR_CODES.UNAVAILABLE, p),
-  noAudioStream:  (p) => createError(ERROR_CODES.NO_AUDIO_STREAM, p),
+  /** @param {string} [p] */ copyright:      (p) => createError(ERROR_CODES.COPYRIGHT_RESTRICTED, p),
+  /** @param {string} [p] */ unavailable:    (p) => createError(ERROR_CODES.UNAVAILABLE, p),
+  /** @param {string} [p] */ noAudioStream:  (p) => createError(ERROR_CODES.NO_AUDIO_STREAM, p),
 
-  platformChanged:(p) => createError(ERROR_CODES.PLATFORM_CHANGED, p),
-  unknownPlatform:(p) => createError(ERROR_CODES.UNKNOWN_PLATFORM, p),
-  cdnEmpty:       (p) => createError(ERROR_CODES.CDN_EMPTY, p),
+  /** @param {string} [p] */ platformChanged:(p) => createError(ERROR_CODES.PLATFORM_CHANGED, p),
+  /** @param {string} [p] */ unknownPlatform:(p) => createError(ERROR_CODES.UNKNOWN_PLATFORM, p),
+  /** @param {string} [p] */ cdnEmpty:       (p) => createError(ERROR_CODES.CDN_EMPTY, p),
 
-  networkTimeout: (p) => createRetryableError(ERROR_CODES.NETWORK_TIMEOUT, p),
-  networkError:   (p) => createRetryableError(ERROR_CODES.NETWORK_ERROR, p),
+  /** @param {string} [p] */ networkTimeout: (p) => createRetryableError(ERROR_CODES.NETWORK_TIMEOUT, p),
+  /** @param {string} [p] */ networkError:   (p) => createRetryableError(ERROR_CODES.NETWORK_ERROR, p),
 
-  searchEmpty:    (p) => createRetryableError(ERROR_CODES.SEARCH_EMPTY, p),
+  /** @param {string} [p] */ searchEmpty:    (p) => createRetryableError(ERROR_CODES.SEARCH_EMPTY, p),
   keywordInvalid:()  => createError(ERROR_CODES.KEYWORD_INVALID),
 
-  internal:       (p, extra) => createError(ERROR_CODES.INTERNAL_ERROR, p, extra),
+  /** @param {string} [p] @param {Record<string,any>} [extra] */ internal:       (p, extra) => createError(ERROR_CODES.INTERNAL_ERROR, p, extra),
 };
 
 // ── 导出 ──────────────────────────────────────────────────

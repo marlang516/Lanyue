@@ -15,7 +15,10 @@
  * 与原「id=原始路径」的相等语义逐字对齐（大小写/分隔符差异仍视为不同文件）。
  */
 
-/** 纯 JS SHA-1，返回 40 位 hex（与 node:crypto 逐字节一致，test 有交叉验证） */
+/** 纯 JS SHA-1，返回 40 位 hex（与 node:crypto 逐字节一致，test 有交叉验证）
+ * @param {unknown} str
+ * @returns {string}
+ */
 export function sha1Hex(str) {
   const bytes = new TextEncoder().encode(String(str));
   const len = bytes.length;
@@ -37,6 +40,7 @@ export function sha1Hex(str) {
 
   let h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
   const w = new Int32Array(80);
+  /** @param {number} x @param {number} n */
   const rol = (x, n) => (x << n) | (x >>> (32 - n));
   for (let off = 0; off < total; off += 64) {
     for (let i = 0; i < 16; i++) {
@@ -56,11 +60,15 @@ export function sha1Hex(str) {
     }
     h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0; h4 = (h4 + e) | 0;
   }
+  /** @param {number} n */
   const hex = (n) => (n >>> 0).toString(16).padStart(8, '0');
   return hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4);
 }
 
-/** 本地曲目 id：'l' + SHA-1(filePath) 前 16 位。filePath 原样入哈希（不归一化）。 */
+/** 本地曲目 id：'l' + SHA-1(filePath) 前 16 位。filePath 原样入哈希（不归一化）。
+ * @param {unknown} filePath
+ * @returns {string}
+ */
 export function localTrackId(filePath) {
   return 'l' + sha1Hex(String(filePath)).slice(0, 16);
 }
@@ -72,6 +80,8 @@ const PATH_ID_RE = /[\\/]|^[A-Za-z]:/;
  * 单行迁移：source=local 且 id 呈路径形且有 filePath ⇒ id 换成当前 filePath 的哈希。
  * 其余情况原引用返回（在线行 / 已迁移 / 数字 id / 缺 filePath / 脏数据）。
  * relink 过的行（id=旧路径 ≠ filePath）按当前 filePath 收敛，顺带修复键失联。
+ * @param {any} song
+ * @returns {any}
  */
 export function migrateLocalSong(song) {
   if (!song || typeof song !== 'object') return song;
@@ -84,14 +94,16 @@ export function migrateLocalSong(song) {
 /**
  * 歌单集合迁移（幂等、不改入参）。返回 { playlists, changed }：
  * 无变化时原引用返回，调用方据此决定是否值得落盘。
+ * @param {any} playlists
+ * @returns {{ playlists: any, changed: boolean }}
  */
 export function migrateLocalSongIds(playlists) {
   if (!Array.isArray(playlists)) return { playlists, changed: false };
   let changed = false;
-  const out = playlists.map((pl) => {
+  const out = playlists.map((/** @type {any} */ pl) => {
     if (!pl || !Array.isArray(pl.songs)) return pl;
     let plChanged = false;
-    const songs = pl.songs.map((s) => {
+    const songs = pl.songs.map((/** @type {any} */ s) => {
       const m = migrateLocalSong(s);
       if (m !== s) { plChanged = true; return m; }
       return s;

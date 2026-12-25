@@ -21,12 +21,21 @@ const PREF_SCHEMA_VERSION = 1;
 /** 备份文件的 schema 版本（1 = 无 version 字段 / 2 = 引入 data.prefs / 3 = 本次） */
 const BACKUP_SCHEMA_VERSION = 3;
 
-/** 只认"朴素对象"：数组、null、日期、类实例都不是 prefs/备份的合法形状 */
+/**
+ * 只认"朴素对象"：数组、null、日期、类实例都不是 prefs/备份的合法形状
+ * @param {unknown} v
+ * @returns {v is Record<string, any>}
+ */
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** 自身属性判断：`in` 会把原型链上的东西也认成"已存在"（原型污染下的坑） */
+/**
+ * 自身属性判断：`in` 会把原型链上的东西也认成"已存在"（原型污染下的坑）
+ * @param {Record<string, any>} obj
+ * @param {string} key
+ * @returns {boolean}
+ */
 function own(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
@@ -34,28 +43,39 @@ function own(obj, key) {
 /**
  * 深拷贝：迁移不能改调用方手里那份对象，否则 prefs._cache 与返回值会互相影响，
  * 幂等性也就无从谈起。备份只可能来自 JSON.parse，退化路径（JSON 往返）足够。
+ * @template T
+ * @param {T} value
+ * @returns {T}
  */
 function clone(value) {
   if (!isPlainObject(value) && !Array.isArray(value)) return value;
   try {
-    return structuredClone(value);
+    return /** @type {T} */ (structuredClone(value));
   } catch (_) {
     try {
-      return JSON.parse(JSON.stringify(value));
+      return /** @type {T} */ (JSON.parse(JSON.stringify(value)));
     } catch (_e) {
-      return Array.isArray(value) ? [] : {};
+      return /** @type {T} */ (Array.isArray(value) ? [] : {});
     }
   }
 }
 
-/** 读 prefsVersion：缺失/非法/非正数一律 0（= 从未迁移过） */
+/**
+ * 读 prefsVersion：缺失/非法/非正数一律 0（= 从未迁移过）
+ * @param {unknown} raw
+ * @returns {number}
+ */
 function readPrefVersion(raw) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.floor(n);
 }
 
-/** 读备份 version：缺失/非法一律 1（最早的备份格式没有 version 字段） */
+/**
+ * 读备份 version：缺失/非法一律 1（最早的备份格式没有 version 字段）
+ * @param {unknown} raw
+ * @returns {number}
+ */
 function readBackupVersion(raw) {
   if (raw === undefined || raw === null || raw === '') return 1;
   const n = Number(raw);
@@ -66,13 +86,11 @@ function readBackupVersion(raw) {
 
 /**
  * v0 → v1：EQ 形状搬家（嵌套对象 eqSettings → 平铺 eqPreset/eqGains）。
- *
  * v0 存的是 eqSettings:{preset,gains}，而播放器与设置页读的是平铺的
  * eqPreset/eqGains。这里只做"展开"，**不删 eqSettings**：备份导入侧的
  * legacy 分支还在读那个对象，删了等于让旧备份丢 EQ。
- *
- * @param {Object} data 已克隆的待迁移对象（原地修改）
- * @returns {Object} 同一个对象
+ * @param {Record<string, any>} data 已克隆的待迁移对象（原地修改）
+ * @returns {Record<string, any>}
  */
 function _prefsV0ToV1(data) {
   const legacy = data.eqSettings;
@@ -99,16 +117,17 @@ function _prefsV0ToV1(data) {
  */
 function migratePrefs(raw) {
   const fromVersion = isPlainObject(raw) ? readPrefVersion(raw.prefsVersion) : 0;
+  /** @type {{data: Record<string, any>, fromVersion: number, toVersion: number, applied: string[]}} */
   const out = {
     data: {},
     fromVersion,
     toVersion: Math.max(fromVersion, PREF_SCHEMA_VERSION),
-    applied: [],
+    applied: /** @type {string[]} */ ([]),
   };
   // 脏入参（null/字符串/数组/数字）：给空对象，绝不抛 —— 调用方拿它当"没有偏好"
   if (!isPlainObject(raw)) return out;
 
-  const data = clone(raw);
+  const data = /** @type {Record<string, any>} */ (clone(raw));
   // 空文件没有 schema 可升。刻意**不**在这里补写版本号：否则第一次 get 就会在
   // 盘上凭空造出一份 {"prefsVersion":1}，而这个键对任何读取方都没有意义。
   if (fromVersion === 0 && Object.keys(data).length === 0) {
@@ -126,46 +145,34 @@ function migratePrefs(raw) {
 
 /**
  * v1 → v2：EQ 从备份的 data 顶层搬进 data.prefs。
- *
  * v2 起备份只有一条偏好通道 data.prefs（导出侧全量 dump prefs.json），EQ 三键
  * 因此只住在那里。旧文件的顶层键**保留不删**：导入侧还有一段 legacy 分支专门
  * 认顶层 eqPreset/eqGains 与 eqSettings 对象，删掉等于让 v1 备份丢 EQ。
- *
- * @param {Object} payload 已克隆的备份对象（原地修改）
+ * @param {Record<string, any>} payload 已克隆的备份对象（原地修改）
  */
 function _backupV1ToV2(payload) {
-  const data = payload.data;
+  const data = /** @type {Record<string, any>} */ (payload.data);
   // 没有 data 的文件本就过不了格式校验，这里不替它补形状
   if (!isPlainObject(data)) return;
 
-  const legacy = isPlainObject(data.eqSettings) ? data.eqSettings : null;
+  const legacy = /** @type {Record<string, any>} | null */ (isPlainObject(data.eqSettings) ? data.eqSettings : null);
+  /** @type {Record<string, any>} */
   const carried = {};
   if (own(data, 'eqPreset')) carried.eqPreset = data.eqPreset;
   else if (legacy && legacy.preset !== undefined) carried.eqPreset = legacy.preset;
   if (own(data, 'eqGains')) carried.eqGains = data.eqGains;
   else if (legacy && legacy.gains !== undefined) carried.eqGains = legacy.gains;
-  if (own(carried, 'eqGains') && !Array.isArray(carried.eqGains)) delete carried.eqGains;
-  if (own(data, 'eqBypass')) carried.eqBypass = data.eqBypass;
-  if (Object.keys(carried).length === 0) return;
 
-  if (!isPlainObject(data.prefs)) data.prefs = {};
-  for (const [k, v] of Object.entries(carried)) {
-    // prefs 里已有的值优先（v1 文件里的 prefs 只可能是用户手工加的）
-    if (!own(data.prefs, k)) data.prefs[k] = v;
-  }
+  // 只写缺失的键，不覆盖用户已存在的平铺偏好
+  const pref = /** @type {Record<string, any>} */ (isPlainObject(data.prefs) ? data.prefs : {});
+  if (carried.eqPreset !== undefined && !own(pref, 'eqPreset')) pref.eqPreset = carried.eqPreset;
+  if (carried.eqGains !== undefined && !own(pref, 'eqGains')) pref.eqGains = carried.eqGains;
+  data.prefs = migratePrefs(pref).data;
+  payload.data = data;
 }
-
-/**
- * v2 → v3：把 data 的形状钉成"可直接消费"的样子。
- *
- * v2 的 data.prefs / userPlaylists / downloadTemplates 只是纸面约定：导出侧写
- * 什么就是什么，手改过或第三方生成的备份会把字符串塞进数组位。v3 把它们钉成
- * 具体类型。只改形状、不动值 —— 已经合法的数据一个字节都不许变。
- *
- * @param {Object} payload 已克隆的备份对象（原地修改）
- */
+/** @param {Record<string, any>} payload 已克隆的备份对象（原地修改） */
 function _backupV2ToV3(payload) {
-  const data = payload.data;
+  const data = /** @type {Record<string, any>} */ (payload.data);
   if (!isPlainObject(data)) return;
 
   // prefs 必须是普通对象：导入侧对 data.prefs 做 Object.entries 遍历，
@@ -183,20 +190,14 @@ function _backupV2ToV3(payload) {
   const migrated = migratePrefs(data.prefs);
   if (migrated.applied.length) {
     // prefsVersion 是 prefs.json 的文件级标记，不该跟着备份文件传播
-    delete migrated.data.prefsVersion;
+    delete /** @type {Record<string, any>} */ (migrated.data).prefsVersion;
     data.prefs = migrated.data;
   }
 }
-
 /**
  * 把备份文件升到 BACKUP_SCHEMA_VERSION。
- *
- * 与 prefs 不同，备份是外部文件：绝不能因为版本号不认识就当成"坏文件"，
- * 但也绝不能硬改未来版本 —— 那里面可能有我们完全不懂的字段，动一下就是
- * 销毁证据。所以只有"过新"才整体拒绝，其余一律按最近的可识别版本往上推。
- *
- * @param {*} payload JSON.parse 出来的备份对象
- * @returns {{payload: *, fromVersion: number, toVersion: number, applied: string[], skipped: boolean}}
+ * @param {unknown} payload 已克隆的备份对象（原地修改）
+ * @returns {{payload: Record<string, any>, fromVersion: number, toVersion: number, applied: string[], skipped: boolean}}
  */
 function migrateBackup(payload) {
   // 脏入参：交回空对象，让调用方走"文件格式无效"的友好报错，而不是在这里抛 TypeError
@@ -212,7 +213,7 @@ function migrateBackup(payload) {
 
   const fromVersion = readBackupVersion(payload.version);
   const out = {
-    payload: clone(payload),
+    payload: /** @type {Record<string, any>} */ (clone(payload)),
     fromVersion,
     toVersion: fromVersion, // 未真正升级前，"升到哪一版"就等于原版本
     applied: [],
@@ -228,12 +229,12 @@ function migrateBackup(payload) {
   if (v < 2) {
     _backupV1ToV2(out.payload);
     v = 2;
-    out.applied.push('v1->v2');
+    /** @type {string[]} */ (out.applied).push('v1->v2');
   }
   if (v < 3) {
     _backupV2ToV3(out.payload);
     v = 3;
-    out.applied.push('v2->v3');
+    /** @type {string[]} */ (out.applied).push('v2->v3');
   }
 
   out.payload.version = BACKUP_SCHEMA_VERSION;

@@ -40,11 +40,18 @@ function evaluateHttpAuthz(config, grantedOrigins) {
   return { action: granted ? 'use-grant' : 'prompt', origin, loopback: false };
 }
 
-/** 内存登记表；持久化由 cloudSync 经 prefs（GRANT_PREF_KEY）负责 */
+/**
+ * 内存登记表；持久化由 cloudSync 经 prefs（GRANT_PREF_KEY）负责
+ * @param {unknown} initial
+ * @returns {{has:(origin: string|null|undefined)=>boolean, add:(origin: string|null|undefined)=>boolean, list:()=>string[]}}
+ */
 function createGrantRegistry(initial) {
+  /** @type {string[]} */
   let origins = Array.isArray(initial) ? initial.filter((x) => typeof x === 'string') : [];
   return {
+    /** @param {string|null|undefined} origin */
     has(origin) { return !!origin && origins.includes(origin); },
+    /** @param {string|null|undefined} origin */
     add(origin) {
       if (!origin || origins.includes(origin)) return false;
       origins = origins.concat(origin);

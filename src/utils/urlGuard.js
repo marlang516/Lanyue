@@ -28,8 +28,14 @@ const { URL } = require('url');
  */
 const DNS_LOOKUP_TIMEOUT_MS = 8000;
 
+/**
+ * @param {string} host
+ * @param {number} [timeoutMs]
+ * @returns {Promise<dns.LookupAddress[]>}
+ */
 function lookupAll(host, timeoutMs) {
   const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : DNS_LOOKUP_TIMEOUT_MS;
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
@@ -63,12 +69,20 @@ const BLOCKED_V4_CIDRS = [
   '240.0.0.0/4',      // reserved (含 255.255.255.255 broadcast)
 ];
 
+/**
+ * @param {string} ip
+ * @returns {number|null}
+ */
 function ipToLong(ip) {
-  const parts = ip.split('.').map(Number);
+  const parts = ip.split('.').map((/** @type {string} */ p) => Number(p));
   if (parts.length !== 4 || parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)) return null;
   return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
 }
 
+/**
+ * @param {string} cidr
+ * @returns {{start:number,end:number}|null}
+ */
 function cidrToRange(cidr) {
   const [base, bitsStr] = cidr.split('/');
   const bits = Number(bitsStr);
@@ -78,16 +92,25 @@ function cidrToRange(cidr) {
   return { start: (baseLong & mask) >>> 0, end: ((baseLong & mask) >>> 0) + (2 ** (32 - bits)) - 1 };
 }
 
-const BLOCKED_V4_RANGES = BLOCKED_V4_CIDRS
-  .map(cidrToRange)
-  .filter(Boolean);
+const BLOCKED_V4_RANGES = /** @type {Array<{start:number,end:number}>} */ (
+  BLOCKED_V4_CIDRS.map(cidrToRange).filter(Boolean)
+);
 
+
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function isPrivateIPv4(ip) {
   const long = ipToLong(ip);
   if (long === null) return true; // 解析不了的一律按内网处理
-  return BLOCKED_V4_RANGES.some(r => long >= r.start && long <= r.end);
+  return BLOCKED_V4_RANGES.some((r) => r !== null && long >= r.start && long <= r.end);
 }
 
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function isPrivateIPv6(ip) {
   const norm = ip.toLowerCase();
   // 展开形式：::1 loopback / :: unspecified / fe80::/10 link-local / fc00::/7 ULA
@@ -103,6 +126,7 @@ function isPrivateIPv6(ip) {
   if (v4mapped) return isPrivateIPv4(v4mapped[1]);
   if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(norm)) {
     const segs = norm.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (!segs) return true;
     const high = parseInt(segs[1], 16);
     const low = parseInt(segs[2], 16);
     const v4 = `${high >> 8}.${high & 0xFF}.${low >> 8}.${low & 0xFF}`;
@@ -114,7 +138,11 @@ function isPrivateIPv6(ip) {
   return embeddedPrivateV4(norm);
 }
 
-/** 把 IPv6 展开成 8 个 16 位段；失败返回 null（调用方按「不是内嵌私网」处理） */
+/**
+ * 把 IPv6 展开成 8 个 16 位段；失败返回 null（调用方按「不是内嵌私网」处理）
+ * @param {string} ip
+ * @returns {number[]|null}
+ */
 function expandIPv6(ip) {
   let s = String(ip || '').toLowerCase().split('%')[0];
   const dotted = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
@@ -139,11 +167,19 @@ function expandIPv6(ip) {
   return nums;
 }
 
+/**
+ * @param {number} hi
+ * @param {number} lo
+ * @returns {string}
+ */
 function ipv4FromPair(hi, lo) {
   return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
 }
 
-/** 过渡地址里的内嵌 IPv4 是否落在私网。无法展开则不在这里拦截。 */
+/** 过渡地址里的内嵌 IPv4 是否落在私网。无法展开则不在这里拦截。
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function embeddedPrivateV4(ip) {
   const nums = expandIPv6(ip);
   if (!nums) return false;
@@ -170,6 +206,8 @@ function embeddedPrivateV4(ip) {
  * 注意：URL.hostname 对 IPv6 字面量返回时已去掉方括号（如
  * [::ffff:127.0.0.1] → "::ffff:127.0.0.1"），因此不能只靠方括号识别
  * IPv6，含冒号的裸主机名也是 IPv6。
+ * @param {string} hostname
+ * @returns {string}
  */
 function normalizeHost(hostname) {
   const h = hostname.trim().toLowerCase();
@@ -185,13 +223,13 @@ function normalizeHost(hostname) {
   // 点分四段，每段可能是 十进制/十六进制(0x)/八进制(0开头) → 逐段归一化
   if (h.includes('.')) {
     const parts = h.split('.');
-    if (parts.length === 4 && parts.every(p => /^(0x[0-9a-f]+|0[0-7]*|\d{1,3})$/.test(p))) {
-      const nums = parts.map(p => {
+    if (parts.length === 4 && parts.every((p) => /^(0x[0-9a-f]+|0[0-7]*|\d{1,3})$/.test(p))) {
+      const nums = parts.map((p) => {
         if (p.startsWith('0x')) return parseInt(p, 16);
         if (p.startsWith('0') && p.length > 1) return parseInt(p, 8);
         return parseInt(p, 10);
       });
-      if (nums.every(n => Number.isInteger(n) && n >= 0 && n <= 255)) return nums.join('.');
+      if (nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) return nums.join('.');
     }
   }
   return h;
@@ -200,6 +238,9 @@ function normalizeHost(hostname) {
 /**
  * 校验单个主机名（已归一化）：字面量 IP 直接判定；域名走 DNS。
  * 返回 { ok, ips, reason }。ips 为解析到的全部 IP（供连接时固定）。
+ * @param {string} hostname
+ * @param {{dnsTimeoutMs?: number}} [opts]
+ * @returns {Promise<{ok:boolean, reason?:string, ips?:string[]}>}
  */
 async function resolveHostSafe(hostname, opts) {
   const host = normalizeHost(hostname);
@@ -218,12 +259,14 @@ async function resolveHostSafe(hostname, opts) {
   }
 
   // 域名：解析全部 A/AAAA 再逐个判定
-  let ips;
+  /** @type {string[]} */
+  let ips = [];
   try {
     const records = await lookupAll(host, dnsTimeoutMs);
-    ips = records.map(r => r.address);
+    ips = records.map((r) => r.address);
   } catch (e) {
-    return { ok: false, reason: `DNS 解析失败: ${host} (${e.code || e.message})` };
+    const err = /** @type {any} */ (e);
+    return { ok: false, reason: `DNS 解析失败: ${host} (${err && (err.code || err.message)})` };
   }
   if (!ips.length) return { ok: false, reason: `域名无解析记录: ${host}` };
 
@@ -238,11 +281,15 @@ async function resolveHostSafe(hostname, opts) {
 /**
  * 校验完整 URL 字符串。
  * 返回 { ok, url: URL 对象, ips, reason }。
+ * @param {unknown} rawUrl
+ * @param {{allowlist?: Set<string>|string[], skipPrivateCheck?: boolean, dnsTimeoutMs?: number}} [opts]
+ * @returns {Promise<{ok:boolean, reason?:string, url?:URL, ips?:string[]}>}
  */
 async function assertPublicHttpUrl(rawUrl, opts) {
+  /** @type {URL} */
   let u;
   try {
-    u = new URL(rawUrl);
+    u = new URL(String(rawUrl));
   } catch (_e) {
     return { ok: false, reason: 'URL 格式无效' };
   }
@@ -261,14 +308,16 @@ async function assertPublicHttpUrl(rawUrl, opts) {
  * 是否为回环主机（127/8、::1、localhost）。注意与「内网」区分：RFC1918 局域网
  * NAS 不算回环 —— 回环上的 http 凭据不出本机，局域网明文 http 仍需用户授权。
  * 入参可为 URL.hostname（IPv6 带方括号亦可）或裸主机名。
+ * @param {unknown} rawHost
+ * @returns {boolean}
  */
 function isLoopbackHost(rawHost) {
-  const host = normalizeHost(rawHost);
+  const host = normalizeHost(String(rawHost || ''));
   if (!host) return false;
   if (host === 'localhost') return true;
   const ver = net.isIP(host);
   if (ver === 4) {
-    const parts = host.split('.').map(Number);
+    const parts = host.split('.').map((/** @type {string} */ n) => Number(n));
     return parts.length === 4 && parts[0] === 127
       && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
   }
@@ -294,15 +343,25 @@ const FORBIDDEN_ENDPOINT_V4_HOSTS = new Set([
 const FORBIDDEN_ENDPOINT_V6_HOSTS = new Set([
   'fd00:ec2::254',    // AWS 实例元数据 IPv6（位于 ULA fc00::/7；局域网 v6 NAS 也用该段，故只拦精确地址）
 ]);
-const FORBIDDEN_ENDPOINT_V4_RANGES = FORBIDDEN_ENDPOINT_V4_CIDRS.map(cidrToRange).filter(Boolean);
+const FORBIDDEN_ENDPOINT_V4_RANGES = /** @type {Array<{start:number,end:number}>} */ (
+  FORBIDDEN_ENDPOINT_V4_CIDRS.map(cidrToRange).filter(Boolean)
+);
 
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function isForbiddenEndpointIPv4(ip) {
   if (FORBIDDEN_ENDPOINT_V4_HOSTS.has(ip)) return true;
   const long = ipToLong(ip);
   if (long === null) return true; // 解析不了 fail-closed
-  return FORBIDDEN_ENDPOINT_V4_RANGES.some((r) => long >= r.start && long <= r.end);
+  return FORBIDDEN_ENDPOINT_V4_RANGES.some((/** @type {{start:number,end:number}} */ r) => long >= r.start && long <= r.end);
 }
 
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function isForbiddenEndpointIPv6(ip) {
   const norm = String(ip || '').toLowerCase().split('%')[0];
   if (!norm) return true;
@@ -337,9 +396,13 @@ function isForbiddenEndpointIPv6(ip) {
   return false;
 }
 
-/** 同步判定一个（可能是字面量 IP 的）主机名是否为端点策略禁止地址；纯域名返回 false（需 DNS） */
+/**
+ * 同步判定一个（可能是字面量 IP 的）主机名是否为端点策略禁止地址；纯域名返回 false（需 DNS）
+ * @param {unknown} rawHost
+ * @returns {boolean}
+ */
 function isForbiddenEndpointIP(rawHost) {
-  const host = normalizeHost(rawHost);
+  const host = normalizeHost(String(rawHost || ''));
   const ver = net.isIP(host);
   if (ver === 4) return isForbiddenEndpointIPv4(host);
   if (ver === 6) return isForbiddenEndpointIPv6(host);
@@ -350,10 +413,14 @@ function isForbiddenEndpointIP(rawHost) {
  * 用户自配端点（WebDAV）专用校验：协议 / userinfo 闸与公网策略一致，但解析后
  * 允许回环、RFC1918、ULA、CGNAT 与公网，只拒绝元数据 / 链路本地 / 保留段；
  * 返回的 ips 供调用方 makePinnedLookup 固定连接（闭合 DNS rebinding）。
+ * @param {unknown} rawUrl
+ * @param {{dnsTimeoutMs?: number}} [opts]
+ * @returns {Promise<{ok:boolean, reason?:string, url?:URL, ips?:string[]}>}
  */
 async function resolveUserEndpointSafe(rawUrl, opts) {
+  /** @type {URL} */
   let u;
-  try { u = new URL(rawUrl); } catch (_e) { return { ok: false, reason: 'URL 格式无效' }; }
+  try { u = new URL(String(rawUrl)); } catch (_e) { return { ok: false, reason: 'URL 格式无效' }; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
     return { ok: false, reason: `不允许的协议: ${u.protocol}` };
   }
@@ -363,7 +430,8 @@ async function resolveUserEndpointSafe(rawUrl, opts) {
   const host = normalizeHost(u.hostname);
   const dnsTimeoutMs = opts && Number(opts.dnsTimeoutMs) > 0 ? Number(opts.dnsTimeoutMs) : DNS_LOOKUP_TIMEOUT_MS;
   const ver = net.isIP(host);
-  let ips;
+  /** @type {string[]} */
+  let ips = [];
   if (ver === 4) {
     if (isForbiddenEndpointIPv4(host)) {
       return { ok: false, reason: `目标属于元数据/链路本地/保留地址，不允许作为同步服务器: ${host}` };
@@ -380,7 +448,8 @@ async function resolveUserEndpointSafe(rawUrl, opts) {
       records = await lookupAll(host, dnsTimeoutMs);
       ips = records.map((r) => r.address);
     } catch (e) {
-      return { ok: false, reason: `DNS 解析失败: ${host} (${e.code || e.message})` };
+      const err = /** @type {any} */ (e);
+    return { ok: false, reason: `DNS 解析失败: ${host} (${err && (err.code || err.message)})` };
     }
     if (!ips.length) return { ok: false, reason: `域名无解析记录: ${host}` };
     for (const ip of ips) {
@@ -399,9 +468,10 @@ async function resolveUserEndpointSafe(rawUrl, opts) {
  * 连接阶段把 hostname 固定为已校验的 IP（选校验过的第一个），
  * SNI/Host 头仍用原域名。若连接时 DNS 又变卦（rebinding），
  * 因为 lookup 直接返回校验过的 IP，攻击面已闭合。
- *
  * 注意：仅用于「以 IP 直连、Host 头带域名」的场景。调用方需同时
  * 设置 headers.Host 并把 servername 设为原域名（TLS SNI）。
+ * @param {string[]} ips
+ * @returns {(hostname:string, options:any, callback?:Function)=>void}
  */
 function makePinnedLookup(ips) {
   // 只保留合法 IP，并让 IPv4 排在前面：Single 形态下优先连接 IPv4（部分网络
@@ -411,21 +481,27 @@ function makePinnedLookup(ips) {
     .filter((e) => e.family === 4 || e.family === 6)
     .sort((a, b) => (a.family === b.family ? 0 : a.family === 4 ? -1 : 1));
 
-  /** 按 family 过滤；过滤后为空则退回全部（宁可多试也不能一个都不给） */
+  /**
+   * 按 family 过滤；过滤后为空则退回全部（宁可多试也不能一个都不给）
+   * @param {Array<{address:string,family:number}>} list
+   * @param {number} family
+   * @returns {Array<{address:string,family:number}>}
+   */
   function pickByFamily(list, family) {
     if (family !== 4 && family !== 6) return list;
     const filtered = list.filter((e) => e.family === family);
     return filtered.length ? filtered : list;
   }
 
-  return function pinnedLookup(hostname, options, callback) {
+  return function pinnedLookup(_hostname, options, callback) {
     if (typeof options === 'function') { callback = options; options = {}; }
     const opts = options || {};
+    const cb = /** @type {any} */ (callback);
 
     if (!entries.length) {
       // 理论上不可达（assertPublicHttpUrl 已保证 ips 非空）；保守退回系统解析，
       // 由 dns.lookup 依据 opts.all 自行决定回调形态
-      return dns.lookup(hostname, opts, callback);
+      return /** @type {any} */ (dns).lookup(_hostname, opts, cb);
     }
 
     // Node 20+ 的 net 在 autoSelectFamily（Happy Eyeballs，默认开启）路径下会用
@@ -433,10 +509,11 @@ function makePinnedLookup(ips) {
     // 而旧路径（含 Node 18）期望 (err, address, family)。两种形态都必须支持——
     // 只支持单值会让 Node 24 把字符串当数组解析，抛 ERR_INVALID_IP_ADDRESS。
     if (opts.all) {
-      return callback(null, pickByFamily(entries, opts.family).slice());
+      return cb(null, pickByFamily(entries, opts.family).slice());
     }
     const picked = pickByFamily(entries, opts.family)[0];
-    return callback(null, picked.address, picked.family);
+    if (!picked) return cb(new Error('no candidates'));
+    return cb(null, picked.address, picked.family);
   };
 }
 
