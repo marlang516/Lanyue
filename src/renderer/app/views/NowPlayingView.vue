@@ -178,6 +178,8 @@ async function onDownload() {
   position: fixed; inset: 0; z-index: var(--z-modal);
   display: flex; flex-direction: column;
   color: var(--ink);
+  /* 不透明基底：封面未加载或加载失败时，仍须完全遮住下方主界面，避免文字重叠穿透 */
+  background: var(--bg);
   overflow: hidden;
 }
 .bg {
