@@ -33,7 +33,10 @@
     "check:attack-surface": "node scripts/audit-attack-surface.cjs",
     "check:sdk-activity": "node scripts/check-sdk-activity.cjs",
     "verify:e2e": "npm run build && npm run test:e2e",
-    "typecheck:strict-batch1": "tsc -p tsconfig.strict-batch1.json --noEmit"
+    "typecheck:strict-batch1": "tsc -p tsconfig.strict-batch1.json --noEmit",
+    "soak": "node scripts/soak-player.cjs",
+    "soak:smoke": "node scripts/soak-player.cjs --mode smoke",
+    "soak:nightly": "node scripts/soak-player.cjs --mode nightly"
   },
   "keywords": [
     "music",

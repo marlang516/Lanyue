@@ -57,8 +57,8 @@ test('release.yml：来源证明与 latest.yml sha512 硬闸接入正确，OIDC 
   assert.ok(yml.includes('gh attestation verify'), 'Release notes 必须给出 gh attestation verify 核验指引');
 });
 
-test('release.yml / codeql.yml 所有 uses 步骤均钉完整 40 位 commit SHA', () => {
-  for (const name of ['release.yml', 'codeql.yml']) {
+test('release.yml / codeql.yml / nightly.yml 所有 uses 步骤均钉完整 40 位 commit SHA', () => {
+  for (const name of ['release.yml', 'codeql.yml', 'nightly.yml']) {
     const yml = readWf(name);
     const usesLines = yml.split(/\r?\n/).filter((l) => /^\s*(?:-\s+)?uses:\s*/.test(l));
     assert.ok(usesLines.length > 0, `${name} 应有至少一个 uses 步骤`);

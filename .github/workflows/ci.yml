@@ -227,6 +227,22 @@ jobs:
           }
           Write-Output 'CI-DOCTOR-SELFCHECK-OK'
 
+      # FR-F3 性能预算：非阻断报告；基线存在时 >20% 且 >3ms 输出 ::warning:: 预警
+      - name: Performance benchmark (advisory)
+        continue-on-error: true
+        run: |
+          npm run bench -- --json --warn > bench-report.json
+          cat bench-report.json
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bench-report-${{ github.sha }}
+          path: bench-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
   # ── 第二层：构建 + asar 冒烟 ───────────────────────────
   build-smoke:
     name: Build & Asar Smoke

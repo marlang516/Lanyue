@@ -93,13 +93,27 @@ export function createElementOwnership(deps: ElementOwnershipDeps): ElementOwner
     recycleElement(el);
   }
 
-  /** 拿一个空闲元素：先用备用池，池满时回收一个没被 pin 住的预取元素。 */
+  /** 当前仍被本模块持有的元素总数（备用池 + 归属表）；被 pin 的备用元素也算在内。 */
+  function liveCount(): number {
+    const live = new Set<HTMLAudioElement>(spares);
+    for (const el of owners.values()) live.add(el);
+    return live.size;
+  }
+
+  /**
+   * 拿一个空闲元素：先用备用池，池满时回收一个没被 pin 住的预取元素。
+   *
+   * 两个防泄漏细节：
+   *   1. 备用池里被 pin 的元素必须**留着**，不能像早期那样 pop 出来直接丢弃 ——
+   *      那些元素仍被 audioPool / elByGainId 强引用，丢弃即永久泄漏一只 <audio>；
+   *   2. 是否超池按「仍被持有的元素数」判断，而不是累计新建数 created ——
+   *      否则一旦 owners 暂时清空、created 已越过 poolSize，之后每次取元素都会继续新建。
+   */
   function takeSpare(): HTMLAudioElement {
-    while (spares.length) {
-      const candidate = spares.pop() as HTMLAudioElement;
-      if (!isPinned(candidate)) return candidate;
-    }
-    if (created >= poolSize) {
+    const spareIdx = spares.findIndex((c) => !isPinned(c));
+    if (spareIdx >= 0) return spares.splice(spareIdx, 1)[0];
+
+    if (liveCount() >= poolSize) {
       for (const candidate of owners.values()) {
         if (isPinned(candidate)) continue;
         unbindOwner(candidate);
