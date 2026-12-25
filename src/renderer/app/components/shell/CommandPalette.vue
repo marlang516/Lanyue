@@ -77,7 +77,7 @@ function onKey(e: KeyboardEvent): void {
           </div>
 
           <div class="pfoot">
-            <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('local.select') }}</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('shell.commandMove') }}</span>
             <span><kbd>Enter</kbd> {{ t('shell.commandRun') }}</span>
           </div>
         </div>

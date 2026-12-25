@@ -25,7 +25,8 @@
   /* 文字 */
   --ink: #141824;
   --ink-2: #5b6478;
-  --ink-3: #9aa3b5;
+  /* 次要文字满足 WCAG AA 4.5:1（对 --bg #f2f4f9 为 4.51:1） */
+  --ink-3: #677085;
 
   /* 语义色 */
   --ok: #17b26a;
@@ -82,7 +83,8 @@
   --hairline: rgba(255, 255, 255, .07);
   --ink: #eaf0fb;
   --ink-2: #9aa7c4;
-  --ink-3: #5c6a89;
+  /* 深色次要文字满足 WCAG AA（对 --bg #0d1020 为 6.04:1） */
+  --ink-3: #8492b0;
   --blob-1: rgba(124, 92, 255, .30);
   --blob-2: rgba(0, 198, 255, .22);
   --blob-3: rgba(255, 95, 176, .18);
@@ -146,8 +148,8 @@ button { font: inherit; color: inherit; }
   --font-display: "Optima", "Songti SC", "STSong", var(--font-ui);
   --font-mono: "Cascadia Mono", Consolas, "SF Mono", monospace;
 
-  /* 字号补一档极小字（徽标/角标） */
-  --fs-2xs: 9.5px;
+  /* 字号补一档极小字（徽标/角标）：≥11px 保证可点击控件可读 */
+  --fs-2xs: 11px;
 
   /* 间距补两档（工具栏/密集列表） */
   --sp-0-5: 2px; --sp-7: 28px; --sp-9: 36px; --sp-12: 48px;

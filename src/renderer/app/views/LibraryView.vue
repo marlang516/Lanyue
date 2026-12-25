@@ -142,7 +142,8 @@ function exitBatch() {
 
 <style scoped>
 .lv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap-app); }
-.head { flex-shrink: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); background: var(--glass); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--stroke); border-radius: var(--r-xl); box-shadow: var(--shadow-card); }
+/* 卡片表面由模板上的 .ly-card 统一提供，此处只写布局 */
+.head { flex-shrink: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
 .line { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .dir { flex: 1; min-width: 240px; display: flex; align-items: center; gap: var(--sp-2); color: var(--ink-2); font-size: var(--fs-sm); }
 .dico { color: var(--au-1); display: inline-flex; }
@@ -161,7 +162,7 @@ function exitBatch() {
 .st b { font-size: var(--fs-md); font-weight: var(--fw-black); color: var(--au-1); }
 .st span { font-size: var(--fs-2xs); color: var(--ink-3); }
 
-.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; background: var(--glass); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--stroke); border-radius: var(--r-xl); box-shadow: var(--shadow-card); }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; }
 .bh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-bottom: var(--sp-3); }
 .bh h2 { font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .bh p { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-3); }

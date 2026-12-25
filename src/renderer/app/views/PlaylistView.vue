@@ -7,6 +7,7 @@ import {
   dedupeActive, exportActiveM3U,
 } from '../stores/playlist';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
+import { setView } from '../stores/ui';
 import { downloadSongs } from '../stores/search';
 import type { Song, SongLike } from '../core/song';
 import { toast } from '../core/toast';
@@ -198,16 +199,18 @@ function dropBrokenImg(e: Event): void {
           <select class="ly-input sort" :value="playlists.sort" :aria-label="t('pl.sortLabel')" @change="onSortChange">
             <option v-for="s in SORTS" :key="s.id" :value="s.id">{{ s.label }}</option>
           </select>
-          <button class="ly-btn" @click="createPlaylist"><Icon name="plus" :size="14" /> {{ t('pl.newTitle') }}</button>
         </div>
 
         <div class="body">
           <SongTable
             :songs="activeSongs" :active-key="currentKey"
             :selected="playlists.batchMode ? playlists.selected : null" :batch-mode="playlists.batchMode"
-            :empty-text="t('pl.emptySongs')"
+            :empty-text="t('pl.emptySongs')" :empty-hint="t('pl.emptySongsHint')"
             @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect"
           />
+          <div v-if="!activeSongs.length" class="empty-cta">
+            <button class="ly-btn ly-btn-primary" @click="setView('search')"><Icon name="search" :size="14" /> {{ t('common.goSearch') }}</button>
+          </div>
         </div>
 
         <footer v-if="playlists.batchMode" class="batch">
@@ -257,12 +260,13 @@ function dropBrokenImg(e: Event): void {
 .htx { flex: 1; min-width: 0; }
 .htx h2 { font-size: var(--fs-2xl); font-weight: var(--fw-black); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .htx p { margin-top: 3px; font-size: var(--fs-xs); color: var(--ink-3); }
-.hacts { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; }
+.hacts { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
 
 .tools { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hairline); }
 .kw { flex: 1; min-width: 200px; }
 .sort { width: 130px; flex-shrink: 0; height: 36px; }
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-3); overflow: hidden; }
+.empty-cta { display: flex; justify-content: center; padding: 0 0 var(--sp-4); }
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .batch input { accent-color: var(--au-1); }
@@ -280,7 +284,7 @@ function dropBrokenImg(e: Event): void {
   .pv { grid-template-columns: 210px 1fr; }
   .head { flex-wrap: wrap; }
   .htx { flex: 1 1 100%; }
-  .hacts { flex-shrink: 0; justify-content: flex-start; }
+  .hacts { flex-shrink: 0; justify-content: flex-start; max-width: none; }
 }
 @media (max-width: 920px) {
   .pv { grid-template-columns: 180px 1fr; }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue';
+import { onMounted, onBeforeUnmount } from 'vue';
 import { ui, togglePalette } from '../../stores/ui';
 import { player } from '../../stores/player';
 import { dialogState, settleDialog } from '../../core/dialog';
@@ -8,9 +8,6 @@ import TopBar from './TopBar.vue';
 import CommandPalette from './CommandPalette.vue';
 import ToastHost from './ToastHost.vue';
 import DialogHost from './DialogHost.vue';
-
-/** 模板 ref 占位：当前未消费 TopBar 暴露的 focusSearch */
-const topbar = ref<InstanceType<typeof TopBar> | null>(null);
 
 function onGlobalKey(e: KeyboardEvent): void {
   const mod = e.ctrlKey || e.metaKey;
@@ -36,7 +33,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey));
     <NavRail />
 
     <div class="work">
-      <TopBar ref="topbar" />
+      <TopBar />
 
       <main class="stage">
         <slot />
