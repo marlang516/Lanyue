@@ -42,6 +42,7 @@ interface SongTableProps {
   batchMode?: boolean;
   showSource?: boolean;
   emptyText?: string;
+  emptyHint?: string;
   compact?: boolean;
 }
 
@@ -52,6 +53,7 @@ const props = withDefaults(defineProps<SongTableProps>(), {
   batchMode: false,
   showSource: true,
   emptyText: '',
+  emptyHint: '',
   compact: false,
 });
 
@@ -195,7 +197,7 @@ function focusRow(index: number): void {
     <div v-if="!rows.length" class="ly-empty">
       <Icon name="music" />
       <b>{{ emptyLabel }}</b>
-      <p>{{ t('common.emptySongsHint') }}</p>
+      <p>{{ emptyHint || t('common.emptySongsHint') }}</p>
     </div>
 
     <div
@@ -320,7 +322,7 @@ function focusRow(index: number): void {
 .cover {
   position: relative;
   width: 46px; height: 46px; flex-shrink: 0; border-radius: 12px;
-  overflow: hidden; background: var(--glass-3);
+  overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft));
   display: flex; align-items: center; justify-content: center;
   color: var(--ink-3);
   box-shadow: 0 2px 10px rgba(20, 24, 36, .12);

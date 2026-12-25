@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import {
   player, currentKey, togglePlay, next, prev, seekTo, setVolume, setRate,
   setQuality, cycleMode, forceSyncOutputs, setDesktopStage, openDesktopLyricWindow,
@@ -81,9 +81,6 @@ function onScrubKeydown(e: KeyboardEvent): void {
   e.preventDefault();
   seekTo(Math.max(0, Math.min(duration, target)));
 }
-function onVolume(e: Event): void {
-  if (e.target instanceof HTMLInputElement) setVolume(Number(e.target.value) / 100);
-}
 function onRate(e: Event): void {
   if (e.target instanceof HTMLSelectElement) setRate(e.target.value);
 }
@@ -107,6 +104,30 @@ function openMini(): void {
 }
 function onHeart(): void {
   if (player.current) toggleFavorite(player.current);
+}
+
+/** 静音/恢复：窄屏隐藏音量滑杆后，喇叭按钮仍能独立控制音量 */
+const lastVolume = ref(0.8);
+function onVolume(e: Event): void {
+  if (e.target instanceof HTMLInputElement) {
+    if (Number(e.target.value) > 0) lastVolume.value = Number(e.target.value) / 100;
+    setVolume(Number(e.target.value) / 100);
+  }
+}
+function toggleMute(): void {
+  if (player.volume > 0) {
+    lastVolume.value = player.volume;
+    setVolume(0);
+  } else {
+    setVolume(lastVolume.value || 0.8);
+  }
+}
+
+/** 低频播放工具收进「更多」弹层，避免右侧控件过密 */
+const moreOpen = ref(false);
+function runMore(fn: () => void): void {
+  moreOpen.value = false;
+  fn();
 }
 </script>
 
@@ -204,7 +225,14 @@ function onHeart(): void {
       </select>
 
       <div class="vol">
-        <Icon :name="player.volume === 0 ? 'volumeMute' : 'volume'" :size="15" />
+        <button
+          class="ly-icon-btn vol-btn"
+          :title="player.volume === 0 ? t('player.unmute') : t('player.mute')"
+          :aria-label="player.volume === 0 ? t('player.unmute') : t('player.mute')"
+          @click="toggleMute"
+        >
+          <Icon :name="player.volume === 0 ? 'volumeMute' : 'volume'" :size="15" />
+        </button>
         <div class="vol-slider">
           <i class="vol-track" aria-hidden="true"></i>
           <i class="vol-fill" aria-hidden="true" :style="{ width: Math.round(player.volume * 100) + '%' }"></i>
@@ -215,20 +243,32 @@ function onHeart(): void {
       <button class="ly-icon-btn" :title="t('player.lyricsTitle')" :aria-label="t('player.lyricsTitle')" @click="openNow">
         <Icon name="quote" :size="15" />
       </button>
-      <button class="ly-icon-btn" :title="t('player.desktopLyric')" :aria-label="t('player.desktopLyric')" @click="openDesktopLyric">
-        <Icon name="layers" :size="15" />
-      </button>
-      <button
-        class="ly-icon-btn" :class="{ on: player.desktopStage }"
-        :title="t('player.desktopStage')" :aria-label="t('player.desktopStage')"
-        :aria-pressed="player.desktopStage"
-        @click="toggleDesktopStage"
-      >
-        <Icon name="wave" :size="15" />
-      </button>
-      <button class="ly-icon-btn" :title="t('player.miniPlayer')" :aria-label="t('player.miniPlayer')" @click="openMini">
-        <Icon name="external" :size="15" />
-      </button>
+
+      <div class="more-wrap" @mouseleave="moreOpen = false">
+        <button
+          class="ly-icon-btn"
+          :title="t('player.more')" :aria-label="t('player.more')"
+          :aria-expanded="moreOpen"
+          @click="moreOpen = !moreOpen"
+        >
+          <Icon name="more" :size="15" />
+        </button>
+        <div v-if="moreOpen" class="more-menu ly-card">
+          <button type="button" @click="runMore(openDesktopLyric)">
+            <Icon name="layers" :size="15" /> {{ t('player.desktopLyric') }}
+          </button>
+          <button
+            type="button" :class="{ on: player.desktopStage }"
+            :aria-pressed="player.desktopStage"
+            @click="runMore(toggleDesktopStage)"
+          >
+            <Icon name="wave" :size="15" /> {{ t('player.desktopStage') }}
+          </button>
+          <button type="button" @click="runMore(openMini)">
+            <Icon name="external" :size="15" /> {{ t('player.miniPlayer') }}
+          </button>
+        </div>
+      </div>
       <span v-if="lyrics.items.length" class="ly-tag lyric-ok">LRC</span>
     </div>
   </footer>
@@ -252,8 +292,8 @@ function onHeart(): void {
 }
 .thumb.ph { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); color: var(--ink-3); box-shadow: none; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
-.thumb.live img { animation: spin 12s linear infinite; border-radius: 50%; }
-@keyframes spin { to { transform: rotate(360deg); } }
+/* 播放态只加柔光环，不把封面由方变圆再旋转，避免暂停时形状跳变 */
+.thumb.live { box-shadow: 0 0 0 2px var(--accent-line), var(--glow-accent); }
 .tx { min-width: 0; flex: 1; }
 .t { font-size: var(--fs-sm); font-weight: var(--fw-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .a {
@@ -281,10 +321,10 @@ function onHeart(): void {
 .pp:hover { transform: scale(1.06); }
 .pp:active { transform: scale(.95); }
 .qbadge {
-  position: absolute; top: 2px; right: 0;
-  min-width: 14px; height: 14px; padding: 0 3px;
+  position: absolute; top: 0; right: 0;
+  min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: var(--r-full); background: var(--accent-soft); color: var(--au-1);
-  font-size: 9px; line-height: 14px; font-weight: var(--fw-bold);
+  font-size: var(--fs-2xs); line-height: 16px; font-weight: var(--fw-bold);
 }
 .ly-icon-btn { position: relative; }
 
@@ -347,12 +387,29 @@ function onHeart(): void {
   background: #fff; box-shadow: 0 0 0 2px var(--au-1); cursor: pointer;
 }
 .lyric-ok { flex-shrink: 0; }
+.more-wrap { position: relative; display: inline-flex; }
+.more-menu {
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  min-width: 168px; padding: var(--sp-1);
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  z-index: var(--z-popover);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.more-menu button {
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink-2); font-size: var(--fs-sm);
+  text-align: left; cursor: pointer; white-space: nowrap;
+}
+.more-menu button:hover { background: var(--glass-3); color: var(--ink); }
+.more-menu button.on { color: var(--au-1); background: var(--accent-soft); }
 
 @media (max-width: 1080px) {
   .pb { grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.6fr) auto; }
   .mini-select.rate { display: none; }
 }
 @media (max-width: 820px) {
+  /* 窄屏只隐藏滑杆，保留静音按钮，避免喇叭变成死控件 */
   .vol-slider, .vol input { display: none; }
 }
 </style>

@@ -57,6 +57,8 @@ const PATHS: Readonly<Record<string, IconPath>> = {
   check: ['M4 12l5 5L20 6'],
   x: ['M5 5l14 14M19 5L5 19'],
   'chevron-down': ['M6 9l6 6 6-6'],
+  'chevron-up': ['M6 15l6-6 6 6'],
+  'chevron-double-up': ['M6 11l6-6 6 6', 'M6 17l6-6 6 6'],
   'chevron-right': ['M9 6l6 6-6 6'],
   'chevron-left': ['M15 6l-6 6 6 6'],
   list: ['M8 6h13M8 12h13M8 18h13', 'M3 6h.01M3 12h.01M3 18h.01'],

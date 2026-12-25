@@ -535,19 +535,20 @@ function openStage(): void {
   .line { transition: none; }
 }
 
-/* ── 搜索列表行 hover 向右位移 + active 内发光（极光风行态）── */
-.ly-row {
+/* ── 榜单行 hover 向右位移 + active 内发光（极光风行态）── */
+/* 目标元素在子组件内，必须用 :deep() 穿透 scoped，否则规则完全不生效 */
+:deep(.ly-row) {
   transition: transform var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.ly-row:hover { transform: translateX(4px); background: var(--glass-3); }
-.ly-row.is-active {
+:deep(.ly-row:hover) { transform: translateX(4px); background: var(--glass-3); }
+:deep(.ly-row.is-active) {
   background: linear-gradient(95deg, rgba(124, 92, 255, .13), rgba(0, 198, 255, .1));
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
 /* ── 卡片 hover 升起 ── */
-.ly-card { transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
-.ly-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+:deep(.ly-card) { transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+:deep(.ly-card:hover) { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
 
 /* 窄窗：侧栏舞台逐级收窄，最小窗优先保证榜单可读（舞台可由播放条进全屏歌词） */
 @media (max-width: 1100px) {

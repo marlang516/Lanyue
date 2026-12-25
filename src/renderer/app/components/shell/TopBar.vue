@@ -6,19 +6,12 @@ import { t } from '../../core/i18n';
 import WindowControls from './WindowControls.vue';
 
 const kw = ref('');
-const searchEl = ref<HTMLInputElement | null>(null);
 
 function onEnter(): void {
   const v = kw.value.trim();
   if (!v) return;
   openSearch(v);
 }
-
-function focusSearch(): void {
-  searchEl.value?.focus();
-}
-
-defineExpose({ focusSearch });
 </script>
 
 <template>
@@ -28,13 +21,12 @@ defineExpose({ focusSearch });
     <form class="ly-search top-search" role="search" @submit.prevent="onEnter">
       <Icon name="search" :size="16" />
       <input
-        ref="searchEl"
         v-model="kw"
         :placeholder="t('shell.searchPlaceholder')"
         :aria-label="t('shell.searchLabel')"
         @keydown.enter.prevent="onEnter"
       />
-      <kbd>Ctrl K</kbd>
+      <kbd>Enter</kbd>
     </form>
 
     <div class="actions">

@@ -270,7 +270,7 @@ function openFirst(): void {
   border-radius: 18px;
   overflow: hidden;
   box-shadow: var(--shadow-pop);
-  background: var(--glass-3);
+  background: linear-gradient(135deg, var(--glass-2), var(--accent-soft));
 }
 .hero-cover img { width: 100%; height: 100%; object-fit: cover; }
 .hero-cover.ph {
@@ -396,7 +396,7 @@ function openFirst(): void {
   height: 40px;
   border-radius: 10px;
   overflow: hidden;
-  background: var(--glass-3);
+  background: linear-gradient(135deg, var(--glass-2), var(--accent-soft));
 }
 .art img { width: 100%; height: 100%; object-fit: cover; }
 .art.ph {

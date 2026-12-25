@@ -268,7 +268,7 @@ function focusRow(index: number): void {
 .idx { width: 26px; flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .pick { width: 26px; flex-shrink: 0; display: flex; justify-content: center; }
 .pick input { width: 14px; height: 14px; accent-color: var(--au-1); cursor: pointer; }
-.cover { width: 38px; height: 38px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: var(--glass-3); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.cover { width: 38px; height: 38px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover.nocover { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .meta { flex: 1; min-width: 0; }

@@ -207,8 +207,8 @@ function dropBrokenImg(e: Event): void {
 
           <div class="qact">
             <template v-if="q.status === 'pending'">
-              <button class="ly-icon-btn" :title="t('download.moveTop')" :aria-label="t('download.moveTop')" @click="moveQueueItem(q.taskId, 'top')"><Icon name="upload" :size="14" /></button>
-              <button class="ly-icon-btn" :title="t('download.moveUp')" :aria-label="t('download.moveUp')" @click="moveQueueItem(q.taskId, 'up')"><Icon name="chevron-down" :size="14" class="flip" /></button>
+              <button class="ly-icon-btn" :title="t('download.moveTop')" :aria-label="t('download.moveTop')" @click="moveQueueItem(q.taskId, 'top')"><Icon name="chevron-double-up" :size="14" /></button>
+              <button class="ly-icon-btn" :title="t('download.moveUp')" :aria-label="t('download.moveUp')" @click="moveQueueItem(q.taskId, 'up')"><Icon name="chevron-up" :size="14" /></button>
               <button class="ly-icon-btn" :title="t('download.moveDown')" :aria-label="t('download.moveDown')" @click="moveQueueItem(q.taskId, 'down')"><Icon name="chevron-down" :size="14" /></button>
             </template>
             <button
@@ -324,7 +324,7 @@ function dropBrokenImg(e: Event): void {
   padding: 8px var(--sp-3); border-radius: var(--r-md);
 }
 .qrow:hover, .hrow:hover { background: var(--glass-3); }
-.cov { width: 42px; height: 42px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: var(--glass-3); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.cov { width: 42px; height: 42px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .cov img { width: 100%; height: 100%; object-fit: cover; }
 .cov.ph { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .qmeta, .hmeta { flex: 1; min-width: 0; }
@@ -340,7 +340,6 @@ function dropBrokenImg(e: Event): void {
 .qerr { margin-top: 5px; font-size: var(--fs-xs); color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qact, .hact { display: flex; gap: 0; flex-shrink: 0; }
 .qact .danger:hover, .hact .danger:hover { color: var(--danger); background: rgba(229, 72, 77, .1); }
-.flip { transform: rotate(180deg); }
 
 .htools { display: flex; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .hkw { flex: 1; min-width: 220px; }

@@ -360,7 +360,7 @@ function dropBrokenImg(e: Event): void {
           </div>
 
           <div v-else-if="resultSlot === 'albums'" class="album-list">
-            <button v-for="a in search.albums" :key="a.mid + a.source" class="arow" @dblclick="onAlbumRow(a)" @click="onAlbumRow(a)">
+            <button v-for="a in search.albums" :key="a.mid + a.source" class="arow" @click="onAlbumRow(a)">
               <div class="acov sm" :class="{ ph: !a.cover }">
                 <img v-if="a.cover" :src="a.cover" alt="" loading="lazy" @error="dropBrokenImg" />
                 <Icon v-else name="disc" :size="18" />
@@ -472,7 +472,7 @@ function dropBrokenImg(e: Event): void {
 .arow:hover, .srow:hover { background: var(--glass-3); }
 .acov {
   width: 48px; height: 48px; flex-shrink: 0; border-radius: 10px; overflow: hidden;
-  background: var(--glass-3); display: flex; align-items: center; justify-content: center; color: var(--ink-3);
+  background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3);
 }
 .acov.sm { width: 44px; height: 44px; }
 .acov img { width: 100%; height: 100%; object-fit: cover; }
@@ -482,7 +482,7 @@ function dropBrokenImg(e: Event): void {
 .am { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arrow { color: var(--ink-3); flex-shrink: 0; }
 
-.avatar { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; overflow: hidden; background: var(--glass-3); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.avatar { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 
 .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--sp-4); overflow-y: auto; }

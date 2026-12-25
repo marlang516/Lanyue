@@ -68,12 +68,6 @@ function onVolumeInput(e: Event) {
   if (e.target instanceof HTMLInputElement) changeVolume(e.target.value);
 }
 
-/** 心动模式开关。原生 checkbox 的勾选状态就是开关状态 */
-function onHeartbeatToggle(e: Event) {
-  const input = e.target instanceof HTMLInputElement ? e.target : null;
-  if (!input) return;
-  void changeHeartbeat(input.checked);
-}
 </script>
 
 <template>
@@ -156,16 +150,14 @@ function onHeartbeatToggle(e: Event) {
         <div class="group">
           <h4>{{ t('settings.playback.handoff') }}</h4>
           <p class="hint">{{ t('settings.playback.handoffHint') }}</p>
-          <div class="row">
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.handoff')">
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': !player.singleSourceHandoff }"
+              :class="{ on: !player.singleSourceHandoff }"
               :aria-pressed="!player.singleSourceHandoff"
               @click="changeHandoff(false)"
             >{{ t('settings.playback.off') }}</button>
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': player.singleSourceHandoff }"
+              :class="{ on: player.singleSourceHandoff }"
               :aria-pressed="player.singleSourceHandoff"
               @click="changeHandoff(true)"
             >{{ t('settings.playback.on') }}</button>
@@ -176,16 +168,14 @@ function onHeartbeatToggle(e: Event) {
         <div class="group">
           <h4>{{ t('settings.playback.coverDust') }}</h4>
           <p class="hint">{{ t('settings.playback.coverDustHint') }}</p>
-          <div class="row">
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.coverDust')">
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': !player.coverParticles }"
+              :class="{ on: !player.coverParticles }"
               :aria-pressed="!player.coverParticles"
               @click="changeCoverParticles(false)"
             >{{ t('settings.playback.off') }}</button>
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': player.coverParticles }"
+              :class="{ on: player.coverParticles }"
               :aria-pressed="player.coverParticles"
               @click="changeCoverParticles(true)"
             >{{ t('settings.playback.on') }}</button>
@@ -196,36 +186,35 @@ function onHeartbeatToggle(e: Event) {
         <div class="group">
           <h4>{{ t('settings.playback.stageSpectrum') }}</h4>
           <p class="hint">{{ t('settings.playback.stageSpectrumHint') }}</p>
-          <div class="row">
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.stageSpectrum')">
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': !player.spectrumAtmosphere }"
+              :class="{ on: !player.spectrumAtmosphere }"
               :aria-pressed="!player.spectrumAtmosphere"
               @click="changeSpectrumAtmosphere(false)"
             >{{ t('settings.playback.off') }}</button>
             <button
-              class="ly-btn ly-btn-sm"
-              :class="{ 'ly-btn-primary': player.spectrumAtmosphere }"
+              :class="{ on: player.spectrumAtmosphere }"
               :aria-pressed="player.spectrumAtmosphere"
               @click="changeSpectrumAtmosphere(true)"
             >{{ t('settings.playback.on') }}</button>
           </div>
         </div>
 
-        <!--
-          心动模式：队列播完后自动续播相似歌曲。
-          状态用原生 checkbox 表达，不另写「开/关」：勾选态本身就是开关状态，
-          写死中文会让英文界面漏中文（文案只许有一个家）。
-        -->
+        <!-- 心动模式：队列播完后自动续播相似歌曲，与其它布尔设置共用同一套分段开关 -->
         <div class="group">
-          <label class="check">
-            <input
-              type="checkbox"
-              :checked="settings.heartbeatEnabled"
-              @change="onHeartbeatToggle"
-            />
-            <span>{{ t('settings.general.heartbeat') }}</span>
-          </label>
+          <h4>{{ t('settings.general.heartbeat') }}</h4>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.general.heartbeat')">
+            <button
+              :class="{ on: !settings.heartbeatEnabled }"
+              :aria-pressed="!settings.heartbeatEnabled"
+              @click="changeHeartbeat(false)"
+            >{{ t('settings.playback.off') }}</button>
+            <button
+              :class="{ on: settings.heartbeatEnabled }"
+              :aria-pressed="settings.heartbeatEnabled"
+              @click="changeHeartbeat(true)"
+            >{{ t('settings.playback.on') }}</button>
+          </div>
         </div>
 
         <div class="group">
@@ -293,7 +282,7 @@ function onHeartbeatToggle(e: Event) {
                 <span class="ly-tag" :class="cookieState(p) ? 'ly-tag-ok' : ''">{{ cookieState(p) ? t('settings.accounts.loggedIn') : t('settings.accounts.notLoggedIn') }}</span>
               </div>
               <div class="acc-acts">
-                <button class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="openLogin(p.id)">{{ t('settings.accounts.loginGet') }}</button>
+                <button v-if="!cookieState(p)" class="ly-btn ly-btn-sm" :disabled="settings.busy === p.id" @click="openLogin(p.id)">{{ t('settings.accounts.loginGet') }}</button>
                 <button class="ly-btn ly-btn-sm" @click="toggleCookieEditor(p.id)">{{ t('settings.accounts.pasteCookie') }}</button>
                 <button v-if="cookieState(p)" class="ly-btn ly-btn-sm ly-btn-danger" @click="clearCookie(p.id)">{{ t('settings.accounts.clear') }}</button>
               </div>
@@ -450,8 +439,9 @@ function onHeartbeatToggle(e: Event) {
 .tpltx b { display: block; font-size: var(--fs-sm); }
 .tpltx small { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.check input { accent-color: var(--au-1); }
+/* 布尔设置统一分段开关：选中态一律用同一套强调样式，杜绝「关」态误用主渐变 */
+.toggle button { height: 30px; padding: 0 18px; font-size: var(--fs-sm); }
+.toggle button.on { color: var(--au-1); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 
 .accounts { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-5); }
 .acc { padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass-3); }

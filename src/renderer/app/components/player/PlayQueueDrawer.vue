@@ -172,7 +172,7 @@ function dropBrokenImg(e: Event): void {
 .grip { color: var(--ink-3); opacity: .5; cursor: grab; display: inline-flex; }
 .idx { width: 22px; flex-shrink: 0; text-align: center; font-size: var(--fs-2xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .qitem.on .idx { color: var(--au-1); }
-.cov { width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; overflow: hidden; background: var(--glass-3); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.cov { width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .cov img { width: 100%; height: 100%; object-fit: cover; }
 .cov.ph { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
