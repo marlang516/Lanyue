@@ -39,10 +39,10 @@ test('release.yml：发版前 5 分钟 soak 冒烟是草稿 Release 的硬前置
   assert.match(yml, /\n {2}soak-smoke:\n/, '必须有独立 soak-smoke job');
   assert.match(yml, /npm run soak:smoke/, '必须跑 5 分钟短冒烟');
   assert.match(yml, /needs:\s*\[verify-version, build, soak-smoke\]/, '草稿 Release 依赖 soak 冒烟 job');
-  // 2026-12-25 实测发现 audioPool 元素累积泄漏；修复前 keep advisory，修复后应删除 continue-on-error 并同步改此断言
-  assert.match(yml, /Run 5-minute soak smoke[\s\S]{0,240}continue-on-error:\s*true/);
-  // 严格权限收敛：soak job 不得持有 OIDC / attestations 写权限
   const soakSeg = yml.slice(yml.indexOf('  soak-smoke:'), yml.indexOf('  draft-release:'));
+  // audioPool 元素泄漏已修复，soak 冒烟为硬前置（不得再设 continue-on-error 洗绿）
+  assert.doesNotMatch(soakSeg, /continue-on-error:\s*true/, 'soak 冒烟不得被设为非阻断');
+  // 严格权限收敛：soak job 不得持有 OIDC / attestations 写权限
   assert.doesNotMatch(soakSeg, /attestations:\s*write|id-token:\s*write/);
 });
 

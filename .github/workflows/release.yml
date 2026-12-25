@@ -353,9 +353,7 @@ jobs:
       - name: Build app bundles
         run: npm run build
 
-      # 已知 audioPool 元素累积问题修复前，先收集报告不阻断发版；修复后去掉 continue-on-error 转硬前置。
       - name: Run 5-minute soak smoke
-        continue-on-error: true
         run: npm run soak:smoke
 
       - name: Upload soak samples & report

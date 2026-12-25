@@ -50,10 +50,7 @@ jobs:
       - name: Build app bundles
         run: npm run build
 
-      # 2026-12-25 实测发现 audioPool 存在音频元素累积（切歌后 GC 不释放），
-      # 修复前先以「可见但非阻断」运行，失败时仍上传 CSV/报告供跟踪；修复后去掉 continue-on-error 转硬门禁。
       - name: Run long-running soak
-        continue-on-error: true
         run: node scripts/soak-player.cjs --mode ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }}
 
       - name: Upload soak samples & report

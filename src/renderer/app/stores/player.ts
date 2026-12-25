@@ -1122,7 +1122,13 @@ async function activateOnSpare(
     }
     const prev = activeEl;
     activeEl = el;
-    if (prev && prev !== el) parkElement(prev);
+    // 退下来的旧主元素必须归还元素池（park + 清 src + 回备用池），
+    // 否则它脱离 elementOwnership 的跟踪却仍被 audioPool / elByGainId 强引用，
+    // 每次切歌都会永久泄漏一只 <audio>。
+    if (prev && prev !== el) {
+      if (isPinned(prev)) parkElement(prev);
+      else elements.recycleElement(prev);
+    }
     el.muted = false;
     gains.set(el, 1);
     applyAudibleVolume(el);
@@ -1142,7 +1148,10 @@ async function activateOnSpare(
         if (reqId === _reqSeq) {
           const prev = activeEl;
           activeEl = el;
-          if (prev && prev !== el) parkElement(prev);
+          if (prev && prev !== el) {
+            if (isPinned(prev)) parkElement(prev);
+            else elements.recycleElement(prev);
+          }
           if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
           player.playing = true;
           return true;

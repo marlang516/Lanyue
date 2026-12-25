@@ -123,7 +123,7 @@ function computeVerdict(samples, opts = {}) {
 }
 
 const CSV_COLUMNS = [
-  'tSec', 'mainRss', 'rendererHeap', 'audioElements', 'activeTimers', 'eventListeners',
+  'tSec', 'mainRss', 'rendererHeap', 'audioElements', 'audioCreated', 'activeTimers', 'listenerAdds',
   'pageErrors', 'switches', 'fullscreenToggles',
 ];
 
@@ -144,6 +144,7 @@ function formatReport(args, verdict, samples) {
     `- 渲染 JS heap 峰值：${(verdict.maxHeap / 1048576).toFixed(1)} MB`,
     `- <audio> 元素池峰值：${verdict.maxAudio}（上限 ${AUDIO_POOL_CAP}）`,
     `- 主进程 RSS 稳态增长：${verdict.growthRatio === null ? '—' : (verdict.growthRatio * 100).toFixed(1) + '%'}`,
+    `- 采样末段活动定时器：${samples.length ? samples[samples.length - 1].activeTimers : 0}（listenerAdds 为累计挂载次数，非存活数）`,
     `- 未捕获 pageerror：${verdict.pageErrors}`,
     verdict.reasons.length ? `- 失败原因：${verdict.reasons.join('；')}` : '- 失败原因：无',
     '',
@@ -156,7 +157,7 @@ async function installMetrics(page) {
   await page.evaluate(() => {
     if (window.__soakInstrumented) return;
     window.__soakInstrumented = true;
-    window.__soakMetrics = { timers: 0, listeners: 0, audioCreated: 0 };
+    window.__soakMetrics = { timers: 0, listenerAdds: 0, audioCreated: 0 };
     // 播放器用 new Audio() 创建隐藏音频实例（不挂 DOM），因此 DOM querySelectorAll('audio') 恒为 0；
     // 这里计数构造次数，采样时再结合 CDP Runtime.queryObjects 拿到真实存活实例数。
     const NativeAudio = window.Audio;
@@ -169,14 +170,27 @@ async function installMetrics(page) {
     const si = window.setInterval.bind(window);
     const ct = window.clearTimeout.bind(window);
     const ci = window.clearInterval.bind(window);
-    window.setTimeout = (...a) => { window.__soakMetrics.timers++; return st(...a); };
+    // 一次性 setTimeout 触发后不会再走 clearTimeout，必须在回调里减计数；
+    // 用 Set 记录 id 避免「触发后又被 clear」重复减。
+    const timeouts = new Set();
+    window.setTimeout = (fn, ms, ...rest) => {
+      const id = st((...a) => {
+        if (timeouts.delete(id)) window.__soakMetrics.timers = Math.max(0, window.__soakMetrics.timers - 1);
+        if (typeof fn === 'function') fn(...a);
+      }, ms, ...rest);
+      timeouts.add(id);
+      window.__soakMetrics.timers++;
+      return id;
+    };
+    window.clearTimeout = (id) => {
+      if (timeouts.delete(id)) window.__soakMetrics.timers = Math.max(0, window.__soakMetrics.timers - 1);
+      return ct(id);
+    };
     window.setInterval = (...a) => { window.__soakMetrics.timers++; return si(...a); };
-    window.clearTimeout = (id) => { window.__soakMetrics.timers = Math.max(0, window.__soakMetrics.timers - 1); return ct(id); };
     window.clearInterval = (id) => { window.__soakMetrics.timers = Math.max(0, window.__soakMetrics.timers - 1); return ci(id); };
+    // 监听器只统计累计挂载次数（元素被 GC 时未必显式 remove，存活数无法靠计数准确表达）
     const add = EventTarget.prototype.addEventListener;
-    const rem = EventTarget.prototype.removeEventListener;
-    EventTarget.prototype.addEventListener = function (...a) { window.__soakMetrics.listeners++; return add.apply(this, a); };
-    EventTarget.prototype.removeEventListener = function (...a) { window.__soakMetrics.listeners = Math.max(0, window.__soakMetrics.listeners - 1); return rem.apply(this, a); };
+    EventTarget.prototype.addEventListener = function (...a) { window.__soakMetrics.listenerAdds++; return add.apply(this, a); };
   });
 }
 
@@ -213,7 +227,7 @@ async function sampleOnce(ctx, cdp, sample) {
     domAudio: document.querySelectorAll('audio').length,
     audioCreated: window.__soakMetrics ? window.__soakMetrics.audioCreated : 0,
     timers: window.__soakMetrics ? window.__soakMetrics.timers : 0,
-    listeners: window.__soakMetrics ? window.__soakMetrics.listeners : 0,
+    listenerAdds: window.__soakMetrics ? window.__soakMetrics.listenerAdds : 0,
   }));
   const liveAudio = await queryLiveAudioCount(cdp);
   return {
@@ -223,7 +237,7 @@ async function sampleOnce(ctx, cdp, sample) {
     audioElements: liveAudio !== null ? liveAudio : renderer.domAudio,
     audioCreated: renderer.audioCreated,
     activeTimers: renderer.timers,
-    eventListeners: renderer.listeners,
+    listenerAdds: renderer.listenerAdds,
     pageErrors: ctx.pageErrors.length,
   };
 }
@@ -287,7 +301,7 @@ async function runSoak(args) {
         console.log(
           `[soak] t=${s.tSec}s rss=${(s.mainRss / 1048576).toFixed(1)}MB ` +
           `heap=${(s.rendererHeap / 1048576).toFixed(1)}MB audio=${s.audioElements}(created ${s.audioCreated}) ` +
-          `timers=${s.activeTimers} listeners=${s.eventListeners} errs=${s.pageErrors}`
+          `timers=${s.activeTimers} listenerAdds=${s.listenerAdds} errs=${s.pageErrors}`
         );
         nextSampleAt = Date.now() + intervalMs;
       }

@@ -165,6 +165,23 @@ test('setUrl：写入 / 清除地址（null 视为清除）', () => {
   assert.equal(own.urlOf(a), null);
 });
 
+test('防泄漏：备用池中被 pin 的元素不被丢弃，反复取用不会无限新建 <audio>', () => {
+  const { own, created, pinned } = setup(2);
+  const active = own.takeSpare();
+  pinned.add(active);
+
+  let prevPinned = null;
+  for (let i = 0; i < 10; i++) {
+    const el = own.takeSpare();
+    // 取用之后才解除上一轮的 pin：让「归还备用池时仍被 pin」成为常态
+    if (prevPinned) pinned.delete(prevPinned);
+    pinned.add(el);
+    own.recycleElement(el);
+    prevPinned = el;
+  }
+  assert.ok(created.length <= 3, `10 轮复用最多临时新建 3 只元素，实际新建 ${created.length} 只`);
+});
+
 test('created：只统计真正新建的元素，复用不计', () => {
   const { own } = setup();
   assert.equal(own.created, 0);
