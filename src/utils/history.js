@@ -97,8 +97,33 @@ function _openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 2000');
-  _migrate(db);
+  // 读取当前 schema 版本，若需要迁移则先做 WAL checkpoint + 升级前备份
+  const row = db.prepare('PRAGMA user_version').get();
+  const currentVersion = Number(row && row.user_version) || 0;
+  if (currentVersion < SCHEMA_VERSION) {
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_e) { void _e; /* best effort */ }
+    _migrate(db);
+    // 迁移完成后异步备份，避免在扫描等 UI 线程路径中出现同步 fs 调用
+    setImmediate(() => _backupHistoryDb(db, file));
+  } else {
+    _migrate(db);
+  }
   return db;
+}
+
+/** 迁移后对历史数据库做快照备份（主文件 + WAL/SHM），方便回滚或抢救。
+ *  使用 fs.promises（异步），避免同步 copyFileSync 冻结主进程 UI 线程。 */
+async function _backupHistoryDb(db, file) {
+  const stamp = Date.now();
+  const fsp = require('fs').promises;
+  try {
+    await fsp.copyFile(file, `${file}.pre-migrate-${stamp}`);
+    logger.log('[history] 迁移快照备份:', path.basename(`${file}.pre-migrate-${stamp}`));
+  } catch (_e) { void _e; /* best effort */ }
+  // 伴随的 WAL/SHM 若存在也一并拷贝（best effort）
+  for (const suffix of ['-wal', '-shm']) {
+    try { await fsp.copyFile(file + suffix, `${file}.pre-migrate-${stamp}${suffix}`); } catch (_e) { void _e; /* best effort */ }
+  }
 }
 
 /** 单条写入（迁移/常规共用）：cols 派生 + data 原文保真 */

@@ -141,6 +141,16 @@ function _load() {
   const fp = _getFilePath();
   // 未 init（fp 为 null）时只升内存：此时没有可信的落盘位置
   if (!fp) return _cache;
+  // P2：迁移前做一次升级前备份（原始 v0/v... 文件），方便用户回滚或抢救
+  if (fs.existsSync(fp)) {
+    try {
+      const backup = `${fp}.pre-migrate-${Date.now()}`;
+      fs.copyFileSync(fp, backup);
+      logger.log('[prefs] 迁移前备份:', path.basename(backup));
+    } catch (_e) {
+      // 备份失败不阻断迁移
+    }
+  }
   try {
     atomicWriteJson(fp, _cache);
   } catch (e) {
