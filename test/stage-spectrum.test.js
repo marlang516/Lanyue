@@ -143,7 +143,8 @@ test('舞台投桌面沿用现有窗：不改壁纸，关闭钮仍可点，频�
   assert.equal(shouldPaintSpectrum(0, main.frameMs - 1, main), false);
   assert.equal(shouldPaintSpectrum(0, main.frameMs, main), true);
 
-  const html = read('src/renderer/desktop-lyric.html');
+  // FR-C2 后脚本外置：页面 + 脚本合并审阅
+  const html = read('src/renderer/desktop-lyric.html') + '\n' + read('src/renderer/desktop-lyric.js');
   const win = read('src/main/ipc/window.js');
   assert.match(html, /id="stageSpectrum"/);
   assert.match(html, /pointer-events:\s*none/);
@@ -563,15 +564,15 @@ test('打包进桌面页的是同一套频谱，不另开窗口', () => {
   try {
     runPostbuild({ root: ROOT, dist });
     const html = fs.readFileSync(path.join(dist, 'renderer', 'desktop-lyric.html'), 'utf8');
-    assert.match(html, /function spectrumAtmospherePlan/);
-    assert.match(html, /__spectrumAtmosphereApi/);
+    const js = fs.readFileSync(path.join(dist, 'renderer', 'desktop-lyric.js'), 'utf8');
+    assert.match(js, /function spectrumAtmospherePlan/);
+    assert.match(js, /__spectrumAtmosphereApi/);
     assert.match(html, /id="stageSpectrum"/);
-    assert.doesNotMatch(html, /^export /m);
+    assert.doesNotMatch(js, /^export /m);
     assert.equal(fs.existsSync(path.join(dist, 'renderer', 'desktop-spectrum.html')), false);
-    const script = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
-    assert.ok(script, '桌面页应有一段内联脚本');
+    assert.ok(html.includes('<script src="./desktop-lyric.js"></script>'), '桌面页应引用外置脚本');
     const file = path.join(appRoot, 'desk.js');
-    fs.writeFileSync(file, script[1]);
+    fs.writeFileSync(file, js);
     const checked = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr || checked.stdout);
   } finally {

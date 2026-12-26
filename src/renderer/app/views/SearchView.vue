@@ -234,6 +234,16 @@ function dropBrokenImg(e: Event): void {
           <Icon name="sort" :size="14" /> {{ sortLabel }}
         </button>
 
+        <!-- R-08：全源搜索合并同曲展示（只留代表条目；徽标见 SongTable） -->
+        <button
+          v-if="search.source === 'all' && search.type === 'song' && !search.detail"
+          class="ly-btn" :class="{ 'ly-btn-primary': search.mergedOnly }"
+          :aria-pressed="search.mergedOnly" :title="t('aggregate.mergedOnlyHint')"
+          @click="search.mergedOnly = !search.mergedOnly"
+        >
+          <Icon name="layers" :size="14" /> {{ t('aggregate.mergedOnly') }}
+        </button>
+
         <button
           class="ly-btn" :class="{ 'ly-btn-primary': search.batchMode }"
           :aria-pressed="search.batchMode"

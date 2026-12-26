@@ -37,6 +37,13 @@ import { createCrossfadeHold } from '../core/crossfadeHold';
 import { createHandoffSeal } from '../core/handoffSeal';
 import { createOpeningSlot } from '../core/openingSlot';
 import {
+  nextMode,
+  pickNavIndex,
+  removeIndexTransition,
+  resolveNextOnSame,
+  shiftQueueIndex,
+} from '../core/queueNav';
+import {
   awaitWithin,
   firstPlayDeadlineMs,
   humanPlayFailure,
@@ -1498,28 +1505,19 @@ export function setQuality(q: string | null | undefined, persist = true): void {
 export function cycleMode(): PlayMode {
   const fading = xfade.keepSide();
   if (fading) collapseCrossfade(fading);
-  const order: PlayMode[] = ['order', 'list-loop', 'single', 'shuffle'];
-  const i = order.indexOf(player.mode);
-  player.mode = order[(i + 1) % order.length];
+  player.mode = nextMode(player.mode);
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
   return player.mode;
 }
 
+/** 队列导航目标下标（判定见 core/queueNav.ts 的 pickNavIndex）。 */
 function pickIndex(dir: number): number {
-  const n = player.queue.length;
-  if (!n) return -1;
-  const anchor = anchorIndex();
-  if (player.mode === 'shuffle') {
-    if (n === 1) return 0;
-    let i = anchor;
-    while (i === anchor) i = Math.floor(Math.random() * n);
-    return i;
-  }
-  if (player.mode === 'single') return anchor;
-  const nextIdx = anchor + dir;
-  if (nextIdx < 0) return player.mode === 'list-loop' ? n - 1 : 0;
-  if (nextIdx >= n) return player.mode === 'list-loop' ? 0 : n - 1;
-  return nextIdx;
+  return pickNavIndex({
+    length: player.queue.length,
+    anchor: anchorIndex(),
+    mode: player.mode,
+    dir,
+  });
 }
 
 /** 有在飞冷切时，连点下一首 / 上一首按即将落地的那首接着算。 */
@@ -1719,14 +1717,18 @@ export function next(auto = false): void {
   const anchor = anchorIndex();
   if (idx < 0 || !player.queue[idx]) { markStopped(); return; }
   if (idx === anchor && player.mode !== 'single') {
-    // 顺序模式播到最后一首：只有元素已经 ended（auto）才算队列走空。
-    // 手动再按下一首留在这一首，不把正在听的停下，也不弹出续播。
-    if (player.mode === 'order' && anchor === player.queue.length - 1) {
-      if (auto) void continueAfterQueueEnd();
-      return;
-    }
-    // 列表循环 / 随机只剩这一首：下一首就是它自己，从头再放，不停。
-    if (player.mode === 'list-loop' || player.mode === 'shuffle') {
+    // 分支判定收敛到 core/queueNav.ts（纯函数），这里只做副作用：
+    //   continue-end 顺序模式播到队尾（自动）→ 续播；stay 手动按 → 留在原地不打断；
+    //   restart 列表循环/随机只剩这一首 → 重播当前；stop → 停止
+    const action = resolveNextOnSame({
+      mode: player.mode,
+      auto,
+      anchor,
+      length: player.queue.length,
+    });
+    if (action === 'continue-end') { void continueAfterQueueEnd(); return; }
+    if (action === 'stay') return;
+    if (action === 'restart') {
       if (!restartActive()) void playSong(player.queue[idx], { index: idx, forceHard: true });
       return;
     }
@@ -1754,18 +1756,21 @@ export function removeFromQueue(index: number): void {
   const removed = player.queue[index];
   if (removed && coldSwitch.pendingKey && songKey(removed) === coldSwitch.pendingKey) cancelPendingPlay();
   else coldSwitch.shiftPending((idx) => (idx > index ? idx - 1 : idx));
-  const wasCurrent = index === player.queueIdx;
   const wasPlaying = player.playing || player.loading;
+  // 删除后指针迁移（纯函数，见 core/queueNav.ts）：删当前之前前移、删当前落回原位（队尾前一首）
+  const transition = removeIndexTransition({
+    index,
+    queueIdx: player.queueIdx,
+    length: player.queue.length,
+  });
   player.queue.splice(index, 1);
   if (!player.queue.length) {
     clearCurrent();
     return;
   }
-  if (index < player.queueIdx) {
-    player.queueIdx -= 1;
-  } else if (wasCurrent) {
+  if (transition.removedCurrent) {
     // 正在听的那首没了：旧声音停掉，指针落到原位置（队尾则前一首）。在播就接着播它。
-    const idx = Math.min(index, player.queue.length - 1);
+    const idx = transition.queueIdx;
     const song = player.queue[idx];
     stopActiveAudio();
     if (wasPlaying) {
@@ -1783,16 +1788,10 @@ export function removeFromQueue(index: number): void {
     output.markOutputDirty();
     output.syncOutputs(true);
     return;
+  } else if (transition.queueIdx !== player.queueIdx) {
+    player.queueIdx = transition.queueIdx;
   }
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
-}
-
-function shiftQueueIndex(idx: number, from: number, to: number): number {
-  if (idx < 0) return idx;
-  if (idx === from) return to;
-  if (from < idx && to >= idx) return idx - 1;
-  if (from > idx && to <= idx) return idx + 1;
-  return idx;
 }
 
 /** 拖拽换序。正在冷切的那首被挪走时，这次切换作废，正在听的留在原地。 */

@@ -10,6 +10,10 @@
  *  J4 播放队列与单源交接开关重启持久化（重启不自动发声）
  *  J5 导出诊断包 UI 全链路（确认弹窗 → 原生保存拦截 → 真实写盘与脱敏）
  *  J6 新建歌单（应用内输入弹窗）→ 本地保存 → 跨视图回来仍在
+ *  J7 播放控制与队列边界：暂停/续播、下一首/上一首、队列清空停声
+ *  J8 本地曲库关键词过滤与空态（离线数据）
+ *  J9 歌单重命名 → 删除进回收站 → 恢复 → 重启持久化（CRUD）
+ *  J10 设置 → 高级 WebDAV 云同步面板：保存配置（密码密文）+ 立即同步失败提示
  */
 
 const { test, expect } = require('@playwright/test');
@@ -179,6 +183,159 @@ test('J6 新建歌单经应用内弹窗落库，切换视图返回后仍存在',
     await openNav(ctx, '发现');
     await openNav(ctx, '歌单');
     await expect(ctx.page.getByText('E2E 深夜歌单', { exact: true }).first()).toBeVisible();
+    expect(ctx.pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+    ctx.cleanupSandbox();
+  }
+});
+
+test('J7 播放控制与队列边界：暂停/续播、下一首/上一首、清空队列停声', async () => {
+  const ctx = await launchApp();
+  try {
+    writeSineWav(path.join(ctx.sandbox.musicDir, 'BoundaryOne.wav'), 440, 8);
+    writeSineWav(path.join(ctx.sandbox.musicDir, 'BoundaryTwo.wav'), 550, 8);
+    writeSineWav(path.join(ctx.sandbox.musicDir, 'BoundaryThree.wav'), 660, 8);
+    await mockOpenDirectory(ctx.electronApp, ctx.sandbox.musicDir);
+    await openNav(ctx, '曲库');
+    await ctx.page.getByRole('button', { name: zh['local.chooseDir'] }).click();
+    await expect(ctx.page.getByText('BoundaryOne', { exact: false }).first()).toBeVisible({ timeout: 30_000 });
+
+    const firstTitle = (await ctx.page.locator('.body .row .t').first().innerText()).trim();
+    expect(firstTitle).toContain('Boundary');
+
+    await ctx.page.getByRole('button', { name: zh['pl.row.play'], exact: true }).first().click();
+    await expect(ctx.page.locator('button.pp')).toHaveAttribute('aria-label', zh['player.pause'], { timeout: 30_000 });
+    await expect(ctx.page.locator('.pb')).toContainText(firstTitle, { timeout: 15_000 });
+
+    await ctx.page.locator('button.pp').click();
+    await expect(ctx.page.locator('button.pp')).toHaveAttribute('aria-label', zh['player.play']);
+    await ctx.page.locator('button.pp').click();
+    await expect(ctx.page.locator('button.pp')).toHaveAttribute('aria-label', zh['player.pause']);
+
+    // 下一首切走再上一首回来（按实际歌名判定，避免曲库排序差异）
+    await ctx.page.getByRole('button', { name: zh['player.nextSong'], exact: true }).click();
+    await expect(ctx.page.locator('.pb')).not.toContainText(firstTitle, { timeout: 15_000 });
+    await ctx.page.getByRole('button', { name: zh['player.prevSong'], exact: true }).click();
+    await expect(ctx.page.locator('.pb')).toContainText(firstTitle, { timeout: 15_000 });
+
+    await ctx.page.getByRole('button', { name: zh['player.playQueue'], exact: true }).click();
+    await expect(ctx.page.getByRole('dialog', { name: zh['player.queue.title'] })).toBeVisible();
+    await ctx.page.getByRole('button', { name: zh['player.queue.clearAll'], exact: true }).click();
+    await expect(ctx.page.getByText(zh['player.queue.emptyBrief'])).toBeVisible();
+    await expect(ctx.page.locator('button.pp')).toHaveAttribute('aria-label', zh['player.play']);
+    expect(ctx.pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+    ctx.cleanupSandbox();
+  }
+});
+
+test('J8 本地曲库关键词过滤：命中保留未命中隐藏，无结果给空态', async () => {
+  const ctx = await launchApp();
+  try {
+    writeSineWav(path.join(ctx.sandbox.musicDir, 'FilterAlpha.wav'), 440, 4);
+    writeSineWav(path.join(ctx.sandbox.musicDir, 'FilterBeta.wav'), 660, 4);
+    await mockOpenDirectory(ctx.electronApp, ctx.sandbox.musicDir);
+    await openNav(ctx, '曲库');
+    await ctx.page.getByRole('button', { name: zh['local.chooseDir'] }).click();
+    await expect(ctx.page.getByText('FilterAlpha', { exact: false }).first()).toBeVisible({ timeout: 30_000 });
+
+    const filterInput = ctx.page.getByPlaceholder(zh['local.filterPh'], { exact: true });
+    await filterInput.fill('Alpha');
+    await expect(ctx.page.getByText('FilterAlpha', { exact: false }).first()).toBeVisible();
+    await expect(ctx.page.getByText('FilterBeta', { exact: false })).toHaveCount(0);
+
+    await filterInput.fill('NoSuchSongXYZ');
+    await expect(ctx.page.getByText('FilterAlpha', { exact: false })).toHaveCount(0);
+    await expect(ctx.page.locator('.ly-empty')).toBeVisible();
+
+    await filterInput.fill('');
+    await expect(ctx.page.getByText('FilterBeta', { exact: false }).first()).toBeVisible();
+    expect(ctx.pageErrors).toEqual([]);
+  } finally {
+    await ctx.close();
+    ctx.cleanupSandbox();
+  }
+});
+
+test('J9 歌单 CRUD：重命名 → 删除进回收站 → 恢复 → 重启后仍在', async () => {
+  const ctx1 = await launchApp();
+  const sb = ctx1.sandbox;
+  let ctx = ctx1;
+  try {
+    await openNav(ctx, '歌单');
+    await ctx.page.getByRole('button', { name: zh['pl.newTitle'], exact: true }).first().click();
+    await ctx.page.getByPlaceholder(zh['pl.namePlaceholder'], { exact: true }).fill('E2E 原歌单');
+    await ctx.page.locator('.dlg button.ly-btn-primary').click();
+    await expect(ctx.page.getByText('E2E 原歌单', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+
+    // 选中该歌单 → 重命名
+    await ctx.page.locator('button.plitem', { hasText: 'E2E 原歌单' }).click();
+    await ctx.page.locator('.hacts button', { hasText: zh['pl.rename'] }).click();
+    const renameInput = ctx.page.locator('.dlg input.ly-input');
+    await expect(renameInput).toBeVisible();
+    await renameInput.fill('E2E 已重命名');
+    await ctx.page.locator('.dlg button.ly-btn-primary').click();
+    await expect(ctx.page.getByText('E2E 已重命名', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+
+    // 删除 → 进回收站 → 恢复
+    await ctx.page.locator('.hacts button[aria-label="' + zh['pl.deleteLabel'].replace('{name}', 'E2E 已重命名') + '"]').click();
+    await ctx.page.locator('.dlg button.ly-btn-danger').click();
+    await expect(ctx.page.getByText('E2E 已重命名', { exact: true })).toHaveCount(0);
+    await ctx.page.locator('button.plitem.trash').click();
+    await expect(ctx.page.getByText('E2E 已重命名', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await ctx.page.getByRole('button', { name: zh['pl.restore'], exact: true }).click();
+    await ctx.page.locator('.pv .side').getByText('E2E 已重命名', { exact: true }).first().waitFor({ timeout: 15_000 });
+
+    await ctx.close();
+    ctx = null;
+  } catch (e) {
+    await ctx1.close();
+    ctx1.cleanupSandbox();
+    throw e;
+  }
+
+  const ctx2 = await launchApp(sb);
+  try {
+    await openNav(ctx2, '歌单');
+    await expect(ctx2.page.getByText('E2E 已重命名', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    expect(ctx2.pageErrors).toEqual([]);
+  } finally {
+    await ctx2.close();
+    ctx2.cleanupSandbox();
+  }
+});
+
+test('J10 设置 → 高级 WebDAV 面板：保存配置（密码不落明文）并触发立即同步', async () => {
+  const ctx = await launchApp();
+  try {
+    await openNav(ctx, '设置');
+    await ctx.page.locator('button.navb', { hasText: zh['settings.advanced'] }).click();
+    const group = ctx.page.locator('.group', { hasText: zh['settings.advanced.webdavTitle'] });
+    await expect(group).toBeVisible();
+
+    await group.getByLabel(zh['settings.advanced.webdavUrl']).fill('http://127.0.0.1:9/dav');
+    await group.getByLabel(zh['settings.advanced.webdavUser']).fill('e2e-user');
+    await group.getByLabel(zh['settings.advanced.webdavPass']).fill('{{SECRET_x9k2m4q7}}');
+    await group.getByRole('button', { name: zh['settings.playback.on'], exact: true }).click();
+    await group.getByRole('button', { name: zh['settings.advanced.webdavSave'], exact: true }).click();
+
+    await expect(group.getByText(zh['settings.advanced.webdavSaved'])).toBeVisible({ timeout: 15_000 });
+    await expect(group.getByLabel(zh['settings.advanced.webdavPass'])).toHaveAttribute('placeholder', zh['settings.advanced.webdavPassSaved']);
+
+    // 密码必须走密文存储：prefs.json 里不得出现明文
+    await ctx.page.waitForTimeout(900);
+    const prefsPath = path.join(ctx.sandbox.userData, 'prefs.json');
+    if (fs.existsSync(prefsPath)) {
+      const raw = fs.readFileSync(prefsPath, 'utf8');
+      expect(raw).toContain('http://127.0.0.1:9/dav');
+      expect(raw).not.toContain('{{SECRET_x9k2m4q7}}');
+    }
+
+    // 立即同步指向不可达端口：应给出「同步失败：…」可读提示（不崩、不白屏）
+    await group.getByRole('button', { name: zh['settings.advanced.webdavSyncNow'], exact: true }).click();
+    await expect(group).toContainText('同步失败', { timeout: 20_000 });
     expect(ctx.pageErrors).toEqual([]);
   } finally {
     await ctx.close();

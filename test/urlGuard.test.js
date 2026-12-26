@@ -12,7 +12,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { _internal, assertPublicHttpUrl, resolveHostSafe } = require('../src/utils/urlGuard');
+const { _internal, assertPublicHttpUrl, resolveHostSafe, resolveUserEndpointSafe, isForbiddenEndpointIP } = require('../src/utils/urlGuard');
 
 const { normalizeHost, isPrivateIPv4, isPrivateIPv6 } = _internal;
 
@@ -302,5 +302,107 @@ test('assertPublicHttpUrl: DNS 查询挂起时在给定时限内拒绝', async (
     assert.ok(Date.now() - started < 1000, '不能一直等到默认 8 秒');
   } finally {
     dns.promises.lookup = original;
+  }
+});
+
+
+// ── resolveUserEndpointSafe / isForbiddenEndpointIP（FR-A3：补足用户自配端点策略覆盖）──
+test('assertPublicHttpUrl: 非法 URL 字符串 → 格式无效（不抛异常）', async () => {
+  for (const bad of ['not a url', '', 'http://[invalid']) {
+    const r = await assertPublicHttpUrl(bad);
+    assert.strictEqual(r.ok, false, bad + ' 应被拒绝');
+    assert.match(String(r.reason), /格式无效/);
+  }
+});
+
+test('resolveUserEndpointSafe: 非法 URL / 非 http(s) / userinfo 一律拒绝', async () => {
+  const invalid = await resolveUserEndpointSafe('not a url');
+  assert.strictEqual(invalid.ok, false);
+  assert.match(String(invalid.reason), /格式无效/);
+
+  const ftp = await resolveUserEndpointSafe('ftp://dav.example.com');
+  assert.strictEqual(ftp.ok, false);
+  assert.match(String(ftp.reason), /协议/);
+
+  const creds = await resolveUserEndpointSafe('http://user:pass@10.0.0.5/dav');
+  assert.strictEqual(creds.ok, false);
+  assert.match(String(creds.reason), /用户信息|user/);
+});
+
+test('resolveUserEndpointSafe: 允许回环与 RFC1918（本机/局域网 NAS），拒绝元数据与链路本地', async () => {
+  const lan = await resolveUserEndpointSafe('http://10.0.0.5:5005/dav');
+  assert.strictEqual(lan.ok, true);
+  assert.deepStrictEqual(lan.ips, ['10.0.0.5']);
+
+  const loop = await resolveUserEndpointSafe('http://127.0.0.1:8080/dav');
+  assert.strictEqual(loop.ok, true);
+  assert.deepStrictEqual(loop.ips, ['127.0.0.1']);
+
+  for (const url of ['http://169.254.169.254/latest/meta-data/', 'http://100.100.100.200/latest', 'http://224.0.0.1/']) {
+    const r = await resolveUserEndpointSafe(url);
+    assert.strictEqual(r.ok, false, url + ' 应被拒绝');
+    assert.match(String(r.reason), /元数据|链路本地|保留/);
+  }
+});
+
+test('resolveUserEndpointSafe: IPv6 回环放行，链路本地/未指定/组播/元数据拒绝', async () => {
+  const loop6 = await resolveUserEndpointSafe('http://[::1]:8080/dav');
+  assert.strictEqual(loop6.ok, true);
+  assert.deepStrictEqual(loop6.ips, ['::1']);
+
+  for (const url of ['http://[fe80::1]/dav', 'http://[::]/dav', 'http://[ff02::1]/dav', 'http://[fd00:ec2::254]/latest']) {
+    const r = await resolveUserEndpointSafe(url);
+    assert.strictEqual(r.ok, false, url + ' 应被拒绝');
+    assert.match(String(r.reason), /元数据|链路本地|保留/);
+  }
+});
+
+test('resolveUserEndpointSafe: 域名解析（桩 DNS）公网放行、保留地址拒绝、解析失败/空记录拒绝', async () => {
+  await withStubLookup(
+    async () => [{ address: '203.0.113.9', family: 4 }],
+    async () => {
+      const r = await resolveUserEndpointSafe('https://dav.example.com/remote.php/dav');
+      assert.strictEqual(r.ok, true);
+      assert.deepStrictEqual(r.ips, ['203.0.113.9']);
+    }
+  );
+  await withStubLookup(
+    async () => [{ address: '169.254.169.254', family: 4 }],
+    async () => {
+      const r = await resolveUserEndpointSafe('https://evil.example.com/dav');
+      assert.strictEqual(r.ok, false);
+      assert.match(String(r.reason), /解析到.*保留地址|元数据/);
+    }
+  );
+  await withStubLookup(
+    async () => { const e = new Error('queryA ENOTFOUND'); e.code = 'ENOTFOUND'; throw e; },
+    async () => {
+      const r = await resolveUserEndpointSafe('https://nx.example.com/dav');
+      assert.strictEqual(r.ok, false);
+      assert.match(String(r.reason), /DNS 解析失败/);
+    }
+  );
+  await withStubLookup(
+    async () => [],
+    async () => {
+      const r = await resolveUserEndpointSafe('https://empty.example.com/dav');
+      assert.strictEqual(r.ok, false);
+      assert.match(String(r.reason), /无解析记录/);
+    }
+  );
+});
+
+test('isForbiddenEndpointIP: v4/v6 字面量判定（含 IPv4-mapped 与 6to4/NAT64 内嵌）', () => {
+  for (const ip of ['169.254.169.254', '100.100.100.200', '0.0.0.0', '240.0.0.1']) {
+    assert.strictEqual(isForbiddenEndpointIP(ip), true, ip + ' 应禁止');
+  }
+  for (const ip of ['8.8.8.8', '10.0.0.5', '127.0.0.1', 'example.com']) {
+    assert.strictEqual(isForbiddenEndpointIP(ip), false, ip + ' 应放行（需 DNS 的域名返回 false）');
+  }
+  for (const ip of ['fe80::1', '::', 'ff02::1', 'fd00:ec2::254', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '2002:a9fe:a9fe::', '64:ff9b::a9fe:a9fe']) {
+    assert.strictEqual(isForbiddenEndpointIP(ip), true, ip + ' 应禁止');
+  }
+  for (const ip of ['::1', '2001:4860:4860::8888', '2001:db8::1']) {
+    assert.strictEqual(isForbiddenEndpointIP(ip), false, ip + ' 不应禁止');
   }
 });

@@ -116,7 +116,8 @@ test('舞台投桌面且开关打开时，微尘进现有桌面窗；主窗口�
   assert.equal(shouldPaintCoverDust(0, main.frameMs, main), true);
   assert.equal(shouldPaintCoverDust(0, 1, desk), true);
 
-  const html = read('src/renderer/desktop-lyric.html');
+  // FR-C2 后脚本已外置到 desktop-lyric.js：页面 + 脚本合并审阅，保证断言覆盖真实运行代码
+  const html = read('src/renderer/desktop-lyric.html') + '\n' + read('src/renderer/desktop-lyric.js');
   const win = read('src/main/ipc/window.js');
   assert.match(html, /id="coverDust"/);
   assert.match(html, /id="stageCover"/);
@@ -140,15 +141,15 @@ test('打包进桌面页的是同一套微尘，不另开窗口', () => {
   try {
     runPostbuild({ root: ROOT, dist });
     const html = fs.readFileSync(path.join(dist, 'renderer', 'desktop-lyric.html'), 'utf8');
-    assert.match(html, /function coverDustPlan/);
-    assert.match(html, /__coverDustApi/);
+    const js = fs.readFileSync(path.join(dist, 'renderer', 'desktop-lyric.js'), 'utf8');
+    assert.match(js, /function coverDustPlan/);
+    assert.match(js, /__coverDustApi/);
     assert.match(html, /id="coverDust"/);
-    assert.doesNotMatch(html, /^export /m);
+    assert.doesNotMatch(js, /^export /m);
     assert.equal(fs.existsSync(path.join(dist, 'renderer', 'desktop-cover.html')), false);
-    const script = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
-    assert.ok(script, '桌面页应有一段内联脚本');
+    assert.ok(html.includes('<script src="./desktop-lyric.js"></script>'), '桌面页应引用外置脚本');
     const file = path.join(appRoot, 'desk.js');
-    fs.writeFileSync(file, script[1]);
+    fs.writeFileSync(file, js);
     const checked = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr || checked.stdout);
   } finally {
@@ -211,11 +212,12 @@ test('微尘步进不拆已经建好的歌词轨', async () => {
   assert.equal(kept.curIdx, 1);
   assert.equal(kept.cover.visible, true);
 
-  const html = read('src/renderer/desktop-lyric.html');
-  const publishAt = html.indexOf('function publishCoverDust');
+  // FR-C2 后脚本在 desktop-lyric.js 里，body 直接从外置脚本截取
+  const js = read('src/renderer/desktop-lyric.js');
+  const publishAt = js.indexOf('function publishCoverDust');
   assert.ok(publishAt > 0, '桌面页用单独的函数接微尘，不塞进换轨分支');
-  const nextFn = html.indexOf('\n    function ', publishAt + 10);
-  const body = html.slice(publishAt, nextFn > publishAt ? nextFn : publishAt + 500);
+  const nextFn = js.indexOf('\nfunction ', publishAt + 10);
+  const body = js.slice(publishAt, nextFn > publishAt ? nextFn : publishAt + 500);
   assert.doesNotMatch(body, /lyrics\s*=/);
   assert.doesNotMatch(body, /lyricSig\s*=/);
   assert.doesNotMatch(body, /innerHTML/);

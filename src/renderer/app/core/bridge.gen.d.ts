@@ -16,6 +16,9 @@ export interface BridgeMethods {
   "clearFinishedQueue": () => Promise<unknown>;
   "clearHistory": () => Promise<unknown>;
   "clearPlayCache": () => Promise<unknown>;
+  "cloudSyncConfigGet": () => Promise<unknown>;
+  "cloudSyncConfigSet": (cfg?: { "url"?: string; "user"?: string; "pass"?: string; "allowInsecure"?: boolean }) => Promise<unknown>;
+  "cloudSyncNow": () => Promise<unknown>;
   "deleteDownloadTemplate": (templateId?: string) => Promise<unknown>;
   "deleteFile": (filePath?: string) => Promise<unknown>;
   "deleteUserPlaylist": (playlistId?: string) => Promise<unknown>;

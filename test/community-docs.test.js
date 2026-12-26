@@ -105,9 +105,12 @@ test('文档里的本地相对链接全部可达（外链与纯锚点不校验�
   assert.deepEqual(missing, [], '存在失效的本地链接：\n' + missing.join('\n'));
 });
 
-test('用户手册不写不存在的界面入口（WebDAV 必须如实说明当前无 UI）', () => {
+test('用户手册不写不存在的界面入口（WebDAV 手册与当前界面一致）', () => {
   const data = read('docs/user/data-and-backup.md');
-  assert.match(data, /还没有 WebDAV 配置入口/, '必须如实说明当前版本无 WebDAV 界面入口');
+  // R-05 后 WebDAV 面板已恢复：手册必须指向真实入口（设置 → 高级 → WebDAV 云同步），
+  // 不能再留着「还没有 WebDAV 配置入口」的过期说法。
+  assert.match(data, /设置 → 高级 → WebDAV 云同步/, '手册应指向真实存在的 WebDAV 入口');
+  assert.doesNotMatch(data, /还没有 WebDAV 配置入口/, 'WebDAV 面板已上线，手册不能再说没有入口');
   const all = USER_DOCS.map(read).join('\n');
   assert.doesNotMatch(all, /npm run |node scripts\//, '用户手册不应出现开发者命令');
 });

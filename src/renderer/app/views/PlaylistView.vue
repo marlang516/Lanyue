@@ -4,8 +4,9 @@ import {
   playlists, activePlaylist, activeSongs, selectedCount, loadPlaylists, loadTrash,
   selectPlaylist, createPlaylist, renamePlaylist, removePlaylist, restorePlaylist, purgePlaylist,
   removeSongFrom, removeSelected, toggleSelect, toggleSelectAll, downloadActive,
-  dedupeActive, exportActiveM3U,
+  dedupeActive, exportActiveM3U, toggleAggregateFavorites, FAVORITES_ID,
 } from '../stores/playlist';
+import { platformName } from '../core/format';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
 import { setView } from '../stores/ui';
 import { downloadSongs } from '../stores/search';
@@ -34,7 +35,9 @@ onMounted(async () => {
   await Promise.all([loadPlaylists(), loadTrash()]);
 });
 
-const playable = computed(() => activeSongs.value);
+/** R-07：收藏歌单的跨源合并视图（只在该歌单 + 聚合激活时替换展示列表） */
+const isFavorites = computed(() => activePlaylist.value?.id === FAVORITES_ID);
+const playable = computed(() => (playlists.aggregate.active ? playlists.aggregate.songs : activeSongs.value));
 
 function onPlay(i: number) {
   if (playable.value[i]) playFromList(playable.value, i);
@@ -168,7 +171,7 @@ function dropBrokenImg(e: Event): void {
           <div class="htx">
             <h2>{{ activePlaylist.name }}</h2>
             <p>
-              {{ t('pl.count', { n: activeSongs.length }) }}
+              {{ t('pl.count', { n: playable.length }) }}
               <template v-if="activePlaylist.updatedAt"> · {{ t('pl.updatedAt', { date: new Date(activePlaylist.updatedAt).toLocaleDateString() }) }}</template>
               <template v-if="activePlaylist.system"> · {{ t('pl.system') }}</template>
             </p>
@@ -178,13 +181,19 @@ function dropBrokenImg(e: Event): void {
             <button class="ly-btn" @click="downloadActive"><Icon name="download" :size="14" /> {{ t('pl.downloadAll') }}</button>
             <button class="ly-btn" :title="t('pl.dedupe')" @click="dedupeActive"><Icon name="layers" :size="14" /> {{ t('pl.dedupe') }}</button>
             <button class="ly-btn" :title="t('pl.exportTitle')" @click="onExport"><Icon name="copy" :size="14" /> {{ t('pl.export') }}</button>
+            <button
+              v-if="isFavorites" class="ly-btn"
+              :class="{ 'ly-btn-primary': playlists.aggregate.active }"
+              :aria-pressed="playlists.aggregate.active" :disabled="playlists.aggregate.loading"
+              :title="t('pl.aggregateHint')" @click="toggleAggregateFavorites"
+            ><Icon name="layers" :size="14" /> {{ playlists.aggregate.loading ? t('pl.aggregateLoading') : t('pl.aggregateToggle') }}</button>
             <button v-if="!activePlaylist.system" class="ly-btn" @click="renamePlaylist(activePlaylist)"><Icon name="edit" :size="14" /> {{ t('pl.rename') }}</button>
             <button
               v-if="!activePlaylist.system" class="ly-btn ly-btn-danger"
               :aria-label="t('pl.deleteLabel', { name: activePlaylist.name })" :title="t('pl.deleteLabel', { name: activePlaylist.name })"
               @click="removePlaylist(activePlaylist)"
             ><Icon name="trash" :size="14" /></button>
-            <button class="ly-btn" :class="{ 'ly-btn-primary': playlists.batchMode }" @click="playlists.batchMode = !playlists.batchMode; playlists.selected.clear()">
+            <button v-if="!playlists.aggregate.active" class="ly-btn" :class="{ 'ly-btn-primary': playlists.batchMode }" @click="playlists.batchMode = !playlists.batchMode; playlists.selected.clear()">
               <Icon name="check" :size="14" /> {{ t('download.select') }}
             </button>
           </div>
@@ -202,18 +211,22 @@ function dropBrokenImg(e: Event): void {
         </div>
 
         <div class="body">
+          <p v-if="playlists.aggregate.active" class="agg-note">{{ t('pl.aggregateHint') }}</p>
+          <p v-if="playlists.aggregate.error" class="agg-note err">{{ playlists.aggregate.error }}</p>
+          <p v-if="playlists.aggregate.active && playlists.aggregate.failed.length" class="agg-note err">{{ t('pl.aggregatePartial', { names: playlists.aggregate.failed.map(platformName).join('、') }) }}</p>
           <SongTable
-            :songs="activeSongs" :active-key="currentKey"
-            :selected="playlists.batchMode ? playlists.selected : null" :batch-mode="playlists.batchMode"
+            :songs="playable" :active-key="currentKey"
+            :selected="playlists.batchMode && !playlists.aggregate.active ? playlists.selected : null"
+            :batch-mode="playlists.batchMode && !playlists.aggregate.active"
             :empty-text="t('pl.emptySongs')" :empty-hint="t('pl.emptySongsHint')"
             @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect"
           />
-          <div v-if="!activeSongs.length" class="empty-cta">
+          <div v-if="!playable.length" class="empty-cta">
             <button class="ly-btn ly-btn-primary" @click="setView('search')"><Icon name="search" :size="14" /> {{ t('common.goSearch') }}</button>
           </div>
         </div>
 
-        <footer v-if="playlists.batchMode" class="batch">
+        <footer v-if="playlists.batchMode && !playlists.aggregate.active" class="batch">
           <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= activeSongs.length" @change="toggleSelectAll" /> {{ t('search.selectAll') }}</label>
           <span class="ly-num">{{ t('search.selected', { count: selectedCount }) }}</span>
           <button class="ly-btn ly-btn-danger" :disabled="!selectedCount" @click="removeSelected">{{ t('pl.row.remove') }}</button>
@@ -229,6 +242,8 @@ function dropBrokenImg(e: Event): void {
 .side { min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: var(--sp-4) var(--sp-3); overflow-y: auto; }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--sp-2) var(--sp-2); }
 .side-head h2 { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.agg-note { margin: 0 0 var(--sp-2); font-size: var(--fs-xs); color: var(--ink-3); line-height: 1.6; }
+.agg-note.err { color: var(--danger, #d9534f); }
 .plitem {
   display: flex; align-items: center; gap: var(--sp-3);
   padding: 8px var(--sp-3); border: 0; border-radius: var(--r-md);

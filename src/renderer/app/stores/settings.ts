@@ -87,6 +87,25 @@ interface McpState {
   auditRateLimited: number;
 }
 
+/** WebDAV 云同步表单（R-05：设置 → 高级面板） */
+export interface WebdavState {
+  url: string;
+  user: string;
+  /** 密码草稿：留空表示「保持已保存的密码不变」 */
+  passDraft: string;
+  hasPass: boolean;
+  allowInsecure: boolean;
+  lastSyncAt: number | null;
+}
+
+/** 源可用性实测（R-06）单条结果 */
+export interface ProbeResultItem {
+  source: string;
+  ok: boolean;
+  stage: string;
+  error: string | null;
+}
+
 /** 设置页状态 */
 interface SettingsState {
   tab: string;
@@ -106,6 +125,14 @@ interface SettingsState {
   betaUpdatesEnabled: boolean;
   /** 切换更新通道后的一次性提示（含「不会自动降级安装」说明） */
   channelMsg: string;
+  /** WebDAV 云同步配置面（R-05） */
+  webdav: WebdavState;
+  webdavBusy: '' | 'save' | 'sync';
+  webdavMsg: string;
+  /** 源可用性实测入口（R-06） */
+  probeBusy: boolean;
+  probeResults: ProbeResultItem[];
+  probeMsg: string;
   checking: boolean;
   updateMsg: string;
   busy: string;
@@ -130,6 +157,19 @@ export const settings = reactive<SettingsState>({
   heartbeatEnabled: false,
   betaUpdatesEnabled: false,
   channelMsg: '',
+  webdav: {
+    url: '',
+    user: '',
+    passDraft: '',
+    hasPass: false,
+    allowInsecure: false,
+    lastSyncAt: null,
+  },
+  webdavBusy: '',
+  webdavMsg: '',
+  probeBusy: false,
+  probeResults: [],
+  probeMsg: '',
   checking: false,
   updateMsg: '',
   busy: '',
@@ -194,6 +234,7 @@ export async function loadSettings(): Promise<void> {
     settings.heartbeatEnabled = heartbeat === true;
     settings.betaUpdatesEnabled = betaUpdates === true;
     lyrics.offsetMs = Number(off) || 0;
+    await loadWebdavConfig();
   } catch (_e) { /* 各字段独立兜底 */ } finally {
     settings.loading = false;
   }
@@ -513,6 +554,127 @@ export async function changeBetaUpdates(on: boolean): Promise<void> {
   } catch (e) {
     settings.channelMsg = errText(e);
     toast.error(settings.channelMsg);
+  }
+}
+
+/* ── WebDAV 云同步面板（R-05）────────────────────────────── */
+
+/** 读取 WebDAV 配置（密码只回 hasPass，不回明文） */
+export async function loadWebdavConfig(): Promise<void> {
+  try {
+    const r = await callSafe<Record<string, unknown> | null>('cloudSyncConfigGet', [], null);
+    if (r && typeof r === 'object') {
+      settings.webdav = {
+        url: String(r.url || ''),
+        user: String(r.user || ''),
+        passDraft: '',
+        hasPass: r.hasPass === true,
+        allowInsecure: r.allowInsecure === true,
+        lastSyncAt: typeof r.lastSyncAt === 'number' ? r.lastSyncAt : null,
+      };
+    }
+  } catch (_e) { /* 读不到就保持空表单，不阻断页面 */ }
+}
+
+/** 保存 WebDAV 配置（密码留空＝保持原密码；主进程负责 URL 校验与密文存储） */
+export async function saveWebdav(): Promise<void> {
+  if (settings.webdavBusy) return;
+  settings.webdavBusy = 'save';
+  settings.webdavMsg = '';
+  try {
+    const cfg: Record<string, unknown> = {
+      url: settings.webdav.url.trim(),
+      user: settings.webdav.user.trim(),
+      allowInsecure: settings.webdav.allowInsecure === true,
+    };
+    // 只有用户真的输入了新密码才带 pass 字段；否则主进程按「保持原密码」处理
+    if (settings.webdav.passDraft) cfg.pass = settings.webdav.passDraft;
+    else if (!settings.webdav.hasPass) cfg.pass = '';
+    const r = await callSafe<{ success?: boolean; error?: unknown } | null>('cloudSyncConfigSet', [cfg], null);
+    if (r && r.success === true) {
+      settings.webdavMsg = t('settings.advanced.webdavSaved');
+      toast.success(settings.webdavMsg);
+      await loadWebdavConfig();
+    } else {
+      const err = String((r && r.error) || '');
+      settings.webdavMsg = err === 'SECRET_STORAGE_UNAVAILABLE'
+        ? t('settings.advanced.webdavSecretUnavailable')
+        : (err || t('settings.advanced.webdavSaveFailed'));
+      toast.error(settings.webdavMsg);
+    }
+  } catch (e) {
+    settings.webdavMsg = errText(e);
+    toast.error(settings.webdavMsg);
+  } finally {
+    settings.webdavBusy = '';
+  }
+}
+
+/** 立即同步一次 WebDAV 快照；明文 HTTP 的非回环地址会由主进程弹原生确认框 */
+export async function syncWebdav(): Promise<void> {
+  if (settings.webdavBusy) return;
+  settings.webdavBusy = 'sync';
+  settings.webdavMsg = '';
+  try {
+    const r = await callSafe<{
+      success?: boolean;
+      error?: unknown;
+      summary?: { playlists?: unknown; templates?: unknown; historyTotal?: unknown };
+    } | null>('cloudSyncNow', [], null);
+    if (r && r.success === true) {
+      const sum = r.summary || {};
+      settings.webdavMsg = t('settings.advanced.webdavSynced', {
+        p: Number(sum.playlists) || 0,
+        t: Number(sum.templates) || 0,
+        h: Number(sum.historyTotal) || 0,
+      });
+      toast.success(settings.webdavMsg);
+      await loadWebdavConfig();
+    } else {
+      const err = String((r && r.error) || '');
+      const known: Record<string, string> = {
+        SECRET_STORAGE_UNAVAILABLE: t('settings.advanced.webdavSecretUnavailable'),
+        INSECURE_HTTP_NEEDS_GRANT: t('settings.advanced.webdavInsecureNeedsGrant'),
+        USER_DENIED_INSECURE_HTTP: t('settings.advanced.webdavInsecureDenied'),
+      };
+      settings.webdavMsg = known[err]
+        || t('settings.advanced.webdavSyncFailed', { msg: err || t('settings.advanced.webdavUnknownError') });
+      toast.error(settings.webdavMsg);
+    }
+  } catch (e) {
+    settings.webdavMsg = errText(e);
+    toast.error(settings.webdavMsg);
+  } finally {
+    settings.webdavBusy = '';
+  }
+}
+
+/* ── 源可用性实测探测入口（R-06）──────────────────────────── */
+
+/** 主动探测各源（搜索通=可达 / 取流通=健康），结果只读展示不再参与本页其它逻辑 */
+export async function runSourceProbe(): Promise<void> {
+  if (settings.probeBusy) return;
+  settings.probeBusy = true;
+  settings.probeMsg = '';
+  try {
+    const r = await callSafe<{ probes?: unknown } | null>('probeSources', [], null);
+    const probes = r && Array.isArray(r.probes) ? (r.probes as Array<Record<string, unknown>>) : [];
+    settings.probeResults = probes.map((p) => ({
+      source: String(p.source || ''),
+      ok: p.ok === true,
+      stage: String(p.stage || ''),
+      error: p.error != null ? String(p.error) : null,
+    })).filter((p) => p.source.length > 0);
+    const okCount = settings.probeResults.filter((p) => p.ok).length;
+    settings.probeMsg = settings.probeResults.length
+      ? t('settings.accounts.probeDone', { ok: okCount, total: settings.probeResults.length })
+      : t('settings.accounts.probeEmpty');
+    toast.success(settings.probeMsg);
+  } catch (e) {
+    settings.probeMsg = errText(e);
+    toast.error(settings.probeMsg);
+  } finally {
+    settings.probeBusy = false;
   }
 }
 

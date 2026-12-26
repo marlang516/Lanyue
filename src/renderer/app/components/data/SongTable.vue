@@ -67,6 +67,12 @@ const emit = defineEmits<{
 const rows = computed<readonly SongRow[]>(() => (props.songs || []) as readonly SongRow[]);
 
 function keyOf(s: SongRow): string { return songKey(s); }
+
+/** R-08：同曲跨源条目数（dupOf 是除自己外的同曲 key 列表） */
+function dupCount(s: SongRow): number {
+  const d = s._dupOf;
+  return Array.isArray(d) && d.length > 0 ? d.length + 1 : 0;
+}
 function isSel(s: SongRow): boolean { return !!(props.selected && props.selected.has(keyOf(s))); }
 function isOn(s: SongRow): boolean { return !!props.activeKey && keyOf(s) === props.activeKey; }
 
@@ -241,6 +247,9 @@ function focusRow(index: number): void {
 
           <span class="q ly-tag" :class="{ 'ly-tag-accent': s.lossless }">{{ qualityBadge(s) }}</span>
           <span v-if="showSource" class="src">{{ platformName(s.source) }}</span>
+          <span v-if="dupCount(s)" class="ly-tag xsrc" :title="t('aggregate.dupHint', { n: dupCount(s) })">{{ t('aggregate.dupBadge', { n: dupCount(s) }) }}</span>
+          <span v-if="s._variant === true" class="ly-tag xsrc" :title="t('aggregate.variantHint')">{{ t('aggregate.variantBadge') }}</span>
+          <span v-if="s._hasLocal === true" class="ly-tag xsrc">{{ t('aggregate.localBadge') }}</span>
           <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
 
           <div class="act">

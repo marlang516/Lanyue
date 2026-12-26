@@ -47,6 +47,8 @@ interface SearchState {
   error: string;
   /** 聚合搜索里挂掉的平台 id。有结果时只作提示，不当成整次失败。 */
   failedSources: string[];
+  /** 全源搜索合并同曲展示：只保留每组同曲的代表条目（R-08） */
+  mergedOnly: boolean;
   platforms: PlatformInfo[];
   history: string[];
   showHistory: boolean;
@@ -72,6 +74,7 @@ export const search = reactive<SearchState>({
   loading: false,
   error: '',
   failedSources: [],
+  mergedOnly: false,
   platforms: [],
   history: [],
   showHistory: false,
@@ -130,6 +133,10 @@ export const selectedCount: ComputedRef<number> = computed(() => search.selected
 
 export const visibleSongs: ComputedRef<SongLike[]> = computed(() => {
   const out = sortSongs(search.songs, search.sort === 'default' ? 'default' : search.sort, 'asc');
+  // R-08：全源搜索合并展示 —— 只留每组同曲的代表条目（_primary === false 是换源备选）
+  if (search.source === 'all' && search.mergedOnly) {
+    return out.filter((s) => (s as unknown as Record<string, unknown>)._primary !== false);
+  }
   return out;
 });
 

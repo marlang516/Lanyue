@@ -29,6 +29,21 @@
  *   - 终态后 `.finally` 立即推送/落盘（`notify(true)`），有 pending 才 100ms 后重排。
  */
 
+/**
+ * @typedef {Object} QueueSong
+ * @property {string} [taskId]
+ * @property {string} [status]
+ * @property {string} [source]
+ * @property {boolean} [_processing]
+ * @property {boolean} [_cancelRequested]
+ * @property {unknown} [error]
+ * @property {number} [progress]
+ *
+ * @typedef {Object} SchedulerLogger
+ * @property {(message?: unknown, ...args: unknown[]) => void} log
+ * @property {(message?: unknown, ...args: unknown[]) => void} warn
+ */
+
 /** 重试前的退避等待（毫秒，ADR 0003 §5 步骤 4 从主文件迁入） */
 const RETRY_BACKOFF_MS = 500;
 /** 终态后若有 pending，延迟这么久再排下一批（避免同步递归调度） */
@@ -38,13 +53,13 @@ const RESCHEDULE_DELAY_MS = 100;
  * 创建调度器（每个引擎一份，无模块级可变单例）。
  *
  * @param {Object} deps
- * @param {() => Object[]} deps.getQueue 返回队列**活数组引用**（不得复制）
- * @param {(song: Object) => Promise<void>} deps.runSong 单曲协程（引擎的 processOneSong）
- * @param {(song: Object, to: string, reason?: string) => void} deps.transition 状态迁移出口
+ * @param {() => QueueSong[]} deps.getQueue 返回队列**活数组引用**（不得复制）
+ * @param {(song: QueueSong) => Promise<void>} deps.runSong 单曲协程（引擎的 processOneSong）
+ * @param {(song: QueueSong, to: string, reason?: string) => void} deps.transition 状态迁移出口
  * @param {(immediate?: boolean) => void} deps.notify 队列变更出口（推送 → 落盘）
  * @param {(key: string) => any} deps.readPrefs 读偏好（注入 prefs.get，便于单测）
  * @param {(taskId: string) => void} deps.cancelDownload 打断在途请求（引擎侧已做存在性/异常守卫）
- * @param {Object} [deps.logger] 日志器
+ * @param {SchedulerLogger} [deps.logger] 日志器
  * @returns {{
  *   processQueue: () => Promise<void>,
  *   setPaused: (v: boolean) => void,
@@ -74,10 +89,12 @@ function createScheduler({
   if (typeof readPrefs !== 'function') throw new Error('[Scheduler] 必须注入 readPrefs');
   if (typeof cancelDownload !== 'function') throw new Error('[Scheduler] 必须注入 cancelDownload');
   if (!logger) throw new Error('[Scheduler] 必须注入 logger');
+  const log = logger;
 
   /** 在途协程数（含退避等待中的协程：status 可能是 pending） */
   let activeDownloads = 0;
   /** 100ms 重排定时器（唯一实例，避免重复 setTimeout 堆叠） */
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let processTimer = null;
   /** 调度循环重入保护 */
   let running = false;
@@ -86,6 +103,7 @@ function createScheduler({
   /** dispose 之后不再起任何新任务 / 不再重排（退出后拉起的下载是真实泄漏） */
   let disposed = false;
   /** 在途的退避等待：{ timer, resolve }，stop() 必须能清掉 */
+  /** @type {Set<{ timer: ReturnType<typeof setTimeout> | null }>} */
   const backoffWaits = new Set();
 
   /** 读取全局并发数（1..10，越界回落 3；设置变更实时生效） */
@@ -115,6 +133,10 @@ function createScheduler({
 
   /** 某请求源当前在途任务数（从队列状态派生，不另立计数器避免漂移）。
    *  含重试退避中的协程（status=pending 但 _processing=true）—— 它仍占并发额度。 */
+  /**
+   * @param {string} source
+   * @returns {number}
+   */
   function activeCountBySource(source) {
     let n = 0;
     for (const s of getQueue()) {
@@ -125,10 +147,14 @@ function createScheduler({
   }
 
   /** 取下一个可调度任务：pending 且协程不在途、其平台未到并发上限（按队列顺序即展示顺序） */
+  /**
+   * @param {number} cap
+   * @returns {QueueSong|null}
+   */
   function pickSchedulable(cap) {
     for (const s of getQueue()) {
       if (!s || s.status !== 'pending' || s._processing) continue;
-      if (activeCountBySource(s.source) < cap) return s;
+      if (activeCountBySource(/** @type {string} */ (s.source)) < cap) return s;
     }
     return null;
   }
@@ -199,12 +225,12 @@ function createScheduler({
   function resumeRestoredQueue() {
     const pending = getQueue().filter(s => s && s.status === 'pending').length;
     if (!pending) return 0;
-    logger.log(`[Queue] 恢复后自动调度 ${pending} 个待下载任务`);
+    log.log(`[Queue] 恢复后自动调度 ${pending} 个待下载任务`);
     // processQueue 自带 finally 复位，理论上不 reject；仍兜一层，
     // 免得调度器里任何未来的抛错变成未处理拒绝把主进程掀翻。
     Promise.resolve()
       .then(() => processQueue())
-      .catch(e => logger.warn('[Queue] 恢复后调度失败:', e && e.message));
+      .catch(e => log.warn('[Queue] 恢复后调度失败:', e && e.message));
     return pending;
   }
 
@@ -213,6 +239,10 @@ function createScheduler({
    * 但 _processing=true，协程在退避 await 中）只置标记，协程在下一轮循环顶退出。
    *
    * @returns {boolean} 是否命中一个在途任务
+   */
+  /**
+   * @param {string} taskId
+   * @returns {boolean}
    */
   function requestCancel(taskId) {
     const song = getQueue().find(s => s.taskId === taskId &&
@@ -223,7 +253,10 @@ function createScheduler({
     return true;
   }
 
-  /** 暂停/继续调度：暂停只挡新任务启动；恢复时立即重新调度 */
+  /**
+   * 暂停/继续调度：暂停只挡新任务启动；恢复时立即重新调度
+   * @param {boolean} v
+   */
   function setPaused(v) {
     paused = !!v;
     if (!paused) {
@@ -244,6 +277,7 @@ function createScheduler({
    */
   function waitRetryBackoff() {
     return new Promise((resolve) => {
+      /** @type {{ timer: ReturnType<typeof setTimeout> | null }} */
       const wait = { timer: null };
       wait.timer = setTimeout(() => {
         backoffWaits.delete(wait);
@@ -266,7 +300,7 @@ function createScheduler({
       processTimer = null;
     }
     running = false;
-    for (const wait of backoffWaits) clearTimeout(wait.timer);
+    for (const wait of backoffWaits) { if (wait.timer) clearTimeout(wait.timer); }
     backoffWaits.clear();
   }
 

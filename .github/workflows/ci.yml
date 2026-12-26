@@ -62,6 +62,13 @@ jobs:
       - name: Typecheck (Renderer)
         run: npm run typecheck:renderer
 
+      # FR-F1：主进程/shared 分批 strict（批次清单只增不减，守卫见 test/tsconfig-strict-batch*.test.js）
+      - name: Typecheck (Strict batch 1)
+        run: npm run typecheck:strict-batch1
+
+      - name: Typecheck (Strict batch 2)
+        run: npm run typecheck:strict-batch2
+
       # 依赖漏洞：走 scripts/audit-gate.cjs —— 它读 audit-allowlist.json 的显式豁免，
       # **剩余的 high/critical 仍然阻断**。直接用 `npm audit --audit-level=high`
       # 会把「不可达且已排除出包的 jade 依赖链」也算成失败，于是发版被永久堵死
@@ -242,6 +249,27 @@ jobs:
           path: bench-report.json
           if-no-files-found: warn
           retention-days: 7
+
+  # ── FR-A3：覆盖率基线防倒退门禁（独立 job，不占 lint-test 关键路径）──
+  # 全仓 src/** 行覆盖率不得低于 scripts/coverage-baseline.json 的基线；
+  # 核心纯逻辑模块（urlGuard / webdavGrants / dataMigration / crossSourceAggregate /
+  # ipcContract）行覆盖率 ≥90%。阈值不达标或单测自身红均退出码非 0。
+  coverage-gate:
+    name: Coverage Gate (FR-A3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Coverage baseline gate
+        run: npm run test:coverage:gate
 
   # ── 第二层：构建 + asar 冒烟 ───────────────────────────
   build-smoke:
