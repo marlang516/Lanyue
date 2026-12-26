@@ -102,6 +102,10 @@ interface SettingsState {
   saveDir: string;
   /** 心动模式：队列播完后自动续播相似歌曲。默认关 */
   heartbeatEnabled: boolean;
+  /** 参与 beta 预发布更新通道：默认关，打开后主进程才允许 allowPrerelease（FR-C3） */
+  betaUpdatesEnabled: boolean;
+  /** 切换更新通道后的一次性提示（含「不会自动降级安装」说明） */
+  channelMsg: string;
   checking: boolean;
   updateMsg: string;
   busy: string;
@@ -124,6 +128,8 @@ export const settings = reactive<SettingsState>({
   defaultDir: '',
   saveDir: '',
   heartbeatEnabled: false,
+  betaUpdatesEnabled: false,
+  channelMsg: '',
   checking: false,
   updateMsg: '',
   busy: '',
@@ -166,7 +172,7 @@ export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => setti
 export async function loadSettings(): Promise<void> {
   settings.loading = true;
   try {
-    const [version, platforms, cookies, tpl, defDir, saveDir, off, heartbeat] = await Promise.all([
+    const [version, platforms, cookies, tpl, defDir, saveDir, off, heartbeat, betaUpdates] = await Promise.all([
       callSafe<string, string>('getVersion', [], ''),
       callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []),
       callSafe<Record<string, string>, Record<string, string>>('getCookies', [], {}),
@@ -175,6 +181,7 @@ export async function loadSettings(): Promise<void> {
       getPrefString('saveDir', ''),
       getPrefNumber('lyricOffset', 0),
       getPrefBool('heartbeatEnabled', false),
+      getPrefBool('betaUpdatesEnabled', false),
     ]);
     settings.version = version || '';
     settings.platforms = Array.isArray(platforms) ? platforms : [];
@@ -185,6 +192,7 @@ export async function loadSettings(): Promise<void> {
     settings.defaultDir = defDir || '';
     settings.saveDir = saveDir || '';
     settings.heartbeatEnabled = heartbeat === true;
+    settings.betaUpdatesEnabled = betaUpdates === true;
     lyrics.offsetMs = Number(off) || 0;
   } catch (_e) { /* 各字段独立兜底 */ } finally {
     settings.loading = false;
@@ -469,6 +477,45 @@ export async function restartInstall(): Promise<void> {
   if (!ok) return;
   await callSafe('restartAndInstall', [], null);
 }
+
+/** set-update-channel 的回包（主进程已按偏好落定 autoUpdater 开关） */
+interface UpdateChannelResult {
+  success?: unknown;
+  beta?: unknown;
+  allowPrerelease?: unknown;
+  allowDowngrade?: unknown;
+  currentIsPrerelease?: unknown;
+}
+
+/**
+ * 切换「参与测试版（beta）更新」通道（FR-C3）。
+ *
+ * 偏好持久化与 autoUpdater 开关落定都在主进程（set-update-channel），渲染层只同步 UI。
+ * 关闭时按产品要求明示「若当前为更高预发布版本不会自动降级安装」——
+ * 降级保护由主进程 updateChannel.js 的 allowDowngrade=false 保证。
+ */
+export async function changeBetaUpdates(on: boolean): Promise<void> {
+  const want = on === true;
+  // 检查更新在飞时切换会让本轮解析出的 provider 与通道开关错位，忽略这次点击
+  if (settings.checking) return;
+  try {
+    const r = await callSafe<UpdateChannelResult | null>('setUpdateChannel', [want], null);
+    if (r && r.success === true) {
+      settings.betaUpdatesEnabled = r.beta === true;
+      settings.channelMsg = settings.betaUpdatesEnabled
+        ? t('settings.about.betaOnNotice')
+        : t('settings.about.betaOffNotice');
+      toast.success(settings.channelMsg);
+    } else {
+      settings.channelMsg = t('settings.about.betaSwitchFailed');
+      toast.error(settings.channelMsg);
+    }
+  } catch (e) {
+    settings.channelMsg = errText(e);
+    toast.error(settings.channelMsg);
+  }
+}
+
 /* ── MCP 本地服务（AI Agent 接入） ─────────────────────────── */
 
 /**

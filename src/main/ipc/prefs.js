@@ -40,6 +40,8 @@ const ALLOWED_PREF_KEYS = new Set([
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式开关（设置→播放写，播放队列播完后续播前读；默认关）
   'heartbeatEnabled',
+  // 参与 beta 预发布更新通道（设置→关于写，主进程 updater.js 读；默认关）
+  'betaUpdatesEnabled',
   // ── 主进程自己维护的键（设置页或导入流程写，主进程读）────────
   'concurrency', 'perSourceConcurrency', 'maxAttempts', 'speedLimit',
   'namingTemplate', 'notifications',
@@ -85,6 +87,8 @@ const READABLE_PREF_KEYS = new Set([
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式
   'heartbeatEnabled',
+  // 参与 beta 预发布更新通道
+  'betaUpdatesEnabled',
 ]);
 
 function register() {

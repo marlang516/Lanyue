@@ -85,17 +85,48 @@ git log --oneline HEAD..origin/main    # 先看远端有没有你不知道的提
 
 ## 三、发版流程
 
-### 发布节奏：每月 1 个稳定版 + 按需补丁
+### 发布节奏：每月 1 个稳定版 + 按需补丁（+ 可选 beta 灰度）
 
-| 通道 | 版本号形态 | 什么时候发 | 自动更新 |
+| 通道 | 版本号形态 | 什么时候发 | 谁会收到 |
 |---|---|---|---|
-| 稳定版 | `X.Y.Z` | **每月一个** | 进（默认通道） |
-| 预发布 / 补丁 | `X.Y.Z-beta.N` · `X.Y.Z-rc.N` | 修 bug、抢发、想让别人先试 | **不进**（标成 pre-release） |
+| 稳定版 | `X.Y.Z` | **每月一个** | 所有已装用户（默认通道 `allowPrerelease=false`） |
+| beta 预发布 | `X.Y.Z-beta.N` | 新功能/有风险的改动先灰度、修 bug、抢发 | **仅**在「设置 → 关于」打开「参与测试版（beta）更新」的用户（`allowPrerelease=true`） |
+| rc 预发布 | `X.Y.Z-rc.N` | 同 beta，用于晋升前的候选版 | 同 beta（预发布形态一律不进稳定通道） |
 
 为什么要有两条通道：此前 `draft-release` 里的 `prerelease` 是**写死的 false**，
 于是打上 `v1.2.0-beta.1` 的 tag 也会被 publish 成稳定版 —— 自动更新随即把它推给
 所有已装用户，「先发个 beta 试试」这件事当场失去意义。现在流水线按版本形态判通道：
-形态不合规（既不是 `X.Y.Z` 也不是 `X.Y.Z-beta.N`）直接失败，不会悄悄发出去。
+草稿 Release 的 `prerelease` 由 `verify-version` 的 `channel` 输出决定；形态不合规
+（既不是 `X.Y.Z` 也不是 `X.Y.Z-beta.N` / `X.Y.Z-rc.N`）直接失败，不会悄悄发出去。
+
+通道如何生效（实现见 `src/main/updateChannel.js` 与 `src/main/updater.js`）：
+
+- 稳定通道：`allowPrerelease=false`，electron-updater 走 GitHub `releases/latest`
+  并读 `latest.yml`；GitHub 的 `latest` 会跳过标记为 pre-release 的版本 ⇒ 稳定用户
+  永远收不到预发布。
+- beta 通道：用户打开开关后 `allowPrerelease=true`，提供者从 releases atom feed
+  第一条（含 pre-release）解析 tag；预发布 Release 资产里的 `latest.yml` 仍由
+  electron-builder 正常产出（`publish.channel` 保持默认 `latest`），因此开启 beta 的
+  客户端能解析到 `X.Y.Z-beta.N`。
+- 降级保护：`allowDowngrade` **恒为 `false`**（每次检查前都会重新落定，镜像兜底改过
+  `channel` 也会被按回来）。从 beta 切回稳定时若当前版本是更高的预发布版（如
+  `1.3.0-beta.1`），不会被自动降级安装，由用户自行安装上一稳定版。
+
+**标准灰度节奏（新功能 / 有风险的改动必须走）**：
+
+1. **打 `-beta.1`**：把 `package.json` / `package-lock.json` 版本写成 `X.Y.Z-beta.1`
+   并提交，写 CHANGELOG 的 `## [X.Y.Z-beta.1]` 条目，打 tag `vX.Y.Z-beta.1` 推送。
+   流水线建出的草稿 Release 自动带 `prerelease: true`，人工确认后 Publish →
+   **只有开启 beta 开关的用户收到**。
+2. **灰度观察 ≥ 48h（建议值）**：盯 Issues、崩溃反馈（诊断包「崩溃与异常退出」段 /
+   `unexpectedExits`）；期间不得出现 P0（崩溃、数据损坏、无法启动）或 P1 回归。
+   发现问题就修后发 `X.Y.Z-beta.N+1`，观察期从最新 beta 重新计。
+3. **晋升正式版 `X.Y.Z`**：观察通过后，在**同一份代码**上把版本号从 `X.Y.Z-beta.1`
+   改成 `X.Y.Z`（仅版本号与 CHANGELOG 归档差异，代码内容与通过灰度的 beta 一致），
+   打 tag `vX.Y.Z` 推送、Publish（非 pre-release）。稳定版用户这时才会收到。
+4. **P0 崩溃 / 数据损坏 hotfix SLA ≤ 24h**：从确认问题到草稿 Release 就绪不超过 24
+   小时（必要时先发 `-beta.N` 给 beta 用户，再晋升 stable；紧急情况下直接发 patch
+   稳定版并在 CHANGELOG 写明）。
 
 节奏上的两条硬规矩：
 
@@ -158,13 +189,42 @@ node scripts/symbolicate-crash.cjs --stack crash-stack.txt --maps .artifacts/sou
 4. `.dmp` 的原生堆栈需要 `minidump_stackwalk` + 平台符号，本仓不内置；
    脚本对 `--dmp` 只打印元信息并明确说明，不做假符号化。
 
-### 回滚
+### 紧急撤回与回滚 SOP（FR-C3）
 
-已发布版本无法回滚（用户已下载）。能做的是：
+前提：**electron-updater 不支持远程卸载 / 远程回滚已安装客户端**。已经装到用户机器上的
+版本无法被"拉回去"，能做的是**停止继续分发** + 让后续更新指向正常版本。任何 SOP 都不得
+写成「已推送撤回指令」——没有这条指令。
 
-- **功能出问题**：立刻发一个新版本修（patch 或 minor）
-- **发现签名/校验问题**：把 `useMirrorFeed` 的闸门收紧（fail-closed 已默认开启）
-- **Release 本身出问题**：删除 Release 草稿（未 publish 前可随意删）
+#### 第 1 步：止血（分钟级，针对刚 publish 的坏版本）
+
+1. GitHub Releases 页面把对应 Release 改为 **pre-release**（若仍是稳定发布）或直接
+   **删除 Release 及资产**（安装包、`latest.yml`、`*.blockmap`）；必要时删除该 tag
+   防止被误当稳定版基线。目标：
+   - 稳定用户的 `releases/latest` 立即回落到上一个稳定版，不再命中坏版本；
+   - 还没下载完的客户端拿到 404 会走失败提示与手动下载入口，不会装上坏包。
+2. 若坏版本只在 beta 通道：不要把 `-beta.N` 晋升为 stable，删除/撤回该 pre-release，
+   成形后的修复发 `-beta.N+1`；48h 观察期从最新 beta 重新计。
+3. 若坏版本已被稳定用户大面积拿到：**不要**指望删资产能让已下载的安装包失效——
+   那些用户已经把包下载到本地，下一步只能靠新版本覆盖。
+
+#### 第 2 步：回滚（小时级，只有两条路）
+
+- **推荐：发布回滚版 `X.Y.(Z+1)`**（如 `1.3.0` 出问题就发 `1.3.1`）：把坏改动回退，
+  走正常发版流程。新版本号高于坏版本，自动更新会把已装用户覆盖回正常版本（稳定通道）。
+- **备选：引导用户手动安装上一稳定版**：在 Issues / 发布说明里给出 Releases 页面地址
+  （应用内更新失败提示指向的 `releases/latest` 页面也是它）。这条只适用于能联系到的用户，
+  不能作为唯一手段。
+
+#### 第 3 步：事后留痕
+
+- Issues 里对受影响用户同步结论与升级路径；CHANGELOG 记录撤回说明（哪版撤回、原因、修复版号）；
+- 复盘写入事故记录；若属安全/校验类问题，同步收紧 `useMirrorFeed` 的信任闸门（fail-closed 已默认开启）。
+
+#### Release 草稿阶段（未 publish）
+
+草稿尚未被任何客户端看到：直接删除草稿即可，无需走上面的止血/回滚（这也正是
+「发版即草稿、Publish 必须人工点」的意义）。已发布版本的功能问题：优先按上面第 2 步发
+patch/minor 修复。
 
 ---
 

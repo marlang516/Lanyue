@@ -8,8 +8,10 @@
 #    package-lock.json 也一致。不一致就直接失败 —— 历史上 lock 曾长期落后于
 #    package.json（1.0.12 停在 lock 里、package.json 已到 1.0.14），版本溯源一片混乱。
 # 3. **产物是 Release 资产而不是 Action 直接发布**：先出「草稿 Release」，
-#    由人确认后再 publish。理由是安装包一旦挂上 GitHub Releases，
+#    由人确认后再 publish。理由是安装包一旦以**稳定版**挂上 GitHub Releases，
 #    electron-updater 会立刻把它推给所有已装用户 —— 没有反悔余地。
+#    预发布（X.Y.Z-beta.N / -rc.N）会标成 GitHub pre-release：稳定通道跳过它，
+#    只有开启「参与测试版（beta）更新」的用户能收到（FR-C3）。
 # 4. **不碰签名**：本项目尚未配置 Windows 代码签名，签名校验对安装包是空转的
 #    （详见 SECURITY.md 第四节）。等证书到位后，在这里加 CSC_LINK/CSC_KEY_PASSWORD
 #    即可自动生效，届时 verifyUpdateCodeSignature 才真正有约束力。
@@ -122,10 +124,10 @@ jobs:
           fi
       # ── 版本形态 = 发布通道 ────────────────────────────────
       # 发布节奏是「每月 1 个稳定版 + 按需补丁」。要让这两条真的成立，
-      # 预发布版本就不能被当成稳定版发出去：draft-release 里 prerelease 是
-      # **写死的 false**，于是打上 v1.2.0-beta.1 的 tag 也会被 publish 成
-      # 稳定版 —— 自动更新会把它推给所有已装用户，预发布的意义当场归零。
-      # 这里把版本形态判成通道，稳定版与预发布走两条路。
+      # 预发布版本就不能被当成稳定版发出去：draft-release 里的 prerelease 若
+      # 写死 false，打上 v1.2.0-beta.1 的 tag 也会被 publish 成稳定版 ——
+      # 自动更新随即把它推给所有已装用户，预发布的意义当场归零。
+      # 这里把版本形态判成通道，稳定版与预发布走两条路（预发布只推给 beta 开关用户）。
       - id: channel
         name: 版本形态校验（稳定版 X.Y.Z / 预发布 X.Y.Z-beta.N）
         run: |
@@ -136,7 +138,7 @@ jobs:
             echo "version=$V channel=stable（稳定版）"
           elif [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(beta|rc)\.[0-9]+$ ]]; then
             echo "channel=prerelease" >> "$GITHUB_OUTPUT"
-            echo "version=$V channel=prerelease（预发布，不进自动更新通道）"
+            echo "version=$V channel=prerelease（预发布，仅开启 beta 更新开关的用户会收到）"
           else
             echo "::error::版本号形态非法：$V"
             echo "::error::稳定版用 X.Y.Z（每月一个），预发布用 X.Y.Z-beta.N 或 X.Y.Z-rc.N（按需补丁）"
@@ -455,10 +457,17 @@ jobs:
           files: assets/*
 
       - name: 输出下一步操作提示
+        env:
+          RELEASE_CHANNEL: ${{ needs.verify-version.outputs.channel }}
         run: |
           echo "::notice title=草稿 Release 已就绪::请到 Releases 页面确认后点击 Publish。"
           echo "发布前请确认："
           echo "  1. 安装包能正常安装与启动"
           echo "  2. 安装包内版本号与 tag 一致"
           echo "  3. 确认 Release 资产包含 SHA256SUMS.txt（latest.yml sha512/size 一致性已由脚本硬闸通过）"
-          echo "发布后自动更新会把该版本推给所有已装用户 —— 这一步没有反悔余地。"
+          if [ "$RELEASE_CHANNEL" = "prerelease" ]; then
+            echo "发布后只有开启「参与测试版（beta）更新」的用户会收到该预发布版本；稳定版用户不会收到。"
+            echo "灰度观察 ≥48h 无 P0/P1 回归后，再按 docs/RELEASING.md 的节奏晋升正式版。"
+          else
+            echo "发布后自动更新会把该版本推给所有已装用户 —— 这一步没有反悔余地。"
+          fi
