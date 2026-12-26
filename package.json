@@ -1,6 +1,6 @@
 {
   "name": "music-downloader",
-  "version": "1.2.1",
+  "version": "1.2.2-beta.1",
   "description": "\u591a\u5e73\u53f0\u97f3\u4e50\u4e0b\u8f7d\u5668 - \u652f\u6301\u7f51\u6613\u4e91/QQ\u97f3\u4e50/B\u7ad9/\u9177\u72d7/\u9177\u6211/\u54aa\u5495/\u6c7d\u6c34/5sing",
   "main": "dist/main/index.js",
   "scripts": {
