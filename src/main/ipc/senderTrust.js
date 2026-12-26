@@ -27,11 +27,25 @@ const fs = require('fs');
 const { fileURLToPath } = require('url');
 const { CHANNELS } = require('../../shared/ipcContract');
 
+/**
+ * @typedef {Object} FrameLike
+ * @property {string} [url]
+ * @property {FrameLike|null} [parent]
+ *
+ * @typedef {Object} WebContentsLike
+ * @property {number} [id]
+ * @property {() => boolean} [isDestroyed]
+ * @property {FrameLike} [mainFrame]
+ * @property {(event: string, cb: () => void) => void} [once]
+ */
+
 /** @type {Map<number, {surface: 'main'|'secondary'}>} webContents.id → 能力面 */
 const trusted = new Map();
 
 /** 运行期注入的 URL 判据基准（index.js 在 whenReady 里 configure 一次） */
+/** @type {string|null} */
 let appPath = null;
+/** @type {string|null} */
 let devOrigin = null;
 
 /**
@@ -48,21 +62,27 @@ function configure({ appPath: ap, devOrigin: origin } = {}) {
 
 /**
  * 登记一个可信窗口。surface 必须与契约里的能力面同名（main / secondary）。
- * @param {object} webContents
+ * @param {WebContentsLike} webContents
  * @param {'main'|'secondary'} surface
  * @returns {boolean}
  */
 function trust(webContents, surface) {
-  if (!webContents || typeof webContents.id !== 'number') return false;
+  const id = webContents && webContents.id;
+  if (typeof id !== 'number') return false;
   if (surface !== 'main' && surface !== 'secondary') return false;
-  trusted.set(webContents.id, { surface });
+  trusted.set(id, { surface });
   try {
     // 窗口销毁即摘牌（id 可能被复用，残留条目等于给新窗口发通行证）
-    webContents.once('destroyed', () => trusted.delete(webContents.id));
+    if (typeof webContents.once === 'function') {
+      webContents.once('destroyed', () => trusted.delete(id));
+    }
   } catch (_) { /* 测试替身没有事件接口 */ }
   return true;
 }
 
+/**
+ * @param {WebContentsLike|null|undefined} webContents
+ */
 function revoke(webContents) {
   if (webContents && typeof webContents.id === 'number') trusted.delete(webContents.id);
 }
@@ -71,10 +91,18 @@ function reset() {
   trusted.clear();
 }
 
+/**
+ * @param {unknown} p
+ * @returns {boolean}
+ */
 function _isAsarPath(p) {
   return /(?:^|[\\/])[^\\/]+\.asar(?:[\\/]|$)/i.test(String(p || ''));
 }
 
+/**
+ * @param {string} p
+ * @returns {string}
+ */
 function _realpathForTrust(p) {
   const resolved = path.resolve(p);
   try {
@@ -87,6 +115,10 @@ function _realpathForTrust(p) {
   }
 }
 
+/**
+ * @param {URL} u
+ * @returns {boolean}
+ */
 function _isInsideAppPath(u) {
   // 未配置包根时（例如纯逻辑单测）只按协议判定，不做路径收窄。
   if (!appPath) return true;
@@ -101,6 +133,11 @@ function _isInsideAppPath(u) {
   }
 }
 
+/**
+ * @param {unknown} rawUrl
+ * @param {'main'|'secondary'} surface
+ * @returns {boolean}
+ */
 function _urlAllowed(rawUrl, surface) {
   let u;
   try { u = new URL(String(rawUrl)); } catch (_) { return false; }
@@ -114,13 +151,14 @@ function _urlAllowed(rawUrl, surface) {
 /**
  * 校验一次 IPC 事件是否有权进入某个通道。
  *
- * @param {object} event            ipcMain 事件（需要 sender / senderFrame）
+ * @param {unknown} event ipcMain 事件（需要 sender / senderFrame）
  * @param {string} channel
  * @param {'invoke'|'send'} dir
  * @returns {{ok: boolean, reason?: string}}
  */
 function check(event, channel, dir) {
-  const sender = event && event.sender;
+  const ev = /** @type {{ sender?: WebContentsLike, senderFrame?: FrameLike|null }} */ (event || {});
+  const sender = ev.sender;
   if (!sender || typeof sender.id !== 'number') return { ok: false, reason: '无 sender' };
 
   const entry = trusted.get(sender.id);
@@ -130,7 +168,7 @@ function check(event, channel, dir) {
     return { ok: false, reason: 'sender 已销毁' };
   }
 
-  const frame = event.senderFrame;
+  const frame = ev.senderFrame;
   if (!frame) return { ok: false, reason: '无 senderFrame' };
   if (frame.parent) return { ok: false, reason: '非顶层框架' };
   if (sender.mainFrame && frame !== sender.mainFrame) {

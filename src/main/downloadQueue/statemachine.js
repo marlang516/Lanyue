@@ -25,6 +25,19 @@
  *   - 非法转换抛错，调用方决定如何处理
  */
 
+/**
+ * @typedef {Object} TransitionRecord
+ * @property {string} from
+ * @property {string} to
+ * @property {number} at
+ * @property {string|null} reason
+ *
+ * @typedef {Object} SongTask
+ * @property {string} [status]
+ * @property {TransitionRecord|null} [_lastTransition]
+ * @property {TransitionRecord[]} [_transitionHistory]
+ */
+
 const STATES = Object.freeze({
   PENDING: 'pending',
   DOWNLOADING: 'downloading',
@@ -33,6 +46,7 @@ const STATES = Object.freeze({
   CANCELLED: 'cancelled',
 });
 
+/** @type {Readonly<Record<string, readonly string[]>>} */
 const TRANSITIONS = Object.freeze({
   pending: ['downloading', 'error', 'cancelled'],
   downloading: ['done', 'error', 'pending'],
@@ -54,10 +68,10 @@ function canTransition(from, to) {
 
 /**
  * 执行状态转换
- * @param {Object} song - 任务对象
+ * @param {SongTask} song - 任务对象
  * @param {string} to - 目标状态
  * @param {string} [reason] - 转换原因（用于审计）
- * @returns {Object} 任务对象（便于链式调用）
+ * @returns {SongTask} 任务对象（便于链式调用）
  * @throws {Error} 非法转换时抛错
  */
 function transition(song, to, reason) {
@@ -75,8 +89,8 @@ function transition(song, to, reason) {
 
 /**
  * 获取转换历史
- * @param {Object} song - 任务对象
- * @returns {Array<{from, to, at, reason}>}
+ * @param {SongTask} song - 任务对象
+ * @returns {TransitionRecord[]}
  */
 function getTransitionHistory(song) {
   if (!song || !song._transitionHistory) return [];
@@ -85,7 +99,7 @@ function getTransitionHistory(song) {
 
 /**
  * 记录转换历史（内部使用）
- * @param {Object} song - 任务对象
+ * @param {SongTask} song - 任务对象
  * @param {string} from - 原状态
  * @param {string} to - 目标状态
  * @param {string} [reason] - 原因
@@ -101,10 +115,10 @@ function _recordTransition(song, from, to, reason) {
 
 /**
  * 包装 transition() 并自动记录历史
- * @param {Object} song - 任务对象
+ * @param {SongTask} song - 任务对象
  * @param {string} to - 目标状态
  * @param {string} [reason] - 原因
- * @returns {Object} 任务对象
+ * @returns {SongTask} 任务对象
  */
 function transitionWithHistory(song, to, reason) {
   const from = song.status || 'pending';

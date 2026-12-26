@@ -120,6 +120,7 @@ function redactUrl(url) {
  *
  * @param {*} value
  * @param {{depth?:number}} [opts]
+ * @returns {*}
  */
 function redactValue(value, opts = {}) {
   const depth = opts.depth || 0;
@@ -129,11 +130,13 @@ function redactValue(value, opts = {}) {
   if (t === 'number' || t === 'boolean') return value;
   if (t === 'string') return redactText(value);
   if (Array.isArray(value)) {
+    /** @type {unknown[]} */
     const head = value.slice(0, 50).map((v) => redactValue(v, { depth: depth + 1 }));
     if (value.length > 50) head.push(`…（共 ${value.length} 项）`);
     return head;
   }
   if (t === 'object') {
+    /** @type {Record<string, unknown>} */
     const out = {};
     let i = 0;
     for (const [k, v] of Object.entries(value)) {
@@ -152,6 +155,10 @@ function redactValue(value, opts = {}) {
  * 只有一份定义。正则必须是**包含**匹配而不是精确匹配：本仓真实存在的键名是
  * `mcpToken` / `webdavPass` / `refresh_token` 这类带前缀/带修饰的形态，
  * 精确匹配会把它们全部漏掉。
+ */
+/**
+ * @param {unknown} key
+ * @returns {boolean}
  */
 function isSensitiveKey(key) {
   const k = String(key).toLowerCase().replace(/[-_]/g, '');

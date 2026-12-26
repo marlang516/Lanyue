@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/main/ipc/register.js",
+    "src/main/ipc/senderTrust.js",
+    "src/main/downloadQueue/statemachine.js",
+    "src/main/downloadQueue/store.js",
+    "src/main/downloadQueue/naming.js",
+    "src/main/downloadQueue/scheduler.js",
+    "src/utils/logger.js",
+    "src/utils/redact.js"
+  ]
+}

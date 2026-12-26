@@ -41,8 +41,11 @@ const { redactText } = require('./redact');
 const _isProduction = process.env.NODE_ENV === 'production';
 
 // ── 落盘状态（全部默认关闭）─────────────────────────────
+/** @type {string|null} */
 let _logPath = null;          // 启用后的日志文件绝对路径
+/** @type {string[]} */
 let _buffer = [];             // 待写行
+/** @type {ReturnType<typeof setTimeout>|null} */
 let _flushTimer = null;
 let _enabled = false;         // 落盘开关（initLogFile 成功后为 true）
 let _disabledByError = false; // 落盘出错后停用，避免每条日志都炸一次
@@ -56,7 +59,11 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
 /** 单行长度上限：避免一条畸形日志（如巨大请求体）撑爆文件 */
 const MAX_LINE_CHARS = 4000;
 
-/** 参数 → 单行文本（对齐 console 的可读性，且永不抛错） */
+/**
+ * 参数 → 单行文本（对齐 console 的可读性，且永不抛错）
+ * @param {unknown} a
+ * @returns {string}
+ */
 function stringifyArg(a) {
   if (typeof a === 'string') return a;
   if (a instanceof Error) return a.stack || (a.name + ': ' + a.message);
@@ -72,6 +79,11 @@ function stringifyArg(a) {
   }
 }
 
+/**
+ * @param {string} level
+ * @param {unknown[]} args
+ * @returns {string}
+ */
 function formatLine(level, args) {
   const ts = new Date().toISOString();
   let text = args.map(stringifyArg).join(' ');
@@ -92,12 +104,18 @@ function formatLine(level, args) {
  *
  * 代价是一层正则；开发环境不落盘（_sink 直接 return），所以零开销。
  */
+/**
+ * @param {string} level
+ * @param {unknown[]} args
+ * @returns {string}
+ */
 function redactLine(level, args) {
   return redactText(formatLine(level, args));
 }
 
 /** 当前日志文件是否已达上限（取不到大小按未超处理，绝不因统计失败挡日志） */
 async function _needsRotate() {
+  if (!_logPath) return false;
   try {
     const st = await fsp.stat(_logPath);
     return st.size >= MAX_FILE_BYTES;
@@ -107,6 +125,7 @@ async function _needsRotate() {
 }
 
 async function _rotate() {
+  if (!_logPath) return;
   try {
     await fsp.rename(_logPath, _logPath + '.1');
   } catch (_e) {
@@ -124,10 +143,11 @@ async function _rotate() {
  * 现在改为：并发调用共享同一次排空循环，循环一直到缓冲为空才结束，
  * 任何调用方 await 到的都是「此刻已入缓冲的内容都已写出」。
  */
+/** @type {Promise<void>|null} */
 let _drainPromise = null;
 
 function _flush() {
-  if (!_enabled || _disabledByError) return Promise.resolve();
+  if (!_enabled || _disabledByError || !_logPath) return Promise.resolve();
   if (_drainPromise) return _drainPromise; // 已有排空在跑，它会带走新入的行
 
   _drainPromise = (async () => {
@@ -137,10 +157,12 @@ function _flush() {
         if (_disabledByError || !_buffer.length) break;
         const batch = _buffer.join('');
         _buffer = [];
+        const target = _logPath;
+        if (!target) break;
         try {
-          await fsp.mkdir(path.dirname(_logPath), { recursive: true });
+          await fsp.mkdir(path.dirname(target), { recursive: true });
           if (await _needsRotate()) await _rotate();
-          await fsp.appendFile(_logPath, batch, 'utf8');
+          await fsp.appendFile(target, batch, 'utf8');
         } catch (_e) {
           // 落盘失败不抛：日志系统的故障不该升级成业务故障。
           // 停用开关避免每写一条都失败一次（磁盘满/权限变更等持续态）。
@@ -168,6 +190,10 @@ function _scheduleFlush() {
  * 采集一行待落盘日志。仅在落盘启用后才做事 —— 未启用时是**零开销**的空函数，
  * 保证单测/CLI 下与从前完全一致。
  */
+/**
+ * @param {string} level
+ * @param {unknown[]} args
+ */
 function _sink(level, args) {
   if (!_enabled || _disabledByError) return;
   _buffer.push(redactLine(level, args));
@@ -179,6 +205,7 @@ function _sink(level, args) {
   _scheduleFlush();
 }
 
+/** @param {...unknown} args */
 function log(...args) {
   if (!_isProduction) {
     console.log(...args);
@@ -187,6 +214,7 @@ function log(...args) {
 }
 
 /** 信息级日志：与 log 同级别（非生产才输出） */
+/** @param {...unknown} args */
 function info(...args) {
   if (!_isProduction) {
     console.log(...args);
@@ -194,6 +222,7 @@ function info(...args) {
   _sink('info', args);
 }
 
+/** @param {...unknown} args */
 function warn(...args) {
   if (!_isProduction) {
     console.warn(...args);
@@ -201,6 +230,7 @@ function warn(...args) {
   _sink('warn', args);
 }
 
+/** @param {...unknown} args */
 function error(...args) {
   // 落盘统一走 _sink 的 redactLine；控制台此前是裸输出。生产环境用户会把
   // 终端报错整段复制进 issue，签名直链、Cookie、Bearer 都在其中（m-9）。
@@ -259,7 +289,7 @@ function flushSyncOnExit() {
     clearTimeout(_flushTimer);
     _flushTimer = null;
   }
-  if (!_enabled || _disabledByError || !_buffer.length) return true;
+  if (!_enabled || _disabledByError || !_buffer.length || !_logPath) return true;
   const batch = _buffer.join('');
   _buffer = [];
   try {

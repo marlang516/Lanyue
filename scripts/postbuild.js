@@ -99,12 +99,27 @@ function runPostbuild(options = {}) {
     const to = path.join(dist, 'renderer', page);
     if (fs.existsSync(from)) {
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      let html = fs.readFileSync(from, 'utf8');
-      if (page === 'desktop-lyric.html') {
-        html = injectCoverDustRuntime(html, src);
-        html = injectSpectrumAtmosphereRuntime(html, src);
+      fs.writeFileSync(to, fs.readFileSync(from, 'utf8'));
+      console.log(`  copied: ${path.relative(root, from)} -> ${path.relative(root, to)}`);
+    }
+  }
+
+  // 二级窗外置脚本（FR-C2）：mini-player.html / desktop-lyric.html 的脚本已从内联
+  // 外移到同目录 .js，CSP 收为 script-src 'self'。Vite 同样不处理这两个页面脚本，
+  // 由这里原样拷贝；桌面歌词页的微尘/频谱运行时仍在本文件注入（注入点从 html
+  // 挪到了 desktop-lyric.js 里，标记位置不变）。
+  const standaloneScripts = ['mini-player.js', 'desktop-lyric.js'];
+  for (const script of standaloneScripts) {
+    const from = path.join(src, 'renderer', script);
+    const to = path.join(dist, 'renderer', script);
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      let code = fs.readFileSync(from, 'utf8');
+      if (script === 'desktop-lyric.js') {
+        code = injectCoverDustRuntime(code, src);
+        code = injectSpectrumAtmosphereRuntime(code, src);
       }
-      fs.writeFileSync(to, html);
+      fs.writeFileSync(to, code);
       console.log(`  copied: ${path.relative(root, from)} -> ${path.relative(root, to)}`);
     }
   }

@@ -12,9 +12,28 @@ const { CHANNELS, normalizeArgs, ENVELOPE_KEY } = require('../../shared/ipcContr
 const logger = require('../../utils/logger');
 const senderTrust = require('./senderTrust');
 
+/** @type {Set<string>} */
 const _registered = new Set();
+/** @type {Map<string, (...args: any[]) => any>} */
 const _invokeFns = new Map(); // channel → 原始 handler（供 getInvokeHandler 主进程内复用）
 
+/** @param {unknown} e @returns {string} */
+function _errMessage(e) {
+  const o = /** @type {{ message?: unknown }} */ (e || {});
+  return o.message ? String(o.message) : String(e);
+}
+
+/** @param {unknown} e @returns {string} */
+function _errDetail(e) {
+  const o = /** @type {{ stack?: unknown, message?: unknown }} */ (e || {});
+  return String(o.stack || o.message || e);
+}
+
+/**
+ * @param {string} channel
+ * @param {'invoke'|'send'} dir
+ * @returns {{ invoke?: string[], send?: string[], receive?: string[], args?: unknown[] }}
+ */
 function _entry(channel, dir) {
   const e = CHANNELS[channel];
   if (!e || !(e[dir] || []).length) {
@@ -27,11 +46,17 @@ function _entry(channel, dir) {
  * 传输层信封：成功 {env,ok:true,data}，抛错 {env,ok:false,error}（消息文本）。
  * preload 解包还原后渲染层拿到的值/拒绝语义与迁移前一致（见 test/ipc-envelope）。
  * 参数校验失败历史上是 resolved 的 {error,fatal:true}，作为 data 原样入包，不改语义。
+ * @param {unknown} result
+ * @returns {Record<string, unknown>}
  */
 function _envelope(result) {
   return { [ENVELOPE_KEY]: 1, ok: true, data: result };
 }
 
+/**
+ * @param {string} channel
+ * @param {(...args: any[]) => any} fn 动态 handler 边界：参数已由契约 normalizeArgs 校验
+ */
 function handle(channel, fn) {
   _entry(channel, 'invoke');
   ipcMain.handle(channel, async (event, ...raw) => {
@@ -48,10 +73,10 @@ function handle(channel, fn) {
       return _envelope({ error: r.error, fatal: true });
     }
     try {
-      return _envelope(await fn(event, ...r.args));
+      return _envelope(await fn(event, ...(r.args || [])));
     } catch (e) {
-      logger.error(`[ipc] invoke 通道 handler 失败 (${channel}):`, (e && e.stack) || (e && e.message) || e);
-      return { [ENVELOPE_KEY]: 1, ok: false, error: (e && e.message) || String(e) };
+      logger.error(`[ipc] invoke 通道 handler 失败 (${channel}):`, _errDetail(e));
+      return { [ENVELOPE_KEY]: 1, ok: false, error: _errMessage(e) };
     }
   });
   _registered.add(channel);
@@ -70,6 +95,10 @@ function handle(channel, fn) {
  * 注意：不做「失败静默」—— 一律走 logger.error（生产环境也输出）。
  * 被吞掉的异常等于把 bug 藏起来，那比崩溃更难查。
  */
+/**
+ * @param {string} channel
+ * @param {(...args: any[]) => any} fn 动态 handler 边界：参数已由契约 normalizeArgs 校验
+ */
 function on(channel, fn) {
   _entry(channel, 'send');
   ipcMain.on(channel, (event, ...raw) => {
@@ -84,14 +113,14 @@ function on(channel, fn) {
       return;
     }
     try {
-      const ret = fn(event, ...r.args);
-      if (ret && typeof ret.then === 'function') {
-        ret.then(undefined, (e) => {
-          logger.error(`[ipc] send 通道 handler 异步失败 (${channel}):`, (e && e.message) || e);
+      const ret = fn(event, ...(r.args || []));
+      if (ret && typeof (/** @type {{ then?: unknown }} */ (ret)).then === 'function') {
+        /** @type {Promise<unknown>} */ (ret).then(undefined, (e) => {
+          logger.error(`[ipc] send 通道 handler 异步失败 (${channel}):`, _errMessage(e));
         });
       }
     } catch (e) {
-      logger.error(`[ipc] send 通道 handler 同步失败 (${channel}):`, (e && e.message) || e);
+      logger.error(`[ipc] send 通道 handler 同步失败 (${channel}):`, _errMessage(e));
     }
   });
   _registered.add(channel);
@@ -118,6 +147,10 @@ function assertContractCoverage() {
  * 主进程内直接调用某个已注册 invoke handler（不经 ipcMain）。
  * 目前唯一用户是 MCP：外部 Agent 触发的调用与渲染层走同一实现、同一契约校验。
  * 返回的函数签名与 ipcMain 包装前一致：fn(event, ...规范化参数)，调用方自备 event 替身。
+ */
+/**
+ * @param {string} channel
+ * @returns {((...args: any[]) => any) | null}
  */
 function getInvokeHandler(channel) {
   return _invokeFns.get(channel) || null;

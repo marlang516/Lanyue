@@ -8,7 +8,9 @@ import {
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
+  saveWebdav, syncWebdav, runSourceProbe,
 } from '../stores/settings';
+import { platformName } from '../core/format';
 import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
 import { player } from '../stores/player';
@@ -63,6 +65,13 @@ function maskCookie(raw: string | undefined): string {
   if (s.length <= 10) return '••••';
   return `${s.slice(0, 6)}…${s.slice(-4)}`;
 }
+
+/** WebDAV 上次同步时间：按当前界面语言格式化，从未同步时显示词条 */
+const webdavLastSyncText = computed(() => (
+  settings.webdav.lastSyncAt
+    ? new Date(settings.webdav.lastSyncAt).toLocaleString(ui.lang === 'en' ? 'en-US' : 'zh-CN')
+    : t('settings.advanced.webdavNeverSynced')
+));
 
 /** 音量滑杆：取值按 HTMLInputElement 收窄 */
 function onVolumeInput(e: Event) {
@@ -275,6 +284,25 @@ function onVolumeInput(e: Event) {
         <h3>{{ t('settings.accounts.cookieTitle') }}</h3>
         <p class="hint">{{ t('settings.accounts.cookieHint') }}</p>
 
+        <!-- 源可用性实测（R-06）：主动探测入口 + 逐源结果 -->
+        <div class="group">
+          <h4>{{ t('settings.accounts.probeTitle') }}</h4>
+          <p class="hint">{{ t('settings.accounts.probeHint') }}</p>
+          <div class="row">
+            <button class="ly-btn" :disabled="settings.probeBusy" @click="runSourceProbe">
+              <Icon name="refresh" :size="14" :class="{ spin: settings.probeBusy }" />
+              {{ settings.probeBusy ? t('settings.accounts.probeRunning') : t('settings.accounts.probeRun') }}
+            </button>
+          </div>
+          <div v-if="settings.probeResults.length" class="row wrap">
+            <span
+              v-for="p in settings.probeResults" :key="p.source"
+              class="ly-tag" :class="p.ok ? 'ly-tag-ok' : 'ly-tag-danger'"
+            >{{ platformName(p.source) }} · {{ p.ok ? t('settings.accounts.probeOk') : t('settings.accounts.probeFail') }}</span>
+          </div>
+          <p v-if="settings.probeMsg" class="hint">{{ settings.probeMsg }}</p>
+        </div>
+
         <div class="accounts">
           <div v-for="p in settings.platforms" :key="p.id" class="acc">
             <div class="acc-head">
@@ -316,6 +344,53 @@ function onVolumeInput(e: Event) {
             </button>
           </div>
           <p class="hint">{{ t('settings.advanced.exportHint') }}</p>
+        </div>
+
+        <!-- WebDAV 云同步配置面（R-05）：地址/账号/密码 + 明文 HTTP 授权开关 + 立即同步 -->
+        <div class="group">
+          <h4>{{ t('settings.advanced.webdavTitle') }}</h4>
+          <p class="hint">{{ t('settings.advanced.webdavHint') }}</p>
+          <div class="wd-form">
+            <input
+              v-model="settings.webdav.url" class="ly-input" type="url" spellcheck="false"
+              :placeholder="t('settings.advanced.webdavUrl')" :aria-label="t('settings.advanced.webdavUrl')"
+            />
+            <input
+              v-model="settings.webdav.user" class="ly-input" type="text" spellcheck="false" autocomplete="username"
+              :placeholder="t('settings.advanced.webdavUser')" :aria-label="t('settings.advanced.webdavUser')"
+            />
+            <input
+              v-model="settings.webdav.passDraft" class="ly-input" type="password" autocomplete="current-password"
+              :placeholder="settings.webdav.hasPass ? t('settings.advanced.webdavPassSaved') : t('settings.advanced.webdavPass')"
+              :aria-label="t('settings.advanced.webdavPass')"
+            />
+          </div>
+          <div class="row wd-row">
+            <span class="wd-lab">{{ t('settings.advanced.webdavAllowInsecure') }}</span>
+            <div class="ly-seg toggle" role="group" :aria-label="t('settings.advanced.webdavAllowInsecure')">
+              <button
+                :class="{ on: !settings.webdav.allowInsecure }"
+                :aria-pressed="!settings.webdav.allowInsecure"
+                @click="settings.webdav.allowInsecure = false"
+              >{{ t('settings.playback.off') }}</button>
+              <button
+                :class="{ on: settings.webdav.allowInsecure }"
+                :aria-pressed="settings.webdav.allowInsecure"
+                @click="settings.webdav.allowInsecure = true"
+              >{{ t('settings.playback.on') }}</button>
+            </div>
+          </div>
+          <p class="hint">{{ t('settings.advanced.webdavAllowInsecureHint') }}</p>
+          <div class="row">
+            <button class="ly-btn ly-btn-primary" :disabled="!!settings.webdavBusy" @click="saveWebdav">
+              {{ t('settings.advanced.webdavSave') }}
+            </button>
+            <button class="ly-btn" :disabled="!!settings.webdavBusy || !settings.webdav.url" @click="syncWebdav">
+              {{ settings.webdavBusy === 'sync' ? t('settings.advanced.webdavSyncing') : t('settings.advanced.webdavSyncNow') }}
+            </button>
+          </div>
+          <p class="hint">{{ t('settings.advanced.webdavLastSync', { at: webdavLastSyncText }) }}</p>
+          <p v-if="settings.webdavMsg" class="hint">{{ settings.webdavMsg }}</p>
         </div>
 
         <div class="group">
@@ -428,6 +503,9 @@ function onVolumeInput(e: Event) {
 .group h4 { font-size: var(--fs-sm); font-weight: var(--fw-bold); margin-bottom: var(--sp-3); }
 .row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .row.wrap { flex-wrap: wrap; }
+.wd-form { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 520px; margin-bottom: var(--sp-3); }
+.wd-row { margin-bottom: var(--sp-1); }
+.wd-lab { font-size: var(--fs-xs); color: var(--ink-2); }
 .row.sl { max-width: 420px; }
 .row.sl input { flex: 1; accent-color: var(--au-1); }
 .val { min-width: 52px; text-align: center; font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }

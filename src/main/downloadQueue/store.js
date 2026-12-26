@@ -38,6 +38,7 @@ const MAX_DONE_RETAINED = 200;
  */
 function createStore({ maxDoneRetained = MAX_DONE_RETAINED } = {}) {
   /** 队列的物理存储。唯一 owner 就是这份绑定，数组身份即契约。 */
+  /** @type {Array<{ status?: string }>} */
   const rows = [];
 
   /** 返回队列活数组（同一引用，调用方可直接 push/splice）。 */

@@ -374,6 +374,9 @@ const METHODS = {
   exportAllData: 'export-all-data',
   exportDiagnostics: 'export-diagnostics',
   importAllData: 'import-all-data',
+  cloudSyncConfigGet: 'cloud-sync-config-get',
+  cloudSyncConfigSet: 'cloud-sync-config-set',
+  cloudSyncNow: 'cloud-sync-now',
   // 更新
   checkForUpdate: 'check-for-update',
   downloadUpdate: 'download-update',

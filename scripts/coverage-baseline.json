@@ -1,0 +1,14 @@
+{
+  "generatedAt": "2026-12-26",
+  "measuredCommand": "node --test --test-concurrency=4 --experimental-test-coverage --test-coverage-include=src/** test/*.test.js test/!(quarantine)/**/*.test.js",
+  "measuredOverallLine": 75.61,
+  "overallLineMin": 75,
+  "coreLineMin": 90,
+  "coreFiles": [
+    "urlGuard.js",
+    "webdavGrants.js",
+    "dataMigration.js",
+    "crossSourceAggregate.js",
+    "ipcContract.js"
+  ]
+}

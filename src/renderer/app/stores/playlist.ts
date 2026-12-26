@@ -29,6 +29,17 @@ interface PlaylistsState {
   selected: Set<string>;
   trashMode: boolean;
   trash: UserPlaylist[];
+  /** 跨源「我的歌」聚合视图（R-07）：收藏歌单专用的同曲合并展示 */
+  aggregate: AggregateState;
+}
+
+export interface AggregateState {
+  active: boolean;
+  loading: boolean;
+  songs: Song[];
+  stats: Record<string, unknown> | null;
+  failed: string[];
+  error: string;
 }
 
 export const playlists = reactive<PlaylistsState>({
@@ -42,6 +53,14 @@ export const playlists = reactive<PlaylistsState>({
   selected: new Set<string>(),
   trashMode: false,
   trash: [],
+  aggregate: {
+    active: false,
+    loading: false,
+    songs: [],
+    stats: null,
+    failed: [],
+    error: '',
+  },
 });
 
 export const activePlaylist: ComputedRef<UserPlaylist | null> = computed(
@@ -99,7 +118,19 @@ export async function loadPlaylists(): Promise<void> {
 export async function loadTrash(): Promise<void> {
   try {
     const list = await call<UserPlaylist[]>('getUserPlaylists', { trash: true });
-    playlists.trash = Array.isArray(list) ? list : [];
+    // 主进程 trashView 的原样结构是 [{ playlist, deletedAt, daysLeft }]（嵌套不摊平）：
+    // 渲染层的回收站行按摊平后的 UserPlaylist 读取（item.name / item.songs / item.daysLeft），
+    // 这里做一次显式摊平，避免「删除进回收站后界面显示空白歌单」。
+    playlists.trash = (Array.isArray(list) ? list : []).map((raw) => {
+      const entry = raw as unknown as { playlist?: UserPlaylist; daysLeft?: unknown };
+      if (entry && entry.playlist && typeof entry.playlist === 'object') {
+        return {
+          ...entry.playlist,
+          daysLeft: typeof entry.daysLeft === 'number' ? entry.daysLeft : null,
+        };
+      }
+      return raw;
+    });
   } catch (_e) {
     playlists.trash = [];
   }
@@ -110,6 +141,38 @@ export function selectPlaylist(id: string): void {
   playlists.selected.clear();
   playlists.batchMode = false;
   playlists.trashMode = false;
+  playlists.aggregate.active = false;
+}
+
+/* ── 跨源「我的歌」聚合视图（R-07）────────────────────────── */
+
+/** 切换收藏歌单的跨源合并视图；首次打开时向主进程要聚合结果 */
+export async function toggleAggregateFavorites(): Promise<void> {
+  if (playlists.activeId !== FAVORITES_ID) return;
+  if (playlists.aggregate.active) {
+    playlists.aggregate.active = false;
+    return;
+  }
+  await loadAggregateFavorites();
+}
+
+export async function loadAggregateFavorites(): Promise<void> {
+  if (playlists.aggregate.loading) return;
+  playlists.aggregate.loading = true;
+  playlists.aggregate.error = '';
+  try {
+    const r = await call<Record<string, unknown>>('aggregateCrossSource', { markDuplicates: true, orderMerged: true });
+    const rawSongs = r && Array.isArray(r.songs) ? (r.songs as SongLike[]) : [];
+    playlists.aggregate.songs = rawSongs.map(normalizeSong).filter((s): s is Song => s !== null);
+    playlists.aggregate.stats = r && typeof r.stats === 'object' ? (r.stats as Record<string, unknown>) : null;
+    playlists.aggregate.failed = r && Array.isArray(r.failed) ? (r.failed as unknown[]).map(String) : [];
+    playlists.aggregate.active = true;
+  } catch (e) {
+    playlists.aggregate.error = errText(e, t('pl.aggregateFailed'));
+    playlists.aggregate.active = false;
+  } finally {
+    playlists.aggregate.loading = false;
+  }
 }
 
 export async function createPlaylist(): Promise<void> {

@@ -106,7 +106,7 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   assert.strictEqual(MAIN_RECEIVE.size, 23); // 阶段 1 摘掉 2 条（subscriptions-updated / convert-audio-progress），阶段 1b 再摘掉 1 条（sleep-timer：睡眠定时随旧层一起放弃）
   assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 94); // 2026-12-24：+exportDiagnostics；+getUpdateChannel / +setUpdateChannel（FR-C3）
+  assert.strictEqual(Object.keys(METHODS).length, 97); // 2026-12-24：+exportDiagnostics；+getUpdateChannel/+setUpdateChannel（FR-C3）；+cloudSyncConfigGet/Set/+cloudSyncNow（FR-G1 R-05）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {
@@ -557,10 +557,6 @@ test('主进程窗口创建处都注入 additionalArguments（漏注入=preload 
 // 二级窗口 miniAPI 直接访问。新增通道若漏声明到 METHODS/EVENTS 且未
 // 加入本白名单，测试失败，逼迫改动者过目契约。
 const UNMAPPED_ALLOWLIST = new Set([
-  // 云同步：渲染层通过 ipcRenderer.invoke 字面通道调用，无 musicAPI 语法糖
-  'cloud-sync-config-get',
-  'cloud-sync-config-set',
-  'cloud-sync-now',
   // MCP 本地服务：设置页/调试面板直接 invoke，无 musicAPI 语法糖
   'mcp-status',
   'mcp-set-config',
@@ -615,10 +611,12 @@ test('未映射通道必须在显式豁免白名单中（新增通道漏声明�
   );
 
   // 数量钉死：意外增删即失败
+  // 20 → 17：cloud-sync-config-get / cloud-sync-config-set / cloud-sync-now 在 R-05
+  // 恢复 WebDAV 设置面板后有了渲染层调用点与 METHODS 映射，按规则移出豁免白名单。
   // 25 → 21：应用内 AI 助手（3 条）与 AI 智能歌单（1 条）这 4 条通道随对应功能整体删除，
   // 契约里已不存在，白名单里留着就是「豁免了一个不存在的通道」。
   // 21 → 20：sleep-timer 随旧渲染层整层删除下线（契约里已不存在），
   // 白名单里同样要跟着删 —— 豁免一个不存在的通道等于给幽灵开口子。
-  assert.strictEqual(unmapped.length, 20, `未映射通道数量应为 20，实际 ${unmapped.length}: ${unmapped.join(', ')}`);
-  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 20);
+  assert.strictEqual(unmapped.length, 17, `未映射通道数量应为 17，实际 ${unmapped.length}: ${unmapped.join(', ')}`);
+  assert.strictEqual(UNMAPPED_ALLOWLIST.size, 17);
 });

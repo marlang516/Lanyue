@@ -295,7 +295,8 @@ test('投射打开时主窗口不是第二份全价舞台', async () => {
 test('主窗口舞台和全屏歌词在投射时走便宜档，桌面页仍是原来的歌词窗', () => {
   const disc = read('src/renderer/app/views/DiscoverView.vue');
   const pane = read('src/renderer/app/components/player/LyricsPane.vue');
-  const desk = read('src/renderer/desktop-lyric.html');
+  // FR-C2 后脚本外置：页面 + 脚本合并审阅
+  const desk = read('src/renderer/desktop-lyric.html') + '\n' + read('src/renderer/desktop-lyric.js');
   const bar = read('src/renderer/app/components/player/PlayerBar.vue');
 
   assert.match(disc, /mainStageRenderPlan/);
@@ -336,7 +337,7 @@ test('歌词条锁定 = 正文穿透（移动仍转发），解锁 = 整窗可�
   ipcHandlers.get('desktop-lyric-lock')(event, false);
   assert.equal(win.ignoreMouse, false, '解锁后整窗要能点、能拖');
 
-  const desk = read('src/renderer/desktop-lyric.html');
+  const desk = read('src/renderer/desktop-lyric.html') + '\n' + read('src/renderer/desktop-lyric.js');
   assert.match(desk, /let locked = false;\s*\/\/ 锁定 = 正文穿透/);
   assert.match(desk, /if \(locked\) window\.miniAPI\.send\('desktop-lyric-set-ignore-mouse', true\)/);
 });
