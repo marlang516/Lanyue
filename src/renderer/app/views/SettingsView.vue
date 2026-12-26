@@ -7,6 +7,7 @@ import {
   toggleCookieEditor, saveCookie, verifyCookie, clearCookie, openLogin,
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
+  changeBetaUpdates,
 } from '../stores/settings';
 import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
@@ -375,6 +376,24 @@ function onVolumeInput(e: Event) {
           <div class="row wrap">
             <span v-for="p in settings.platforms" :key="p.id" class="ly-tag">{{ p.name }}</span>
           </div>
+        </div>
+        <!-- 参与测试版（beta）更新通道（FR-C3）：默认关，稳定通道永不收 pre-release -->
+        <div class="group">
+          <h4>{{ t('settings.about.betaTitle') }}</h4>
+          <p class="hint">{{ t('settings.about.betaHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.about.betaTitle')">
+            <button
+              :class="{ on: !settings.betaUpdatesEnabled }"
+              :aria-pressed="!settings.betaUpdatesEnabled"
+              @click="changeBetaUpdates(false)"
+            >{{ t('settings.playback.off') }}</button>
+            <button
+              :class="{ on: settings.betaUpdatesEnabled }"
+              :aria-pressed="settings.betaUpdatesEnabled"
+              @click="changeBetaUpdates(true)"
+            >{{ t('settings.playback.on') }}</button>
+          </div>
+          <p v-if="settings.channelMsg" class="hint">{{ settings.channelMsg }}</p>
         </div>
         <div class="group">
           <h4>{{ t('settings.about.thanks') }}</h4>

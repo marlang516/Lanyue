@@ -19,7 +19,7 @@ const { redactText, redactValue, isSensitiveKey } = require('./redact');
 const SAFE_PREF_SUMMARY_KEYS = Object.freeze([
   'theme', 'language', 'quality', 'playerVolume', 'playbackRate', 'lyricOffset',
   'crossfadeMs', 'singleSourceHandoff', 'coverParticles', 'spectrumAtmosphere',
-  'heartbeatEnabled', 'concurrency', 'maxAttempts', 'speedLimit', 'notifications',
+  'heartbeatEnabled', 'betaUpdatesEnabled', 'concurrency', 'maxAttempts', 'speedLimit', 'notifications',
   'crossSourceAutoFallback', 'clipboardWatch', 'eqBypass',
 ]);
 

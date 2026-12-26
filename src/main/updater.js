@@ -11,9 +11,11 @@
 const { autoUpdater } = require('electron-updater');
 const { handle } = require('./ipc/register');
 const logger = require('../utils/logger');
+const prefs = require('../utils/prefs');
 const { withRetry } = require('../utils/retry');
 const { getMirrorFeeds, useMirrorFeed, getReleasesPageUrl } = require('./updateMirror');
 const { describeUpdateError, shouldReportEventError, isNetworkFailure } = require('./updateError');
+const { BETA_PREF_KEY, resolveUpdateChannel, applyUpdateChannel } = require('./updateChannel');
 
 // ── 配置 ──────────────────────────────────────────────
 // 更新源固定为本仓库 GitHub Releases，但**不在这里写 URL**。
@@ -244,6 +246,10 @@ async function tryMirrorFeeds(label) {
     try {
       logger.warn(`[Updater] ${label}：直连失败，尝试镜像源 ${i + 1}/${feeds.length}`);
       useMirrorFeed(autoUpdater, feeds[i]);
+      // useMirrorFeed 内部给 autoUpdater.channel 赋值，其 setter 会把 allowDowngrade
+      // 改成 true —— 但「切回稳定通道不自动降级安装」是硬约束（FR-C3），
+      // 所以在镜像切换之后立刻把它按回来，不让兜底路径把降级保护洗掉。
+      autoUpdater.allowDowngrade = false;
       _mirrorTried = true;
       await autoUpdater.checkForUpdates();
       return true;
@@ -262,12 +268,85 @@ async function tryMirrorFeeds(label) {
   return false;
 }
 
+// ── Beta 更新通道（FR-C3）───────────────────────────────
+// 稳定用户永远走稳定通道；只有用户在「设置 → 关于」明确打开「参与测试版（beta）
+// 更新」后，主进程才把 allowPrerelease 置 true。开关状态持久化在 prefs.json 的
+// betaUpdatesEnabled 键，属于可携偏好（不含凭证/本机路径，备份导出导入两侧可过）。
+//
+// 当前版本号优先取 autoUpdater 已解析的 currentVersion（semver 对象），
+// 其次取 electron app.getVersion()；测试环境下两者都可能缺，缺了不影响开关落定。
+function readCurrentVersion() {
+  try {
+    const v = autoUpdater.currentVersion;
+    if (typeof v === 'string' && v) return v;
+    if (v && typeof v.version === 'string' && v.version) return v.version;
+  } catch (_e) { /* 读不到就退回 app 版本 */ }
+  try {
+    const { app } = require('electron');
+    if (app && typeof app.getVersion === 'function') return String(app.getVersion() || '');
+  } catch (_e) { /* 无 electron app（测试）不影响通道开关 */ }
+  return '';
+}
+
+function readBetaPref() {
+  try {
+    return prefs.get(BETA_PREF_KEY, false) === true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+/**
+ * 按偏好把通道开关重新落定到 autoUpdater。
+ * 每次检查前都调用（见 check-for-update 与 initUpdater）：镜像兜底等路径会经
+ * channel setter 把 allowDowngrade 改成 true，只在切换开关时设置一次会被洗掉。
+ */
+function applyChannelFromPrefs() {
+  return applyUpdateChannel(autoUpdater, {
+    betaOptIn: readBetaPref(),
+    currentVersion: readCurrentVersion(),
+  });
+}
+
 // ── IPC 端点（直连失败自动落镜像）──────────────────────
+handle('get-update-channel', () => {
+  const state = resolveUpdateChannel({
+    betaOptIn: readBetaPref(),
+    currentVersion: readCurrentVersion(),
+  });
+  return {
+    beta: state.beta,
+    allowPrerelease: state.allowPrerelease,
+    allowDowngrade: state.allowDowngrade,
+    currentIsPrerelease: state.currentIsPrerelease,
+  };
+});
+
+handle('set-update-channel', (_, beta) => {
+  const want = beta === true;
+  prefs.set(BETA_PREF_KEY, want);
+  const state = applyUpdateChannel(autoUpdater, {
+    betaOptIn: want,
+    currentVersion: readCurrentVersion(),
+  });
+  logger.log(`[Updater] 更新通道：beta=${state.beta} allowPrerelease=${state.allowPrerelease} allowDowngrade=${state.allowDowngrade}`);
+  return {
+    success: true,
+    beta: state.beta,
+    allowPrerelease: state.allowPrerelease,
+    allowDowngrade: state.allowDowngrade,
+    currentIsPrerelease: state.currentIsPrerelease,
+  };
+});
+
 handle('check-for-update', async () => {
   _userInitiated = true;
   _flowInFlight = true;
   _mirrorTried = false;
   _mirrorBlocked = false;
+  // 本轮检查的通道开关必须按当前偏好重新落定：一次镜像兜底或外部改写后，
+  // allowDowngrade 可能已被置 true，不能等到下次切换开关才纠正。
+  applyChannelFromPrefs();
   try {
     try {
       await checkForUpdatesWithRetry();
@@ -344,6 +423,8 @@ function initUpdater() {
     logger.log('[Updater] app-update.yml 缺失（开发/冒烟包），跳过自动更新检查');
     return;
   }
+  // 启动静默自检前先把用户选的通道落定（默认稳定通道 allowPrerelease=false）
+  applyChannelFromPrefs();
   checkForUpdatesWithRetry().catch((err) => {
     logger.warn('[Updater] Initial check failed:', err.message);
   });

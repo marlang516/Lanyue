@@ -227,6 +227,10 @@ const CHANNELS = {
   'check-for-update':   { invoke: MAIN },
   'download-update':    { invoke: MAIN },
   'restart-and-install':{ invoke: MAIN },
+  // Beta 更新通道（FR-C3）：读/写「参与测试版（beta）更新」开关，主进程据此落定
+  // autoUpdater.allowPrerelease；allowDowngrade 恒 false（切回稳定不自动降级）。
+  'get-update-channel':  { invoke: MAIN },
+  'set-update-channel':  { invoke: MAIN, args: [['beta', t.bool()]] },
 
   // ── 渲染层 → 主进程（send 单向） ──────────────────
   'window-minimize': { send: MAIN },
@@ -374,6 +378,8 @@ const METHODS = {
   checkForUpdate: 'check-for-update',
   downloadUpdate: 'download-update',
   restartAndInstall: 'restart-and-install',
+  getUpdateChannel: 'get-update-channel',
+  setUpdateChannel: 'set-update-channel',
   // mini / 歌词 / 托盘
   openMiniPlayer: 'open-mini-player',
   syncMiniPlayer: 'mini-player-update',

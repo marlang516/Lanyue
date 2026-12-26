@@ -45,6 +45,7 @@ export interface BridgeMethods {
   "getSingerSongs": (singerMid?: string, limit?: number, platform?: string) => Promise<unknown>;
   "getSongByLink": (text?: string) => Promise<unknown>;
   "getSourceHealth": () => Promise<unknown>;
+  "getUpdateChannel": () => Promise<unknown>;
   "getUserPlaylists": () => Promise<unknown>;
   "getVersion": () => Promise<unknown>;
   "importAllData": () => Promise<unknown>;
@@ -83,6 +84,7 @@ export interface BridgeMethods {
   "setPref": (key?: string, value?: unknown) => Promise<unknown>;
   "setQueuePaused": (paused?: boolean) => Promise<unknown>;
   "setSearchHistory": (history?: unknown[]) => Promise<unknown>;
+  "setUpdateChannel": (beta?: boolean) => Promise<unknown>;
   "syncDesktopLyric": (data?: unknown) => Promise<unknown>;
   "syncMiniPlayer": (data?: unknown) => Promise<unknown>;
   "systemPower": (action?: "shutdown" | "sleep" | "quit") => Promise<unknown>;
