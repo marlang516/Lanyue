@@ -168,6 +168,39 @@ git push origin HEAD:main --follow-tags      # 本地当前分支 → origin/mai
 
 **Publish 之后自动更新会立刻把这个版本推给所有已装用户，没有反悔余地。**
 
+### 复核记录：来源证明的本地验证（FR-C1）
+
+上面第 3 条不是「建议做」，是**发版前必做**。留一份实测记录作为口径基准，后续每版照此复跑：
+
+| 项 | 值 |
+|---|---|
+| 复核日期 | 2026-12-28 |
+| 版本 / tag | `1.2.2-beta.1` / `v1.2.2-beta.1`（GitHub pre-release） |
+| 被验产物 | `Lanyue-Setup-1.2.2-beta.1.exe`（139,856,287 字节） |
+| 产物 SHA256 | `701287e43a7fc4ef1d77417129d0b9814645975127d55646462a7031c6ddc110`（与 `SHA256SUMS.txt` 逐字相同） |
+| 命令 | `gh attestation verify <安装包.exe> --repo marlang516/Lanyue --signer-workflow marlang516/Lanyue/.github/workflows/release.yml --source-ref refs/tags/v1.2.2-beta.1` |
+| 结果 | 退出码 0，命中 1 份 attestation |
+| 断言内容 | 谓词 `https://slsa.dev/provenance/v1`；签名 workflow `release.yml`；ref `refs/tags/v1.2.2-beta.1`；来源 commit `856fa1424a9f561f46c3646bce2de119d11a710d`（与该 tag 剥离后的 commit 一致） |
+| 否定对照 | 对未参与构建的发布资产执行同一命令 → 退出码 1（`404 Not Found`），确认验证器不是「一律放行」 |
+
+两个操作坑，下版别再踩：
+
+- **下载走 `gh release download` 会被限速**（实测约 60 KB/s，140 MB 的包十几分钟也下不完）。
+  改用资产 API 拉，速度可到 8 MB/s：
+
+  ```bash
+  ASSET=$(gh api repos/marlang516/Lanyue/releases/tags/v1.2.2-beta.1 \
+    --jq '.assets[] | select(.name=="Lanyue-Setup-1.2.2-beta.1.exe") | .id')
+  curl -sSL -H "Authorization: token $(gh auth token)" \
+    -H "Accept: application/octet-stream" \
+    -o Lanyue-Setup-1.2.2-beta.1.exe \
+    "https://api.github.com/repos/marlang516/Lanyue/releases/assets/$ASSET"
+  ```
+
+- **别把 `gh attestation verify` 的静默当成失败**：默认输出在部分终端（非 TTY、
+  重定向）下会被吞掉，看起来「什么都没有」。判据以**退出码**为准，需要留证就加
+  `--format json` 把断言落盘。
+
 ### 发布后：用户报崩溃时怎么处理（FR-E2）
 
 崩溃转储**只在用户本机**，不会上传：
