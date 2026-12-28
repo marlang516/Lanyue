@@ -210,7 +210,11 @@ test('接线守卫：package.json / 巡检工作流 / 台账 / 文档四处对�
   const ledger = JSON.parse(read('docs/process/RELEASE-LEDGER.json'));
   assert.equal(ledger.schema, 1);
   assert.ok(Array.isArray(ledger.entries) && ledger.entries.length >= 1);
-  assert.equal(ledger.entries[0].outcome, 'observing', '首条登记为观察中，不得预先写成 promoted');
+  assert.equal(ledger.entries[0].outcome, 'promoted', '首条 1.2.2 已走通 48h 灰度并晋升 stable');
+  assert.ok(ledger.entries[0].stablePublishedAt, '已晋升必须回填 stable 发布时间');
+  assert.ok(Number(ledger.entries[0].observedHours) >= 48, '观察小时数不得小于 48h');
+  assert.equal(Number(ledger.entries[0].p0p1Count), 0);
+  assert.equal(Number(ledger.entries[0].rollbackCount), 0);
   assert.ok(ledger.quarantinePatrol && ledger.quarantinePatrol.command);
   const releasing = read('docs/RELEASING.md');
   assert.match(releasing, /G-P3/);

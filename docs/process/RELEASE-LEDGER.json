@@ -6,13 +6,13 @@
       "version": "1.2.2",
       "betaTag": "v1.2.2-beta.1",
       "betaPublishedAt": "2026-12-26T07:52:40Z",
-      "stablePublishedAt": null,
-      "observedHours": null,
+      "stablePublishedAt": "2026-12-28T08:10:58Z",
+      "observedHours": 48.0,
       "p0p1Count": 0,
       "rollbackCount": 0,
-      "outcome": "observing",
-      "at": "2026-12-26T07:52:40Z",
-      "reason": "beta 灰度观察中；48h 届满且无 P0/P1、无回滚后由主理人拍板晋升 stable，再回填本条"
+      "outcome": "promoted",
+      "at": "2026-12-28T08:10:58Z",
+      "reason": "48h 灰度观察通过（0 P0/P1、0 回滚），PR #87 晋升 stable，Release run 52252435759 全绿，Publish 后 releases/latest=v1.2.2；Setup SHA256 d17b7fbb7fe520657bec6bf9257c825058cb5e04771c6a0435dc6378ddd75dd1 与 SLSA attestation（refs/tags/v1.2.2 / 41286fc）复核通过"
     }
   ],
   "quarantinePatrol": {
