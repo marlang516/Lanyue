@@ -1,0 +1,12 @@
+{
+  "queue": [
+    { "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦", "album": "叶惠美", "duration": 269 },
+    { "id": "1003", "source": "netease", "title": "起风了", "artist": "买辣椒也用券", "album": "起风了", "duration": 325 },
+    { "id": "4001", "source": "netease", "title": "示例曲目 B", "artist": "示例歌手", "album": "", "duration": 210 }
+  ],
+  "playIdx": 2,
+  "progressSec": 12,
+  "loopMode": 1,
+  "isShuffled": true,
+  "updatedAt": 1732500000000
+}

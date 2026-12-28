@@ -1,0 +1,67 @@
+{
+  "prefsVersion": 1,
+  "eqPreset": "rock",
+  "eqGains": [1.2, 1, 0.8, 1, 1.1],
+  "aiMusicApiKey": "<redacted-v1.1.6-secret>",
+  "saveDir": "D:\\Music\\Lanyue",
+  "localDirPath": "D:\\Music\\Local",
+  "downloadTemplates": [
+    { "id": "tpl-1", "name": "无损", "quality": "flac", "pathTemplate": "{artist}/{title}" },
+    { "id": "tpl-2", "name": "标准", "quality": "mp3", "pathTemplate": "{title}" }
+  ],
+  "userPlaylists": [
+    {
+      "id": "favorites",
+      "name": "收藏",
+      "desc": "红心收藏的歌曲",
+      "system": true,
+      "createdAt": 1732000000000,
+      "updatedAt": 1732500000000,
+      "songs": [
+        { "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦", "album": "叶惠美", "duration": 269 },
+        { "id": "1002", "source": "qq", "title": "稻香", "artist": "周杰伦", "album": "魔杰座", "duration": 223 },
+        { "id": "1003", "source": "netease", "title": "起风了", "artist": "买辣椒也用券", "album": "起风了", "duration": 325 },
+        { "id": "2001", "source": "netease", "title": "夜空中最亮的星", "artist": "逃跑计划", "album": "世界", "duration": 252 },
+        { "id": "2002", "source": "kugou", "title": "平凡之路", "artist": "朴树", "album": "猎户星座", "duration": 302 }
+      ]
+    },
+    {
+      "id": "pl-101",
+      "name": "通勤路上",
+      "desc": "",
+      "createdAt": 1732010000000,
+      "updatedAt": 1732050000000,
+      "songs": [
+        { "id": "2001", "source": "netease", "title": "夜空中最亮的星", "artist": "逃跑计划", "album": "世界", "duration": 252 }
+      ]
+    },
+    {
+      "id": "pl-102",
+      "name": "深夜单曲",
+      "desc": "",
+      "createdAt": 1732020000000,
+      "updatedAt": 1732020000000,
+      "songs": [
+        { "id": "3001", "source": "bilibili", "title": "示例曲目 A", "artist": "示例歌手", "album": "", "duration": 180 }
+      ]
+    },
+    {
+      "id": "pl-103",
+      "name": "工作专注",
+      "desc": "纯音乐",
+      "createdAt": 1732400000000,
+      "updatedAt": 1732450000000,
+      "songs": [
+        { "id": "4001", "source": "netease", "title": "示例曲目 B", "artist": "示例歌手", "album": "", "duration": 210 }
+      ]
+    }
+  ],
+  "playlistTrash": [
+    { "playlist": { "id": "pl-099", "name": "已删歌单", "songs": [] }, "deletedAt": 1732300000000, "daysLeft": 27 }
+  ],
+  "playProgressMap": { "1001:netease": 42, "2001:netease": 88, "4001:netease": 12 },
+  "searchHistory": ["晴天", "稻香", "夜空中最亮的星"],
+  "webdavUrl": "https://dav.example.invalid/lanyue",
+  "webdavUser": "user-redacted",
+  "webdavPass": "<redacted-secret>"
+}

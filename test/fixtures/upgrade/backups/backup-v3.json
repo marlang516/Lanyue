@@ -1,0 +1,20 @@
+{
+  "version": 3,
+  "exportedAt": "2026-12-24T12:07:36.000Z",
+  "data": {
+    "prefs": {
+      "prefsVersion": 1,
+      "eqPreset": "pop",
+      "eqGains": [1, 1, 1, 1, 1],
+      "saveDir": "D:\\Music\\Lanyue",
+      "webdavUrl": "https://dav.example.invalid/lanyue",
+      "webdavAllowInsecure": false
+    },
+    "userPlaylists": [
+      { "id": "favorites", "name": "收藏", "system": true, "songs": [{ "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦" }] },
+      { "id": "pl-v3", "name": "v3 备份歌单", "songs": [{ "id": "4001", "source": "netease", "title": "示例曲目 B", "artist": "示例歌手" }] }
+    ],
+    "downloadTemplates": [{ "id": "tpl-2", "name": "标准", "quality": "mp3" }],
+    "downloadHistory": [{ "key_id": "4001", "key_source": "netease", "title": "示例曲目 B", "save_path": "D:\\Music\\Lanyue\\示例歌手 - 示例曲目 B.flac" }]
+  }
+}

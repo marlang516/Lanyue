@@ -162,9 +162,9 @@ test('evaluate / formatReport：beta 范围可给出 READY，all 范围按台账
   assert.match(betaReport.promotion, /可晋升 stable/);
   assert.match(formatReport(betaReport), /\[PASS {3}\] beta 灰度/);
   const allReport = evaluate({ ...READY_SNAPSHOT, maturity: JSON.parse(read('docs/process/RELEASE-LEDGER.json')).maturityReview }, { scope: 'all', now: NOW });
-  assert.equal(allReport.verdict, 'BLOCKED', '台账仅 1 条 observing、成熟度复评已登记但未达标，不许虚报 READY');
+  assert.equal(allReport.verdict, 'PENDING', '成熟度已达标，但台账仅 1 条 observing ⇒ 连续 2 版仍 PENDING');
   assert.ok(allReport.gates.some((g) => g.id === 'promotion-streak' && g.status === 'PENDING'));
-  assert.ok(allReport.gates.some((g) => g.id === 'maturity' && g.status === 'BLOCKED'));
+  assert.ok(allReport.gates.some((g) => g.id === 'maturity' && g.status === 'PASS'));
   assert.equal(evaluate(READY_SNAPSHOT, { scope: 'all', now: NOW }).gates.find((g) => g.id === 'maturity').status,
     'PENDING', '快照不带复评登记时仍需 fail-closed 为 PENDING');
   const blocked = evaluate({ ...READY_SNAPSHOT, beta: { ...BETA, published_at: '2026-12-27T00:00:00Z' } }, { scope: 'beta', now: NOW });
@@ -217,21 +217,27 @@ test('接线守卫：package.json / 巡检工作流 / 台账 / 文档四处对�
   assert.match(releasing, /ops:readiness/);
 });
 
-test('成熟度复评登记：台账 10 维与复评文档一致，短板未全 M4 ⇒ 判据 BLOCKED', () => {
+test('成熟度复评登记：台账 10 维与复评文档一致，五短板全 M4 ⇒ PASS（含降级否定对照）', () => {
   const ledger = JSON.parse(read('docs/process/RELEASE-LEDGER.json'));
   const review = ledger.maturityReview;
   assert.ok(review && review.reviewedAt && review.evidence, '复评必须登记时刻与证据文档');
   const doc = read(review.evidence);
   assert.equal(review.dimensions.length, 10);
-  assert.equal(review.dimensions.filter((d) => d.level === 'M4').length, 7, '复评结论为 7/10 维 M4');
-  assert.match(doc, /M4 维度 7\/10/);
+  assert.equal(review.dimensions.filter((d) => d.level === 'M4').length, 8, 'FR-D1/D2 后复评为 8/10 维 M4');
+  assert.match(doc, /M4 维度 8\/10/);
   for (const name of SHORTBOARD_DIMS) {
     assert.ok(review.dimensions.some((d) => d.name === name), `台账缺少短板维度 ${name}`);
   }
   const v = evaluateMaturity(review);
-  assert.equal(v.status, 'BLOCKED');
-  assert.equal(v.m4, 7);
-  assert.ok(v.errors.some((e) => /仅 7 维达到 M4/.test(e)), v.errors.join('\n'));
-  assert.ok(v.errors.some((e) => /短板「数据迁移」未达 M4/.test(e)), v.errors.join('\n'));
-  assert.ok(!v.errors.some((e) => /尚未复评登记/.test(e)), '已登记就不该再显示 PENDING 式提示');
+  assert.equal(v.status, 'PASS');
+  assert.equal(v.m4, 8);
+  assert.deepEqual(v.errors, []);
+  // 否定对照：短板「数据迁移」降回 M3 时判据必须红
+  const downgraded = {
+    ...review,
+    dimensions: review.dimensions.map((d) => d.name === '数据迁移' ? { ...d, level: 'M3' } : d),
+  };
+  const vBad = evaluateMaturity(downgraded);
+  assert.equal(vBad.status, 'BLOCKED');
+  assert.ok(vBad.errors.some((e) => /短板「数据迁移」未达 M4/.test(e)), vBad.errors.join('\n'));
 });

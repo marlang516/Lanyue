@@ -21,8 +21,8 @@ import urllib.request
 import tempfile
 
 
-def write_tags(filepath: str, meta: dict) -> dict:
-    """写入音频标签，返回 {success, error?, format}"""
+def _write_tags_impl(filepath: str, meta: dict) -> dict:
+    """写入音频标签的具体实现（调用方须保证目标可安全替换）"""
     from mutagen import File as MutagenFile
     from mutagen.id3 import ID3, APIC, USLT, TIT2, TPE1, TALB, TDRC, TCON
     from mutagen.flac import FLAC, Picture
@@ -160,6 +160,31 @@ def write_tags(filepath: str, meta: dict) -> dict:
         print(f"[error] mutagen 写入失败: {e}", file=sys.stderr)
 
     return result
+
+
+def write_tags(filepath: str, meta: dict) -> dict:
+    """FR-D2 原子写包装：标签写入临时副本，成功后 os.replace；失败原文件字节不变"""
+    import shutil
+    import uuid
+
+    ext = os.path.splitext(filepath)[1].lower()
+    # 保留原扩展名：_write_tags_impl 按扩展名分派 MP3/FLAC/MP4 写入分支
+    tmp = filepath + '.tagtmp-' + uuid.uuid4().hex[:8] + ext
+    try:
+        shutil.copy2(filepath, tmp)
+        result = _write_tags_impl(tmp, meta)
+        if result.get('success'):
+            os.replace(tmp, filepath)
+        elif os.path.exists(tmp):
+            os.remove(tmp)
+        return result
+    except Exception as e:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        return {"success": False, "format": ext, "error": str(e)}
 
 
 def main():

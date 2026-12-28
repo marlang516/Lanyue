@@ -1,0 +1,5 @@
+[
+  { "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦", "status": "done", "savePath": "D:\\Music\\Lanyue\\周杰伦 - 晴天.flac", "quality": "flac" },
+  { "id": "1002", "source": "qq", "title": "稻香", "artist": "周杰伦", "status": "done", "savePath": "D:\\Music\\Lanyue\\周杰伦 - 稻香.mp3", "quality": "mp3" },
+  { "id": "3001", "source": "bilibili", "title": "示例曲目 A", "artist": "示例歌手", "status": "error", "savePath": "", "quality": "mp3", "error": "source unavailable" }
+]
