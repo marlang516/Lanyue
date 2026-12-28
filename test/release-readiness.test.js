@@ -108,6 +108,26 @@ test('evaluateFlakyRate：进行中的 run 不进样本（噪声抑制），但�
   assert.equal(evaluateFlakyRate(null).status, 'BLOCKED');
 });
 
+test('evaluateFlakyRate：登记理由的人工重跑不计入洗绿率但必须披露；未登记一律算洗绿（否定对照）', () => {
+  const twoReruns = RUNS.map((r, i) => i < 2 ? { ...r, run_attempt: 2 } : r);
+  // 无登记：2/30 = 6.67% 红
+  assert.equal(evaluateFlakyRate(twoReruns).status, 'BLOCKED');
+  // 两条都登记：0/30 绿，但 manualReruns 逐条披露
+  const disclosed = evaluateFlakyRate(twoReruns, { manualRerunIds: [1000, 1001] });
+  assert.equal(disclosed.status, 'PASS');
+  assert.equal(disclosed.rate, 0);
+  assert.deepEqual(disclosed.manualReruns, [1000, 1001]);
+  assert.deepEqual(disclosed.washed, []);
+  // 只登记 1 条：另 1 条未登记仍按洗绿计入（1/30=3.33% 绿且 washed 有 1 条）
+  const partial = evaluateFlakyRate(twoReruns, { manualRerunIds: [1000] });
+  assert.equal(partial.status, 'PASS');
+  assert.deepEqual(partial.washed, [1001]);
+  assert.deepEqual(partial.manualReruns, [1000]);
+  // 否定对照：3 条重跑只登记 1 条 ⇒ 2/30=6.67% 必须红
+  const three = RUNS.map((r, i) => i < 3 ? { ...r, run_attempt: 2 } : r);
+  assert.equal(evaluateFlakyRate(three, { manualRerunIds: [1000] }).status, 'BLOCKED');
+});
+
 test('evaluateQuarantine：空目录 PASS 但仍提醒；有隔离用例则要求登记且 ≤90 天', () => {
   const empty = evaluateQuarantine({ files: ['README.md'], now: NOW });
   assert.equal(empty.status, 'PASS');
@@ -210,6 +230,12 @@ test('接线守卫：package.json / 巡检工作流 / 台账 / 文档四处对�
   const ledger = JSON.parse(read('docs/process/RELEASE-LEDGER.json'));
   assert.equal(ledger.schema, 1);
   assert.ok(Array.isArray(ledger.entries) && ledger.entries.length >= 1);
+  assert.ok(Array.isArray(ledger.manualReruns) && ledger.manualReruns.length >= 1,
+    '人工重跑豁免必须有台账登记，不得静默放行');
+  for (const m of ledger.manualReruns) {
+    assert.ok(Number.isFinite(Number(m.run_id)) && typeof m.reason === 'string' && m.reason,
+      '每条人工重跑必须登记 run_id 与理由');
+  }
   assert.equal(ledger.entries[0].outcome, 'promoted', '首条 1.2.2 已走通 48h 灰度并晋升 stable');
   assert.ok(ledger.entries[0].stablePublishedAt, '已晋升必须回填 stable 发布时间');
   assert.ok(Number(ledger.entries[0].observedHours) >= 48, '观察小时数不得小于 48h');
