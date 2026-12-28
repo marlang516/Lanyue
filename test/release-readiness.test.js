@@ -93,11 +93,16 @@ test('evaluateFlakyRate：0/30 与 1/30 放行，2/30=6.67% 拦下（否定对�
   assert.ok(two.errors.some((e) => /6\.67% ≥ 5%/.test(e)), two.errors.join('\n'));
 });
 
-test('evaluateFlakyRate：样本不足 / 未完成 run / 接线被拆，一律 fail-closed', () => {
+test('evaluateFlakyRate：进行中的 run 不进样本（噪声抑制），但样本不足/接线被拆仍 fail-closed', () => {
+  // 发版/合并后 CI 常有一两次 in_progress：取「最近 30 次已完成」不应把门禁误判成红
+  const noisy = [...RUNS, { id: 9999, run_attempt: 1, status: 'in_progress', conclusion: null }];
+  const clean = evaluateFlakyRate(noisy);
+  assert.equal(clean.status, 'PASS');
+  assert.equal(clean.sample, 30);
   assert.equal(evaluateFlakyRate(RUNS.slice(0, 29)).status, 'BLOCKED');
   assert.ok(evaluateFlakyRate(RUNS.slice(0, 29)).errors.some((e) => /样本仅 29/.test(e)));
   const running = evaluateFlakyRate(RUNS.map((r, i) => i === 0 ? { ...r, status: 'in_progress', conclusion: null } : r));
-  assert.equal(running.status, 'BLOCKED');
+  assert.equal(running.status, 'BLOCKED', '完成样本掉到 29 次就不许算绿');
   const noWiring = evaluateFlakyRate(RUNS, { wiringOk: false, wiringErrors: ['ci.yml 缺逐轮 TAP 落盘'] });
   assert.equal(noWiring.status, 'BLOCKED');
   assert.equal(evaluateFlakyRate(null).status, 'BLOCKED');
