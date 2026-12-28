@@ -259,6 +259,53 @@ node scripts/symbolicate-crash.cjs --stack crash-stack.txt --maps .artifacts/sou
 「发版即草稿、Publish 必须人工点」的意义）。已发布版本的功能问题：优先按上面第 2 步发
 patch/minor 修复。
 
+### G-P3 发布就绪判据与发版前巡检（Phase 3 运营）
+
+判据来源：PRD Phase 3 的 Exit Gate G-P3。把「可测」的部分变成脚本，人工复评项走
+`docs/process/RELEASE-LEDGER.json` 登记 —— **未登记一律 PENDING/BLOCKED，不许据此虚报达标**。
+脚本只给闸门结论，**Publish 与 stable 晋升仍由主理人拍板**（见「最后一步是人工的」），
+`READY` 不等于自动发版。
+
+| G-P3 判据 | 口径 | 落在哪里 |
+|---|---|---|
+| 连续 2 个正式版 beta 灰度 ≥48h → 无 P0 回滚 → stable | 单版窗口按最新 beta Release 的 `published_at` 核算；观察期内 P0/P1 Issue（PR 不计）与回滚/撤回登记必须为 0；整体要求台账最近 2 条都合格 | `scripts/release-readiness.cjs` + 台账 `entries` |
+| 近 30 次 CI flaky 洗绿率 < 5% | 「洗绿」= 该 run 靠重跑（`run_attempt > 1`）才成功；样本不足 30 次或有未完成 run 直接 fail-closed；「重跑仅失败文件且有计数」由 `ci.yml` 的 3 次重跑 + `attempt-N.tap.txt` 落盘 + `ci-doctor.cjs` 自检钉住 | 脚本 `ci-flaky` + 接线守卫 |
+| E2E 10 条核心旅程 / 长稳 soak 报告 | 由 CI 的 E2E job 与 `nightly.yml` 的 soak 报告各自承担，不在本脚本重复判定（避免把 CI 内结论抄成第二份事实） | `e2e/app-journeys.spec.cjs`、`npm run soak:nightly` |
+| 成熟度矩阵复评 ≥8 维 M4、五块短板全 M4 | 10 维登记在台账 `maturityReview`，短板「分支门禁 / UI E2E / 发布信任 / 数据迁移 / 诊断闭环」必须全 M4 | 脚本 `maturity` |
+| quarantine 发版前巡检自动化提醒 | 隔离用例非空时要求最近一次巡检 ≤90 天且通过；为空也要打印提醒，不留门禁盲区 | `.github/workflows/release-readiness.yml` |
+
+```bash
+npm run ops:readiness -- --online --scope beta   # 本版 beta 灰度能否晋升 stable
+npm run ops:readiness -- --online --scope all    # G-P3 整体是否达标（含 2 版连续与成熟度复评）
+npm run ops:readiness -- --data snapshot.json --at 2026-12-28T08:00:00Z  # 离线复现 / 复盘
+npm run ops:readiness -- --online --scope all --advisory --out report.json # 巡检只留档，不红灯
+```
+
+退出码：`0` = READY（闸门放行）、`1` = BLOCKED/PENDING（未放行）、`2` = 参数或取数错误；
+`--advisory` 恒返回 0，用于每日巡检（`.github/workflows/release-readiness.yml`，
+03:17 UTC + 手动触发）：上传 `readiness-report.json` artifact、写 Step Summary，并实跑
+quarantine 巡检命令。接线与否定对照见 `test/release-readiness.test.js`。
+
+复盘机制：每次撤回/回滚、每次晋升都回填台账（版本、beta tag、观察小时数、P0/P1 与回滚计数、
+`outcome`）；CHANGELOG 记撤回说明，Issues 同步结论；巡检报告 artifact 作为当期判据留档。
+下一版晋升前先复跑 `--scope all` 确认「连续 2 版」是否补齐。
+
+#### 复核记录：v1.2.2-beta.1 首轮灰度判据（2026-12-28）
+
+| 项 | 实测 |
+|---|---|
+| beta 发布时间 | `2026-12-26T07:52:40Z`（GitHub pre-release，仅 beta 开关用户收到） |
+| 首轮评估 | `2026-12-28T03:55:31Z` → 观察 44.05h，**还差 3.95h** ⇒ `BLOCKED`，不得晋升 stable |
+| P0/P1 / 回滚 | 0 条 / 0 起（观察期内 issues 全量筛，PR 不计入） |
+| CI 洗绿率 | `1/30 = 3.33% < 5%`；唯一重跑 run `51775537264`（`feat/industrial-phase2-crash-diagnostics`，attempt=2 成功） |
+| quarantine | 目录仅 `README.md`，无隔离用例；巡检命令按 `test/quarantine/README.md` 保留 |
+| 正向对照 | `--at 2026-12-28T08:00:00Z` 注入 48.12h ⇒ `READY / 可晋升 stable`，证明判据不是恒红 |
+| 连续 2 版 / 成熟度复评 | `0/2`、未登记 ⇒ 整体 `PENDING`，**不得据此宣称 G-P3 达标** |
+
+> 操作坑：`--online` 走 `gh api`，需本机/CI 已登录或有 `GH_TOKEN`；取数失败是退出码 2
+> （环境错误），不要当成「判据红」。`--at` 只影响评估时刻，不改任何远端数据，供复盘与
+> 正向对照用。
+
 ---
 
 ## 四、代码签名接入（当前未启用）
