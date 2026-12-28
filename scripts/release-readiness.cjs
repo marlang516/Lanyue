@@ -285,7 +285,13 @@ function evaluate(snapshot, opts) {
     verdict,
     gates,
     wiring,
-    promotion: verdict === 'READY' ? '可晋升 stable' : (blocked.length ? '闸门未放行：不得晋升 stable' : '待人工复评登记'),
+    promotion: verdict === 'READY'
+      ? '可晋升 stable'
+      : (blocked.length
+        ? '闸门未放行：不得晋升 stable'
+        : (gates.some((g) => g.id === 'promotion-streak' && g.status === 'PENDING')
+          ? '本版已晋升；连续 2 个正式版未补齐，G-P3 整体待达成'
+          : '待人工复评登记')),
   };
 }
 
