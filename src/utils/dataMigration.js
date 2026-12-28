@@ -20,6 +20,14 @@
 const PREF_SCHEMA_VERSION = 1;
 /** 备份文件的 schema 版本（1 = 无 version 字段 / 2 = 引入 data.prefs / 3 = 本次） */
 const BACKUP_SCHEMA_VERSION = 3;
+/**
+ * 1.2.0 下线功能遗留的偏好键（见 CHANGELOG 1.2.0）：服务已不存在，
+ * 留着既不生效又可能夹带旧凭证，迁移时一律清理；不属于用户数据。
+ */
+const DEPRECATED_PREF_KEYS = new Set([
+  'aiMusicApiKey', 'aiProvider', 'aiProviderModel',
+  'convertOutputDir', 'convertLoudnorm', 'subscriptionCheckIntervalHours',
+]);
 
 /**
  * 只认"朴素对象"：数组、null、日期、类实例都不是 prefs/备份的合法形状
@@ -113,19 +121,26 @@ function _prefsV0ToV1(data) {
  * 幂等：对同一份输入连跑两次，第二次 applied 为空、data 深相等（第一次已是 v1）。
  *
  * @param {*} raw 从 prefs.json 读出的原始对象（可能是任何脏值）
- * @returns {{data: Object, fromVersion: number, toVersion: number, applied: string[]}}
+ * @returns {{data: Object, fromVersion: number, toVersion: number, applied: string[], skipped: boolean}}
  */
 function migratePrefs(raw) {
   const fromVersion = isPlainObject(raw) ? readPrefVersion(raw.prefsVersion) : 0;
-  /** @type {{data: Record<string, any>, fromVersion: number, toVersion: number, applied: string[]}} */
+  /** @type {{data: Object, fromVersion: number, toVersion: number, applied: string[], skipped: boolean}} */
   const out = {
     data: {},
     fromVersion,
     toVersion: Math.max(fromVersion, PREF_SCHEMA_VERSION),
     applied: /** @type {string[]} */ ([]),
+    skipped: false,
   };
   // 脏入参（null/字符串/数组/数字）：给空对象，绝不抛 —— 调用方拿它当"没有偏好"
   if (!isPlainObject(raw)) return out;
+  // 高版本保护（FR-D1 第 4 条）：从未来版本降级打开时，不降级、不清空、不写盘覆盖原文件
+  if (fromVersion > PREF_SCHEMA_VERSION) {
+    out.skipped = true;
+    out.data = clone(raw);
+    return out;
+  }
 
   const data = /** @type {Record<string, any>} */ (clone(raw));
   // 空文件没有 schema 可升。刻意**不**在这里补写版本号：否则第一次 get 就会在
@@ -139,6 +154,12 @@ function migratePrefs(raw) {
     _prefsV0ToV1(data);
     out.applied.push('v0->v1');
   }
+  // 清理已下线功能的遗留键（只在真删时记 applied，保证幂等、不反复触发备份落盘）
+  let droppedDeprecated = false;
+  for (const key of DEPRECATED_PREF_KEYS) {
+    if (own(data, key)) { delete data[key]; droppedDeprecated = true; }
+  }
+  if (droppedDeprecated) out.applied.push('drop-deprecated-keys');
   out.data = data;
   return out;
 }
@@ -245,6 +266,7 @@ function migrateBackup(payload) {
 module.exports = {
   PREF_SCHEMA_VERSION,
   BACKUP_SCHEMA_VERSION,
+  DEPRECATED_PREF_KEYS,
   migratePrefs,
   migrateBackup,
 };

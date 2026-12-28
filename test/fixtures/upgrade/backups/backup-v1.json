@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "exportedAt": "2025-11-22T07:39:08.000Z",
+  "data": {
+    "eqSettings": { "preset": "classic", "gains": [0.5, 0.5, 0.5] },
+    "userPlaylists": [
+      { "id": "favorites", "name": "收藏", "system": true, "songs": [{ "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦" }] },
+      { "id": "pl-v1", "name": "v1 备份歌单", "songs": [{ "id": "2001", "source": "netease", "title": "夜空中最亮的星", "artist": "逃跑计划" }] }
+    ],
+    "downloadTemplates": [{ "id": "tpl-1", "name": "无损", "quality": "flac" }],
+    "downloadHistory": [{ "key_id": "1001", "key_source": "netease", "title": "晴天", "save_path": "D:\\Music\\Lanyue\\周杰伦 - 晴天.flac" }]
+  }
+}

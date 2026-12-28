@@ -1,0 +1,8 @@
+{
+  "version": 99,
+  "exportedAt": "2027-01-01T00:00:00.000Z",
+  "data": {
+    "prefs": { "prefsVersion": 1, "futureOnlyFlag": "do-not-downgrade" },
+    "userPlaylists": [{ "id": "favorites", "name": "收藏", "system": true, "songs": [{ "id": "9001", "source": "netease", "title": "未来版本曲目" }] }]
+  }
+}

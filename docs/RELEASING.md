@@ -300,7 +300,7 @@ quarantine 巡检命令。接线与否定对照见 `test/release-readiness.test.
 | CI 洗绿率 | `1/30 = 3.33% < 5%`；唯一重跑 run `51775537264`（`feat/industrial-phase2-crash-diagnostics`，attempt=2 成功） |
 | quarantine | 目录仅 `README.md`，无隔离用例；巡检命令按 `test/quarantine/README.md` 保留 |
 | 正向对照 | `--at 2026-12-28T08:00:00Z` 注入 48.12h ⇒ `READY / 可晋升 stable`，证明判据不是恒红 |
-| 连续 2 版 / 成熟度复评 | `0/2`；2026-12-28 复评 **M4 7/10、短板「数据迁移」M3**（证据见 `docs/process/MATURITY-REVIEW-2026-12-28.md`）⇒ 判据 4 为 **BLOCKED（已复评但未达标）**，整体不得据此宣称 G-P3 达标 |
+| 连续 2 版 / 成熟度复评 | `0/2`；2026-12-28 复评（FR-D1/D2 落地后更新）**M4 8/10、五短板全 M4**（证据见 `docs/process/MATURITY-REVIEW-2026-12-28.md`）⇒ 判据 4 的成熟度子项 **PASS**；但连续 2 版仍 `0/2`，整体不得据此宣称 G-P3 达标 |
 | 首次巡检工作流 | `workflow_dispatch` run `52222524296`（24s 全绿），报告 artifact `readiness-report`；其报告在 CI 运行期间把「1 次 in_progress」算进样本导致 `ci-flaky` 误红 ⇒ 口径修正为「取最近 30 次已完成运行」，并补噪声抑制/样本不足的否定对照 |
 
 > 操作坑：`--online` 走 `gh api`，需本机/CI 已登录或有 `GH_TOKEN`；取数失败是退出码 2

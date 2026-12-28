@@ -8,6 +8,12 @@
 > 三次复审报告与 README 的版本说明重建的**概要**，不是逐提交记录。从 v1.0.36 起
 > 本文件由 `scripts/version-bump.js` 与发版流程共同维护。
 
+## [未发布]
+
+### 新增
+- **跨版本真实数据升级矩阵与故障注入**（FR-D1 / FR-D2）：`test/fixtures/upgrade/` 按 v1.0.38 / v1.1.6 / v1.2.1 真实 tag 结构脱敏构造三代际快照，覆盖 `prefs.json` / `play-queue.json` / `queue.json` / SQLite `history.db` / 备份 v1~v3；新增 `test/upgrade-matrix.test.js` 与真机 E2E J11，断言歌单/红心/历史/队列零丢失、SQLite 迁移幂等、废弃偏好键清理、高版本快照原文件哈希不变。
+- **升级前备份与原子写韧性**：迁移前备份最多保留最近 2 代；`atomicWriteJson` 失败时清理 `.tmp`，`EPERM`/`EBUSY` 按 200/500/1000ms 有上限退避重试；启动清理孤儿 `.tmp`；注入式故障测试覆盖 ENOSPC / EPERM / EBUSY / kill -9，原文件哈希不变。
+
 ## [1.2.2-beta.1] - 2026-12-26
 
 ### 新增

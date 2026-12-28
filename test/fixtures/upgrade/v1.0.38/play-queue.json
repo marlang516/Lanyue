@@ -1,0 +1,12 @@
+{
+  "queue": [
+    { "id": "1001", "source": "netease", "title": "晴天", "artist": "周杰伦", "album": "叶惠美", "duration": 269 },
+    { "id": "1002", "source": "qq", "title": "稻香", "artist": "周杰伦", "album": "魔杰座", "duration": 223 },
+    { "id": "2001", "source": "netease", "title": "夜空中最亮的星", "artist": "逃跑计划", "album": "世界", "duration": 252 }
+  ],
+  "playIdx": 1,
+  "progressSec": 42,
+  "loopMode": 0,
+  "isShuffled": false,
+  "updatedAt": 1732100000000
+}

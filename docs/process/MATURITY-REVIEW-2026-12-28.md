@@ -18,22 +18,22 @@
 | 4 | 类型与核心架构（类型架构） | M2.5 | **M3** | `tsconfig.strict-batch1.json` / `strict-batch2.json` 两批 strict TS 进 CI 与 Release；FR-F2 抽 `core/queueNav.ts` 纯函数并补 10 条单测；渲染层 Vue 3 strict TS | 根 `tsconfig.json` 仍 `strict:false`；`stores/player.ts` 仍 >2000 行；FR-F1 后续批次、FR-F2 其余域未做 ⇒ 未达 M4 |
 | 5 | 发布可信与更新安全（发布信任） | M2.5 | **M4** | `SHA256SUMS.txt`；SLSA Artifact Attestations（`gh attestation verify` 本地 exit 0 + `latest.yml` 否定对照 exit 1/404，复核记录见 `docs/RELEASING.md`）；FR-C3 beta opt-in 通道与回滚 SOP；tag/pkg/lock 三方一致 + peeled commit 断言；草稿 Release 人工 publish；`latest.yml` sha512；无签名镜像 fail-closed；`v1.2.2-beta.1` 预发布实测 | 代码签名未启用（`docs/RELEASING.md` §四，属 M5 范畴）；`electron-updater` 不支持远程卸载/回滚，仅有回滚版 SOP |
 | 6 | 软件供应链安全（供应链安全） | M2.5 | **M4** | `.github/workflows/codeql.yml`（含 CodeQL Analyze js-ts，PR 必跑）；FR-C2 二级窗内联脚本外置、CSP 收为 `script-src 'self'`；`audit-gate.cjs`（豁免区间复核）/ `check-dead-deps.cjs` / `audit-attack-surface.cjs`；全部 `uses:` 钉 40 位 SHA；`SECURITY.md` | GitHub 后台 `dependabot_security_updates` 仍 disabled（需后台开关，非代码可改）；PR 用本仓 `audit:deps` 而非 `dependency-review` |
-| 7 | 数据迁移与容灾回滚（数据迁移） | M2.5 | **M3** | `dataMigration.js`（prefs v1 / backup v3）、`cloudSyncCore` schema v2、`history.js` SQLite schema v1 版本号机制；原子写工具；`docs/user/data-and-backup.md` 用户手册 | **五块短板之一未达 M4**：FR-D1「v1.1.6 真实环境数据升级到最新版后歌单/红心/历史 0 丢失」与 N-2→N 回归矩阵未做；缺升级前自动多代备份、ENOSPC/EPERM/EBUSY/`kill -9` 故障注入验收 |
+| 7 | 数据迁移与容灾回滚（数据迁移） | M2.5 | **M4** | FR-D1/FR-D2 落地：`test/fixtures/upgrade/` 三代表际（v1.0.38 / v1.1.6 / v1.2.1）真实结构脱敏快照 + `test/upgrade-matrix.test.js`（10 条）+ 真机 E2E J11（预置 v1.1.6 userData 启动当前 Electron，歌单/红心/历史/队列零丢失、重启仍在）；升级前备份最多 2 代、EPERM/EBUSY 有界退避、ENOSPC/kill -9 原文件哈希不变、高版本快照安全忽略 | PRD `[复]` 原文「v1.1.6 安装版实跑一段时间后卸载重装」未手工执行；以 J11 真机 Electron 预置 v1.1.6 结构 userData 升级替代，覆盖数据层与启动路径，不含真实安装器行为 |
 | 8 | 可观测性与支持闭环（诊断闭环） | M1.5 | **M4** | FR-E2 诊断包「崩溃与异常退出」段、Crashpad `reports/*.dmp`、`unexpectedExits` 计数、`symbolicate-crash.cjs` + `collect-sourcemaps.cjs`（LANYUE_SOURCEMAP）；Vue 侧诊断包入口由 J5 E2E 实测导出脱敏文件；分级日志 + `redact.js`；`SECURITY.md` 与支持版本政策收窄；用户手册 `troubleshooting.md` | 崩溃转储上传/聚合仍是本地手工链路（不属 M4 判据） |
 | 9 | 性能与长稳预算（性能长稳） | M2 | **M3** | FR-F3 `scripts/soak-player.cjs`、`bench.js --warn` 性能预算、`nightly.yml` 定时 soak 报告；音频元素泄漏实测修复（60s 49 只 → 5min 稳定 2 只）；CDP `Runtime.queryObjects` 统计 `HTMLAudioElement` | 2h / 4h 长时 soak 实测未做（PRD 标注边界）；soak 未进 CI required checks，仅 nightly 报告 ⇒ 未达 M4 |
 | 10 | 产品闭环与开源社区成熟度（社区闭环） | M2 | **M4** | `.github/PULL_REQUEST_TEMPLATE.md`、`CODE_OF_CONDUCT.md`、`docs/user/` 4 篇用户手册与 README 文档表；26 labels / 3 milestones；Issue 响应承诺（安全/普通 bug 7 天、功能建议 14 天）；`community-docs.test.js` 守卫；`DEMAND-LEDGER` 同步 | 社区体量仍小（Issues/PR 数由真实用户决定，不属判据） |
 
-## 二、判档结论
+## 二、判档结论（FR-D1 / FR-D2 落地后更新）
 
-- **M4 维度 7/10**（#1 #2 #3 #5 #6 #8 #10），**M3 维度 3/10**（#4 #7 #9）；其余不低于 M3 已满足，但 **≥8 维 M4 未达**（差 1 维）。
-- 五块短板：`分支门禁 M4` / `UI E2E M4` / `发布信任 M4` / **`数据迁移 M3`** / `诊断闭环 M4` ⇒ **短板未全部 M4**。
-- 因此 **G-P3 判据 4 判定为 BLOCKED（已复评但未达标）**，不是 PENDING，更不是 PASS；`npm run ops:readiness -- --scope all` 应显示 `maturity=BLOCKED`，不得据此宣称工业级。
-- 与判据 1 的关系：`连续 2 个正式版` 仍 `0/2`（台账首条 `outcome=observing`）；`beta 灰度 ≥48h` 在本次复评时刻仍未届满（`2026-12-28T05:18Z` 为 45.43h，差 2.57h）。三条闸门各自独立，不能用其中一条的进展抵消另一条。
+- **M4 维度 8/10**（#1 #2 #3 #5 #6 #7 #8 #10），**M3 维度 2/10**（#4 类型架构、#9 性能长稳）；其余不低于 M3 且 **≥8 维 M4 已满足**。
+- 五块短板：`分支门禁 M4` / `UI E2E M4` / `发布信任 M4` / **`数据迁移 M4`** / `诊断闭环 M4` ⇒ **全部 M4**。
+- 因此 **G-P3 判据 4 的成熟度子项 PASS**（`npm run ops:readiness -- --scope all` 显示 `maturity=PASS`）。但判据 1「连续 2 个正式版」仍独立计算：首版 `1.2.2` 待 48h 届满晋升并回填台账 ⇒ 当前 `promotion-streak=0/2`，**G-P3 整体未达标**。
+- 与判据 1 的关系：三条闸门各自独立，不能用成熟度达标抵消连续 2 版不足，也不能用 48h 届满抵消成熟度复评。
 
 ## 三、补齐路线（按依赖顺序）
 
 1. **48h 届满**（`2026-12-28T07:52:40Z`）后复跑 `--scope beta` ⇒ READY，由主理人拍板晋升 `1.2.2` stable 并回填台账 `outcome=promoted`（判据 1 的第 1 个正式版）。
-2. **数据迁移短板**：做 FR-D1 真机旧版升级（v1.1.6 真实数据 → 最新版，歌单/红心/历史 0 丢失）+ N-2→N 回归矩阵与故障注入，使 #7 达 M4 ⇒ 五块短板全 M4；再补 #4 或 #9 任一维到 M4 ⇒ ≥8 维 M4。
+2. **数据迁移短板已补齐**（FR-D1/FR-D2）：v1.0.38/v1.1.6/v1.2.1 N-2→N 矩阵 + 故障注入 + 真机 E2E J11；#7 达 M4、五短板全 M4、≥8 维 M4。若需把成熟度从 8/10 再抬高，可补 #4（根 tsconfig strict / player.ts 拆域）或 #9（2h/4h soak 实测）。
 3. **第 2 个正式版**再走一遍「beta ≥48h → 无 P0 回滚 → stable」并登记台账 ⇒ 判据 1 的连续 2 版。
 4. 复跑 `--scope all`，让 5 条判据同时 PASS 后再对外宣称 G-P3 达标。
 

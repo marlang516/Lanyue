@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
 const secret = require('./secretStore');
-const { atomicWriteJson, safeReadJson } = require('./atomicFile');
+const { atomicWriteJson, safeReadJson, cleanupOrphanTemps, prunePreUpgradeBackups } = require('./atomicFile');
 const { migratePrefs } = require('./dataMigration');
 
 // M4: 这些键是凭证级数据，落盘必须走 safeStorage 加密；
@@ -136,16 +136,24 @@ function _load() {
   if (_cache !== null) return _cache;
   _cache = _readFromDisk();
   const migrated = migratePrefs(_cache);
+  // 高版本快照：不降级、不清空、不写盘覆盖原文件（FR-D1 第 4 条）
+  if (migrated.skipped) {
+    logger.warn('prefs: 检测到高于当前版本的 prefs.json，已安全忽略且未改写原文件');
+    return _cache;
+  }
   if (migrated.applied.length === 0) return _cache;
   _cache = migrated.data;
   const fp = _getFilePath();
   // 未 init（fp 为 null）时只升内存：此时没有可信的落盘位置
   if (!fp) return _cache;
-  // P2：迁移前做一次升级前备份（原始 v0/v... 文件），方便用户回滚或抢救
+  // 启动清理：回收上次「写 tmp 后 rename 前被强杀」留下的孤儿临时文件
+  cleanupOrphanTemps(path.dirname(fp));
+  // FR-D2：迁移前做一次升级前备份（最多保留最近 2 代，原子替换不覆盖最后一份完好备份）
   if (fs.existsSync(fp)) {
     try {
       const backup = `${fp}.pre-migrate-${Date.now()}`;
       fs.copyFileSync(fp, backup);
+      prunePreUpgradeBackups(fp, { keep: 2 });
       logger.log('[prefs] 迁移前备份:', path.basename(backup));
     } catch (_e) {
       // 备份失败不阻断迁移

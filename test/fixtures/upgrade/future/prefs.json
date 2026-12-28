@@ -1,0 +1,8 @@
+{
+  "prefsVersion": 99,
+  "saveDir": "D:\\Music\\Future",
+  "userPlaylists": [
+    { "id": "favorites", "name": "收藏", "system": true, "songs": [{ "id": "9001", "source": "netease", "title": "未来版本曲目", "artist": "示例歌手" }] }
+  ],
+  "futureOnlyFlag": "do-not-downgrade-or-clear"
+}

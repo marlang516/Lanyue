@@ -24,16 +24,95 @@
 
 const fs = require('fs');
 
+const RETRYABLE_CODES = new Set(['EPERM', 'EBUSY']);
+/** 有上限的退避重试（200/500/1000ms，总等待 ≤1.7s）；设为 [] 可关闭重试 */
+const DEFAULT_RETRY_DELAYS = [200, 500, 1000];
+
+/** 同步等待（prefs.flush 在进程退出路径上必须同步，不能 await） */
+function waitSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch (_e) {
+    // 环境不支持 SharedArrayBuffer 时跳过等待，仍保留有上限的重试次数
+  }
+}
+
 /**
- * 原子写 JSON：tmp + rename
+ * 原子写 JSON：tmp + rename（失败时清理 tmp，EPERM/EBUSY 按上限退避重试）
  * @param {string} file - 目标文件绝对路径
  * @param {*} data - 可 JSON.stringify 的数据
  * @param {number} [space=2] - 缩进
+ * @param {{fs?: any, wait?: (ms:number)=>void, retryDelays?: number[]}} [opts] - 依赖注入（故障注入测试用）
  */
-function atomicWriteJson(file, data, space = 2) {
+function atomicWriteJson(file, data, space = 2, opts = {}) {
+  const io = opts.fs || fs;
+  const wait = opts.wait || waitSync;
+  const delays = Array.isArray(opts.retryDelays) ? opts.retryDelays : DEFAULT_RETRY_DELAYS;
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, space), 'utf8');
-  fs.renameSync(tmp, file);
+  const content = JSON.stringify(data, null, space);
+  let lastErr = null;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      io.writeFileSync(tmp, content, 'utf8');
+      io.renameSync(tmp, file);
+      return;
+    } catch (e) {
+      lastErr = e;
+      // 无论 ENOSPC/EPERM/EBUSY 还是 rename 前被强杀，都不能留下半截 .tmp
+      try { io.unlinkSync(tmp); } catch (_e) { void _e; }
+      if (!RETRYABLE_CODES.has(e && e.code) || attempt >= delays.length) break;
+      wait(delays[attempt]);
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * 启动清理策略：回收上次「写 tmp 后 rename 前被 kill -9」留下的孤儿临时文件。
+ * 只删本目录直接子级的 *.tmp，不递归、不碰正式文件。
+ * @param {string} dir
+ * @param {{fs?: any}} [opts]
+ * @returns {string[]} 已删除的文件名
+ */
+function cleanupOrphanTemps(dir, opts = {}) {
+  const io = opts.fs || fs;
+  const removed = [];
+  let entries;
+  try { entries = io.readdirSync(dir); } catch (_e) { return removed; }
+  for (const name of entries) {
+    if (!name.endsWith('.tmp')) continue;
+    try {
+      io.unlinkSync(require('path').join(dir, name));
+      removed.push(name);
+    } catch (_e) { void _e; }
+  }
+  return removed;
+}
+
+/**
+ * 升级前备份保留策略：最多保留最近 keep 代，按文件名（时间戳）倒序淘汰最旧的，
+ * 绝不覆盖最后一份完好备份；淘汰失败不影响主流程。
+ * @param {string} file 目标正式文件路径
+ * @param {{keep?: number, fs?: any, patterns?: RegExp[]}} [opts]
+ * @returns {string[]} 保留下来的备份文件名（升序）
+ */
+function prunePreUpgradeBackups(file, opts = {}) {
+  const io = opts.fs || fs;
+  const keep = Number.isInteger(opts.keep) && opts.keep >= 1 ? opts.keep : 2;
+  const dir = require('path').dirname(file);
+  const base = require('path').basename(file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const patterns = opts.patterns || [
+    new RegExp(`^${base}\\.pre-migrate-\\d+$`),
+    new RegExp(`^${base}\\.pre-upgrade-[^.]+\\.bak$`),
+  ];
+  let entries;
+  try { entries = io.readdirSync(dir); } catch (_e) { return []; }
+  const matches = entries.filter((name) => patterns.some((p) => p.test(name))).sort();
+  const toRemove = matches.slice(0, Math.max(0, matches.length - keep));
+  for (const name of toRemove) {
+    try { io.unlinkSync(require('path').join(dir, name)); } catch (_e) { void _e; }
+  }
+  return matches.slice(toRemove.length);
 }
 
 /**
@@ -67,7 +146,10 @@ function safeReadJson(file, opts = {}) {
   }
 }
 
-module.exports = { atomicWriteJson, safeReadJson, atomicWriteJsonAsync, safeReadJsonAsync };
+module.exports = {
+  atomicWriteJson, safeReadJson, atomicWriteJsonAsync, safeReadJsonAsync,
+  cleanupOrphanTemps, prunePreUpgradeBackups, RETRYABLE_CODES, DEFAULT_RETRY_DELAYS,
+};
 
 /**
  * 原子写 JSON（异步版）：tmp + rename
@@ -79,8 +161,13 @@ module.exports = { atomicWriteJson, safeReadJson, atomicWriteJsonAsync, safeRead
 async function atomicWriteJsonAsync(file, data, space = 2) {
   const fsp = require('fs').promises;
   const tmp = file + '.tmp';
-  await fsp.writeFile(tmp, JSON.stringify(data, null, space), 'utf8');
-  await fsp.rename(tmp, file);
+  try {
+    await fsp.writeFile(tmp, JSON.stringify(data, null, space), 'utf8');
+    await fsp.rename(tmp, file);
+  } catch (e) {
+    try { await fsp.unlink(tmp); } catch (_e) { void _e; }
+    throw e;
+  }
 }
 
 /**

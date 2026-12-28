@@ -76,7 +76,7 @@ test('migratePrefs 脏入参不抛异常：null/字符串/数组/数字一律给
   for (const bad of [null, undefined, 'x', [], [1, 2], 42, true]) {
     let r;
     assert.doesNotThrow(() => { r = migratePrefs(bad); }, `${JSON.stringify(bad)} 让迁移抛了`);
-    assert.deepEqual(r, { data: {}, fromVersion: 0, toVersion: PREF_SCHEMA_VERSION, applied: [] });
+    assert.deepEqual(r, { data: {}, fromVersion: 0, toVersion: PREF_SCHEMA_VERSION, applied: [], skipped: false });
   }
 });
 
@@ -86,10 +86,11 @@ test('migratePrefs 空对象不凭空落版本号：没有数据就没有 schema
   assert.deepEqual(r.applied, []);
 });
 
-test('migratePrefs 未来版本号不倒退：报告的 toVersion 不低于 fromVersion', () => {
+test('migratePrefs 未来版本号不倒退：报告的 toVersion 不低于 fromVersion，且 skipped=true', () => {
   const r = migratePrefs({ prefsVersion: 9, theme: 'dark' });
   assert.equal(r.fromVersion, 9);
   assert.ok(r.toVersion >= 9, '报告的目版本低于文件版本 —— 等于谎称做了降级');
+  assert.equal(r.skipped, true, 'FR-D1：高版本快照须标记 skipped，避免启动路径改写原文件');
   assert.equal(r.data.theme, 'dark', '不认识的版本也必须原样放过用户数据');
   assert.deepEqual(r.applied, []);
 });
