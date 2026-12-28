@@ -269,7 +269,7 @@ patch/minor 修复。
 | G-P3 判据 | 口径 | 落在哪里 |
 |---|---|---|
 | 连续 2 个正式版 beta 灰度 ≥48h → 无 P0 回滚 → stable | 单版窗口按最新 beta Release 的 `published_at` 核算；观察期内 P0/P1 Issue（PR 不计）与回滚/撤回登记必须为 0；整体要求台账最近 2 条都合格 | `scripts/release-readiness.cjs` + 台账 `entries` |
-| 近 30 次 CI flaky 洗绿率 < 5% | 「洗绿」= 该 run 靠重跑（`run_attempt > 1`）才成功；样本不足 30 次或有未完成 run 直接 fail-closed；「重跑仅失败文件且有计数」由 `ci.yml` 的 3 次重跑 + `attempt-N.tap.txt` 落盘 + `ci-doctor.cjs` 自检钉住 | 脚本 `ci-flaky` + 接线守卫 |
+| 近 30 次 CI flaky 洗绿率 < 5% | 「洗绿」= 该 run 靠重跑（`run_attempt > 1`）才成功；取**最近 30 次已完成运行**（进行中的不进样本，避免合并/发版期间的噪声），完成样本不足 30 次直接 fail-closed；「重跑仅失败文件且有计数」由 `ci.yml` 的 3 次重跑 + `attempt-N.tap.txt` 落盘 + `ci-doctor.cjs` 自检钉住 | 脚本 `ci-flaky` + 接线守卫 |
 | E2E 10 条核心旅程 / 长稳 soak 报告 | 由 CI 的 E2E job 与 `nightly.yml` 的 soak 报告各自承担，不在本脚本重复判定（避免把 CI 内结论抄成第二份事实） | `e2e/app-journeys.spec.cjs`、`npm run soak:nightly` |
 | 成熟度矩阵复评 ≥8 维 M4、五块短板全 M4 | 10 维登记在台账 `maturityReview`，短板「分支门禁 / UI E2E / 发布信任 / 数据迁移 / 诊断闭环」必须全 M4 | 脚本 `maturity` |
 | quarantine 发版前巡检自动化提醒 | 隔离用例非空时要求最近一次巡检 ≤90 天且通过；为空也要打印提醒，不留门禁盲区 | `.github/workflows/release-readiness.yml` |
@@ -301,6 +301,7 @@ quarantine 巡检命令。接线与否定对照见 `test/release-readiness.test.
 | quarantine | 目录仅 `README.md`，无隔离用例；巡检命令按 `test/quarantine/README.md` 保留 |
 | 正向对照 | `--at 2026-12-28T08:00:00Z` 注入 48.12h ⇒ `READY / 可晋升 stable`，证明判据不是恒红 |
 | 连续 2 版 / 成熟度复评 | `0/2`、未登记 ⇒ 整体 `PENDING`，**不得据此宣称 G-P3 达标** |
+| 首次巡检工作流 | `workflow_dispatch` run `52222524296`（24s 全绿），报告 artifact `readiness-report`；其报告在 CI 运行期间把「1 次 in_progress」算进样本导致 `ci-flaky` 误红 ⇒ 口径修正为「取最近 30 次已完成运行」，并补噪声抑制/样本不足的否定对照 |
 
 > 操作坑：`--online` 走 `gh api`，需本机/CI 已登录或有 `GH_TOKEN`；取数失败是退出码 2
 > （环境错误），不要当成「判据红」。`--at` 只影响评估时刻，不改任何远端数据，供复盘与

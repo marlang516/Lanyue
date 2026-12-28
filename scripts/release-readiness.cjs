@@ -119,13 +119,15 @@ function evaluateBetaWindow(input) {
  * @param {{wiringOk?: boolean, wiringErrors?: string[]}} [wiring]
  */
 function evaluateFlakyRate(runs, wiring) {
-  const list = Array.isArray(runs) ? runs.slice(0, CI_SAMPLE_SIZE) : [];
+  // GitHub 的 runs 列表会含进行中的 run（发版/合并后尤其常见）。它们没有结论，
+  // 既不能算洗绿也不能算绿本身；口径取「最近 30 次已完成运行」，不足 30 次不判绿。
+  const raw = Array.isArray(runs) ? runs : [];
+  const completed = raw.filter((r) => r && (!r.status || r.status === 'completed'));
+  const list = completed.slice(0, CI_SAMPLE_SIZE);
   const errors = [];
   if (list.length < CI_SAMPLE_SIZE) {
-    errors.push(`CI 样本仅 ${list.length} 次，不足近 ${CI_SAMPLE_SIZE} 次（不足以判定洗绿率）`);
+    errors.push(`CI 已完成样本仅 ${list.length} 次，不足近 ${CI_SAMPLE_SIZE} 次（不足以判定洗绿率）`);
   }
-  const incomplete = list.filter((r) => r && r.status && r.status !== 'completed');
-  if (incomplete.length) errors.push(`${incomplete.length} 次运行尚未 completed（不得计入分母后算绿）`);
   const washed = list.filter((r) => r && Number(r.run_attempt) > 1 && r.conclusion === 'success');
   const rate = list.length ? washed.length / list.length : null;
   if (rate !== null && !(rate < FLAKY_MAX_RATE)) {
@@ -310,7 +312,7 @@ function fetchOnline() {
   const latestStable = (releases || []).find((r) => r && !r.prerelease && !r.draft) || null;
   const since = beta ? beta.published_at : new Date(Date.now() - 30 * 86400000).toISOString();
   const issues = api([`repos/${REPO}/issues?state=all&since=${encodeURIComponent(since)}&per_page=100`]);
-  const runsResp = api([`repos/${REPO}/actions/workflows/${CI_WORKFLOW_ID}/runs?per_page=${CI_SAMPLE_SIZE}`]);
+  const runsResp = api([`repos/${REPO}/actions/workflows/${CI_WORKFLOW_ID}/runs?per_page=60`]);
   const quarantineFiles = fs.existsSync(QUARANTINE_DIR)
     ? fs.readdirSync(QUARANTINE_DIR).filter((f) => /\.(test|quarantine)\.(js|cjs|mjs)$/.test(f))
     : [];
