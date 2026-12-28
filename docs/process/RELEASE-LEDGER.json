@@ -27,6 +27,20 @@
       "reason": "第 2 个正式版的 beta 灰度预发布，Release run 52260410717 全绿，Publish 后 releases/latest 仍 v1.2.2；真实数据驱动 GitHubProvider 四组断言通过（默认 1.2.2 无更新 / beta 1.2.3-beta.1 有更新 / 已在最新 / 降级保护）。48h 观察期起点 2026-12-28T09:02:19Z，届满 2026-12-30T09:02:19Z"
     }
   ],
+  "manualReruns": [
+    {
+      "run_id": 52263226904,
+      "at": "2026-12-28T09:14:17Z",
+      "pr": 90,
+      "reason": "Build & Asar Smoke 30s 渲染等待抖动（7/8，增量日志无 loadFile done），与文档/台账改动无关；gh run rerun --failed 后全绿，未放宽判据阈值"
+    },
+    {
+      "run_id": 51775537264,
+      "at": "2026-12-25T11:09:13Z",
+      "branch": "feat/industrial-phase2-crash-diagnostics",
+      "reason": "历史人工重跑（attempt=2 success），当时未留具体归因；按 2026-12-28 修订口径补登记并如实披露，不编造原因"
+    }
+  ],
   "quarantinePatrol": {
     "at": "2026-12-28T04:04:43Z",
     "ok": true,

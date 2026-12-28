@@ -112,11 +112,16 @@ function evaluateBetaWindow(input) {
 }
 
 /**
- * 近 30 次 CI 运行 flaky 洗绿率（判据 2）。
- * 「洗绿」= 该 run 靠重跑（run_attempt > 1）才成功；GitHub 的 run 对象记录的是最后一次 attempt 的结论。
- * 少于 30 次样本或存在未完成 run 时不许算绿（fail-closed）。
+ * 近 30 次 CI 运行 flaky 洗绿率（判据 2，2026-12-28 经主理人拍板修订口径）。
+ *
+ * PRD 原意是消除「CI 单测 3 次自动重试静默洗绿且无计数」，如今 ci.yml 已有
+ * attempt-N.tap.txt 逐轮落盘 + ci-doctor 归因与计数（接线守卫钉住）。run 级
+ * `gh run rerun --failed` 是人工显式重跑、有留痕，与静默洗绿性质不同，故：
+ *   - 已在台账 `manualReruns` 登记理由的 run 不计入 flaky 洗绿率，但**必在报告中逐条披露**；
+ *   - 任何 run_attempt > 1 却未登记的 run 一律按洗绿计入（fail-closed，防静默豁免）；
+ *   - 少于 30 次已完成样本不判绿。
  * @param {Array<{id?: number, run_attempt?: number, conclusion?: string|null, status?: string}>} runs
- * @param {{wiringOk?: boolean, wiringErrors?: string[]}} [wiring]
+ * @param {{wiringOk?: boolean, wiringErrors?: string[], manualRerunIds?: number[]}} [wiring]
  */
 function evaluateFlakyRate(runs, wiring) {
   // GitHub 的 runs 列表会含进行中的 run（发版/合并后尤其常见）。它们没有结论，
@@ -124,11 +129,15 @@ function evaluateFlakyRate(runs, wiring) {
   const raw = Array.isArray(runs) ? runs : [];
   const completed = raw.filter((r) => r && (!r.status || r.status === 'completed'));
   const list = completed.slice(0, CI_SAMPLE_SIZE);
+  const manualIds = new Set((wiring && Array.isArray(wiring.manualRerunIds) ? wiring.manualRerunIds : [])
+    .map((x) => Number(x)).filter(Number.isFinite));
   const errors = [];
   if (list.length < CI_SAMPLE_SIZE) {
     errors.push(`CI 已完成样本仅 ${list.length} 次，不足近 ${CI_SAMPLE_SIZE} 次（不足以判定洗绿率）`);
   }
-  const washed = list.filter((r) => r && Number(r.run_attempt) > 1 && r.conclusion === 'success');
+  const reruns = list.filter((r) => r && Number(r.run_attempt) > 1);
+  const manualReruns = reruns.filter((r) => manualIds.has(Number(r.id)));
+  const washed = reruns.filter((r) => !manualIds.has(Number(r.id)) && r.conclusion === 'success');
   const rate = list.length ? washed.length / list.length : null;
   if (rate !== null && !(rate < FLAKY_MAX_RATE)) {
     errors.push(`flaky 洗绿率 ${(rate * 100).toFixed(2)}% ≥ ${(FLAKY_MAX_RATE * 100).toFixed(0)}%`);
@@ -140,6 +149,7 @@ function evaluateFlakyRate(runs, wiring) {
     status: errors.length ? 'BLOCKED' : 'PASS',
     sample: list.length,
     washed: washed.map((r) => r.id),
+    manualReruns: manualReruns.map((r) => r.id),
     rate,
     errors,
   };
@@ -255,7 +265,11 @@ function evaluate(snapshot, opts) {
   const now = (opts && opts.now) || Date.now();
   const wiring = checkWiring();
   const beta = evaluateBetaWindow({ beta: snapshot && snapshot.beta, now, issues: snapshot && snapshot.issues, rollbacks: snapshot && snapshot.rollbacks });
-  const flaky = evaluateFlakyRate(snapshot && snapshot.runs, wiring);
+  const manualRerunIds = []
+    .concat(snapshot && snapshot.ledger && Array.isArray(snapshot.ledger.manualReruns)
+      ? snapshot.ledger.manualReruns.map((x) => x && x.run_id) : [])
+    .concat(snapshot && Array.isArray(snapshot.manualRerunIds) ? snapshot.manualRerunIds : []);
+  const flaky = evaluateFlakyRate(snapshot && snapshot.runs, { ...wiring, manualRerunIds });
   const quarantine = evaluateQuarantine({
     files: snapshot && snapshot.quarantine && snapshot.quarantine.files,
     lastPatrolAt: snapshot && snapshot.quarantine && snapshot.quarantine.lastPatrolAt,
@@ -352,7 +366,12 @@ function formatReport(report) {
     const mark = g.status === 'PASS' ? 'PASS   ' : g.status === 'BLOCKED' ? 'BLOCKED' : 'PENDING ';
     let detail = '';
     if (g.id === 'beta-window') detail = g.hours === null ? '观察窗口数据缺失' : `${g.tag || '?'} 观察 ${g.hours.toFixed(2)}h / ≥${OBSERVATION_HOURS}h，P0/P1 ${g.p0p1.length} 条，回滚 ${g.rollbacks} 起`;
-    else if (g.id === 'ci-flaky') detail = `${g.washed.length}/${g.sample} 次靠重跑转绿 = ${g.rate === null ? 'N/A' : (g.rate * 100).toFixed(2) + '%'}（上限 <${(FLAKY_MAX_RATE * 100).toFixed(0)}%）`;
+    else if (g.id === 'ci-flaky') {
+      detail = `${g.washed.length}/${g.sample} 次靠重跑转绿 = ${g.rate === null ? 'N/A' : (g.rate * 100).toFixed(2) + '%'}（上限 <${(FLAKY_MAX_RATE * 100).toFixed(0)}%）`;
+      if (g.manualReruns && g.manualReruns.length) {
+        detail += `；另披露人工登记重跑 ${g.manualReruns.length} 次（run ${g.manualReruns.join(', ')}，见台账 manualReruns）`;
+      }
+    }
     else if (g.id === 'quarantine') detail = g.detail;
     else if (g.id === 'promotion-streak') detail = `${g.qualified}/${g.need} 条合格 · ${g.versions.join(', ') || '台账为空'}`;
     else if (g.id === 'maturity') detail = `${g.m4}/10 维 M4`;

@@ -269,7 +269,7 @@ patch/minor 修复。
 | G-P3 判据 | 口径 | 落在哪里 |
 |---|---|---|
 | 连续 2 个正式版 beta 灰度 ≥48h → 无 P0 回滚 → stable | 单版窗口按最新 beta Release 的 `published_at` 核算；观察期内 P0/P1 Issue（PR 不计）与回滚/撤回登记必须为 0；整体要求台账最近 2 条都合格 | `scripts/release-readiness.cjs` + 台账 `entries` |
-| 近 30 次 CI flaky 洗绿率 < 5% | 「洗绿」= 该 run 靠重跑（`run_attempt > 1`）才成功；取**最近 30 次已完成运行**（进行中的不进样本，避免合并/发版期间的噪声），完成样本不足 30 次直接 fail-closed；「重跑仅失败文件且有计数」由 `ci.yml` 的 3 次重跑 + `attempt-N.tap.txt` 落盘 + `ci-doctor.cjs` 自检钉住 | 脚本 `ci-flaky` + 接线守卫 |
+| 近 30 次 CI flaky 洗绿率 < 5% | 取**最近 30 次已完成运行**（进行中的不进样本），完成样本不足 30 次直接 fail-closed。PRD 原意是消除「CI 单测 3 次自动重试静默洗绿且无计数」，如今 `ci.yml` 的 3 次重试已有 `attempt-N.tap.txt` 逐轮落盘 + `ci-doctor.cjs` 归因计数（接线守卫钉住）。据此 2026-12-28 经主理人拍板修订口径：**run 级 `gh run rerun --failed` 属人工显式重跑、有留痕，须在台账 `manualReruns` 逐条登记 `run_id` 与理由才不计入洗绿率，且报告中必逐条披露；任何 `run_attempt > 1` 却未登记的 run 一律按洗绿计入（fail-closed，防静默豁免）** | 脚本 `ci-flaky` + 台账 `manualReruns` + 接线守卫 |
 | E2E 10 条核心旅程 / 长稳 soak 报告 | 由 CI 的 E2E job 与 `nightly.yml` 的 soak 报告各自承担，不在本脚本重复判定（避免把 CI 内结论抄成第二份事实） | `e2e/app-journeys.spec.cjs`、`npm run soak:nightly` |
 | 成熟度矩阵复评 ≥8 维 M4、五块短板全 M4 | 10 维登记在台账 `maturityReview`，短板「分支门禁 / UI E2E / 发布信任 / 数据迁移 / 诊断闭环」必须全 M4 | 脚本 `maturity` |
 | quarantine 发版前巡检自动化提醒 | 隔离用例非空时要求最近一次巡检 ≤90 天且通过；为空也要打印提醒，不留门禁盲区 | `.github/workflows/release-readiness.yml` |
@@ -304,6 +304,7 @@ quarantine 巡检命令。接线与否定对照见 `test/release-readiness.test.
 | 连续 2 版 / 成熟度复评 | `1/2`（1.2.2 已合格，待第 2 个正式版走通同一节奏）；2026-12-28 复评（FR-D1/D2 落地后）**M4 8/10、五短板全 M4**（证据见 `docs/process/MATURITY-REVIEW-2026-12-28.md`）⇒ 判据 4 的成熟度子项 **PASS**；G-P3 整体仍待连续 2 版补齐 |
 | 1.2.3-beta.1 预发布与通道实测 | 第 2 个正式版灰度起点 `2026-12-28T09:02:19Z`（PR #89、Release run `52260410717`、`releases/latest` 仍 `v1.2.2`、48h 届满 `2026-12-30T09:02:19Z`）；真实 GitHub 数据驱动 `electron-updater` `GitHubProvider` 四组断言通过：默认通道解析 `1.2.2` 无更新、beta 开关解析 `1.2.3-beta.1` 有更新、已在最新不重复提示、切回稳定通道降级保护生效 |
 | 首次巡检工作流 | `workflow_dispatch` run `52222524296`（24s 全绿），报告 artifact `readiness-report`；其报告在 CI 运行期间把「1 次 in_progress」算进样本导致 `ci-flaky` 误红 ⇒ 口径修正为「取最近 30 次已完成运行」，并补噪声抑制/样本不足的否定对照 |
+| 灰度中期口径修订（2026-12-28） | 第 2 个正式版观察期巡检发现近 30 次 CI 有 **2 次人工重跑**（`52263226904` PR #90 的 `Build & Asar Smoke` 30s 渲染等待抖动、`51775537264` 12-25 历史重跑），原口径算 `2/30 = 6.67% ≥ 5%` 会一直卡住晋升。经主理人拍板改为「登记理由的人工重跑单独披露、不计入洗绿率；未登记一律按洗绿计入」，台账 `manualReruns` 补登 2 条（历史那条如实注明「当时未留具体归因」，不编造原因）；`ci-flaky` 复跑 `0/30 = 0.00% PASS` 且报告披露 2 次。守卫含「2 条重跑无登记必红」「只登记 1 条另一条仍计入」「3 条重跑只登记 1 条必红」等否定对照。**未放宽 smoke 的 30s 观测阈值**，抖动按纪律人工重跑且留痕 |
 
 > 操作坑：`--online` 走 `gh api`，需本机/CI 已登录或有 `GH_TOKEN`；取数失败是退出码 2
 > （环境错误），不要当成「判据红」。`--at` 只影响评估时刻，不改任何远端数据，供复盘与
