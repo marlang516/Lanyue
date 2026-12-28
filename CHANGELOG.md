@@ -29,6 +29,7 @@
 - **支持窗口收窄**：安全修复只覆盖「最新正式稳定版 + 最近一个补丁线」（当前 `1.2.x`），更早版本不再回补；预发布版不承诺安全修复。
 
 ### 文档（面向用户与贡献者）
+- **来源证明本地复核记录**（`docs/RELEASING.md`）：补入 `v1.2.2-beta.1` 的 `gh attestation verify` 实测记录（产物 SHA256、签名 workflow、来源 ref 与 commit、否定对照），并记下下载限速与「静默输出不等于失败」两个操作坑。
 - **发版灰度与回滚 SOP**（`docs/RELEASING.md`）：新功能先发 `X.Y.Z-beta.N`（GitHub pre-release，仅 beta 开关用户收到）→ 灰度观察 ≥48h 无 P0/P1 → 同代码晋升 `X.Y.Z`；P0 崩溃/数据损坏 hotfix SLA ≤24h；紧急撤回写明 electron-updater 不支持远程卸载/回滚，回滚路径为发布 `X.Y.(Z+1)` 回滚版或引导手动安装上一稳定版。
 - **新增用户手册**（`docs/user/`）：安装与 SmartScreen、账号与音质、搜不到/播不了自查、数据位置与备份迁移；README 文档表已加入口。
 - **新增 PR 模板与行为准则**：PR 必须填关联需求、验收判据、四道关与 `verify` 证据、影响面与回滚；`CODE_OF_CONDUCT.md` 明确报告渠道与处理方式。
