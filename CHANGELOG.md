@@ -14,7 +14,11 @@
 - **跨版本真实数据升级矩阵与故障注入**（FR-D1 / FR-D2）：`test/fixtures/upgrade/` 按 v1.0.38 / v1.1.6 / v1.2.1 真实 tag 结构脱敏构造三代际快照，覆盖 `prefs.json` / `play-queue.json` / `queue.json` / SQLite `history.db` / 备份 v1~v3；新增 `test/upgrade-matrix.test.js` 与真机 E2E J11，断言歌单/红心/历史/队列零丢失、SQLite 迁移幂等、废弃偏好键清理、高版本快照原文件哈希不变。
 - **升级前备份与原子写韧性**：迁移前备份最多保留最近 2 代；`atomicWriteJson` 失败时清理 `.tmp`，`EPERM`/`EBUSY` 按 200/500/1000ms 有上限退避重试；启动清理孤儿 `.tmp`；`write_tags.py` 标签写入改为临时副本 + `os.replace` 原子替换；注入式故障测试覆盖 ENOSPC / EPERM / EBUSY / kill -9 / ID3 写入失败，原文件哈希不变。
 
-## [1.2.2-beta.1] - 2026-12-26
+## [1.2.2] - 2026-12-28
+
+> 由 `v1.2.2-beta.1`（2026-12-26 发布）灰度 ≥48h、无 P0/P1 反馈与回滚晋升为稳定版；
+> 源码内容与通过灰度的 beta 一致，仅版本号与本节归档差异。以下为该版本完整变更记录。
+
 
 ### 新增
 - **参与测试版（beta）更新通道**（FR-C3）：设置 → 关于新增「参与测试版（beta）更新」开关（默认关）。打开后主进程设置 `allowPrerelease=true`，下一次检查更新会包含 GitHub 上的预发布版本；关闭后切回稳定通道，并提示「若当前为更高预发布版本不会自动降级安装」（`allowDowngrade` 恒为 false）。开关持久化在 `betaUpdatesEnabled` 偏好键，随备份可携。
