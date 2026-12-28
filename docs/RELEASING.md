@@ -302,6 +302,7 @@ quarantine 巡检命令。接线与否定对照见 `test/release-readiness.test.
 | 正向对照 | `--at 2026-12-28T08:00:00Z` 注入 48.12h ⇒ `READY / 可晋升 stable`，证明判据不是恒红 |
 | 1.2.2 稳定晋升 | `2026-12-28T07:52:41Z` 复跑 `--scope beta` = `READY`（48.00h、0 P0/P1、0 回滚、CI 洗绿 3.33%）→ PR #87 版本归档 → tag `v1.2.2`（peeled commit `41286fc`）→ Release run `52252435759` 全绿 → Publish `2026-12-28T08:10:58Z`，`releases/latest=v1.2.2`（非 pre-release）；Setup `Lanyue-Setup-1.2.2.exe` SHA256 `d17b7fbb7fe520657bec6bf9257c825058cb5e04771c6a0435dc6378ddd75dd1` 与 `SHA256SUMS.txt` 一致，`gh attestation verify` exit 0（`slsa.dev/provenance/v1`、`refs/tags/v1.2.2`、subjects 含 Setup 与便携版） |
 | 连续 2 版 / 成熟度复评 | `1/2`（1.2.2 已合格，待第 2 个正式版走通同一节奏）；2026-12-28 复评（FR-D1/D2 落地后）**M4 8/10、五短板全 M4**（证据见 `docs/process/MATURITY-REVIEW-2026-12-28.md`）⇒ 判据 4 的成熟度子项 **PASS**；G-P3 整体仍待连续 2 版补齐 |
+| 1.2.3-beta.1 预发布与通道实测 | 第 2 个正式版灰度起点 `2026-12-28T09:02:19Z`（PR #89、Release run `52260410717`、`releases/latest` 仍 `v1.2.2`、48h 届满 `2026-12-30T09:02:19Z`）；真实 GitHub 数据驱动 `electron-updater` `GitHubProvider` 四组断言通过：默认通道解析 `1.2.2` 无更新、beta 开关解析 `1.2.3-beta.1` 有更新、已在最新不重复提示、切回稳定通道降级保护生效 |
 | 首次巡检工作流 | `workflow_dispatch` run `52222524296`（24s 全绿），报告 artifact `readiness-report`；其报告在 CI 运行期间把「1 次 in_progress」算进样本导致 `ci-flaky` 误红 ⇒ 口径修正为「取最近 30 次已完成运行」，并补噪声抑制/样本不足的否定对照 |
 
 > 操作坑：`--online` 走 `gh api`，需本机/CI 已登录或有 `GH_TOKEN`；取数失败是退出码 2

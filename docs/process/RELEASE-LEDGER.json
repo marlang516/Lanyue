@@ -17,14 +17,14 @@
     {
       "version": "1.2.3",
       "betaTag": "v1.2.3-beta.1",
-      "betaPublishedAt": null,
+      "betaPublishedAt": "2026-12-28T09:02:19Z",
       "stablePublishedAt": null,
       "observedHours": null,
       "p0p1Count": 0,
       "rollbackCount": 0,
       "outcome": "observing",
-      "at": "2026-12-28T08:40:56Z",
-      "reason": "第 2 个正式版的 beta 灰度预发布待 Publish；发布后回填真实 betaPublishedAt，观察 ≥48h 且无 P0/P1 与回滚后再晋升 stable"
+      "at": "2026-12-28T09:02:19Z",
+      "reason": "第 2 个正式版的 beta 灰度预发布，Release run 52260410717 全绿，Publish 后 releases/latest 仍 v1.2.2；真实数据驱动 GitHubProvider 四组断言通过（默认 1.2.2 无更新 / beta 1.2.3-beta.1 有更新 / 已在最新 / 降级保护）。48h 观察期起点 2026-12-28T09:02:19Z，届满 2026-12-30T09:02:19Z"
     }
   ],
   "quarantinePatrol": {
