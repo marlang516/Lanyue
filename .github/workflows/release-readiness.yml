@@ -1,0 +1,63 @@
+name: Release readiness / G-P3 patrol
+
+# Phase 3 运营巡检：把 beta 灰度、CI flaky 洗绿率、quarantine 发版前巡检
+# 变成每天自动出报告的判据，而不是发版那天靠人回忆。
+# 报告结论为 BLOCKED/PENDING 时本工作流不红（--advisory）：它只提供「闸门未放行」的事实，
+# 真正卡晋升的是 docs/RELEASING.md 的 G-P3 判据与主理人拍板。
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'beta（只看可自动化三项）或 all（含连续 2 版与成熟度复评）'
+        required: false
+        default: 'all'
+
+permissions:
+  contents: read
+  issues: read
+  actions: read
+
+jobs:
+  readiness:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: G-P3 readiness report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $scope = '${{ inputs.scope }}'
+          if (-not $scope) { $scope = 'all' }
+          npm run ops:readiness -- --online --scope $scope --advisory --out readiness-report.json | Tee-Object -Variable reportLines
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '## G-P3 发布就绪判据'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+          $reportLines | ForEach-Object { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $_ }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+      - name: Quarantine patrol (pre-release reminder)
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path 'test/quarantine' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '\.(test|quarantine)\.(js|cjs|mjs)$' })
+          if ($files.Count -eq 0) {
+            Write-Output 'quarantine: 无隔离用例；发版前巡检命令仍见 test/quarantine/README.md'
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'quarantine 巡检：当前无隔离用例（无门禁盲区），发版前仍需按 README 复核'
+          } else {
+            Write-Output "quarantine: $($files.Count) 条隔离用例，实跑巡检"
+            node --test --test-timeout=60000 "test/quarantine/*.test.js"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "quarantine 巡检：$($files.Count) 条隔离用例实跑通过，请更新 docs/process/RELEASE-LEDGER.json 的 quarantinePatrol"
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: readiness-report
+          path: readiness-report.json
+          if-no-files-found: error

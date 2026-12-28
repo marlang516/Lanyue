@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "note": "G-P3 运营台账：每个正式版本登记「beta 灰度 → 晋升 stable」的完整轨迹；由 scripts/release-readiness.cjs 读取，未登记一律判 PENDING/BLOCKED，不得据此虚报达标。晋升后把 outcome 改为 promoted 并补齐 observedHours / stablePublishedAt。",
+  "entries": [
+    {
+      "version": "1.2.2",
+      "betaTag": "v1.2.2-beta.1",
+      "betaPublishedAt": "2026-12-26T07:52:40Z",
+      "stablePublishedAt": null,
+      "observedHours": null,
+      "p0p1Count": 0,
+      "rollbackCount": 0,
+      "outcome": "observing",
+      "at": "2026-12-26T07:52:40Z",
+      "reason": "beta 灰度观察中；48h 届满且无 P0/P1、无回滚后由主理人拍板晋升 stable，再回填本条"
+    }
+  ],
+  "quarantinePatrol": {
+    "at": "2026-12-28T04:04:43Z",
+    "ok": true,
+    "command": "node --test --test-timeout=60000 \"test/quarantine/*.test.js\"",
+    "note": "发版前巡检实跑：0 tests / exit 0；当前 test/quarantine/ 只有 README.md，无隔离用例；巡检命令按 README 约定保留，非空时必须实跑并登记结果"
+  },
+  "maturityReview": null
+}

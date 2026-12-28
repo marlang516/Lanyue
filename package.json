@@ -39,7 +39,8 @@
     "soak:smoke": "node scripts/soak-player.cjs --mode smoke",
     "soak:nightly": "node scripts/soak-player.cjs --mode nightly",
     "symbolicate": "node scripts/symbolicate-crash.cjs",
-    "test:coverage:gate": "node scripts/check-coverage-gate.cjs"
+    "test:coverage:gate": "node scripts/check-coverage-gate.cjs",
+    "ops:readiness": "node scripts/release-readiness.cjs"
   },
   "keywords": [
     "music",
