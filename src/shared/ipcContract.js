@@ -206,6 +206,7 @@ const CHANNELS = {
   'delete-user-playlist':      { invoke: MAIN, args: [['playlistId', t.str(64)]] },
   'add-to-user-playlist':      { invoke: MAIN, args: [['playlistId', t.str(64)], ['song', t.any()]] },
   'remove-from-user-playlist': { invoke: MAIN, args: [['playlistId', t.str(64)], ['songId', t.any()], ['source', t.str(32)]] },
+  'move-to-user-playlist':     { invoke: MAIN, args: [['sourceId', t.str(64)], ['targetId', t.str(64)], ['songs', t.arr(2000)]] },
   'toggle-favorite':           { invoke: MAIN, args: [['source', t.str(32)], ['songId', t.any()], ['song', t.any()]] },
 
   // 3-B 跨源聚合：合并多份来源的曲目并标记跨源同曲（只读聚合层，不新增/修改数据）
@@ -375,6 +376,7 @@ const METHODS = {
   deleteUserPlaylist: 'delete-user-playlist',
   addToUserPlaylist: 'add-to-user-playlist',
   removeFromUserPlaylist: 'remove-from-user-playlist',
+  moveToUserPlaylist: 'move-to-user-playlist',
   toggleFavorite: 'toggle-favorite',
   aggregateCrossSource: 'aggregate-cross-source',
   // 云

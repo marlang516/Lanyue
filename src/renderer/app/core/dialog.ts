@@ -11,12 +11,18 @@
 import { reactive } from 'vue';
 import { t } from './translate';
 
-/** confirm：确定/取消；prompt：确认后返回输入值，取消返回 null */
-export type DialogKind = 'confirm' | 'prompt' | 'info';
+/** confirm：确定/取消；prompt：确认后返回输入值；pick：点选项返回其 id；info：只读 */
+export type DialogKind = 'confirm' | 'prompt' | 'pick' | 'info';
 
 export interface DialogRow {
   label: string;
   value: string;
+}
+
+export interface DialogOption {
+  id: string;
+  label: string;
+  hint?: string;
 }
 
 export interface DialogOptions {
@@ -33,6 +39,8 @@ export interface DialogOptions {
   placeholder?: string;
   /** info 对话框的只读字段行 */
   rows?: DialogRow[];
+  /** pick 对话框的候选项 */
+  options?: DialogOption[];
 }
 
 interface DialogState {
@@ -47,13 +55,14 @@ interface DialogState {
   inputValue: string;
   placeholder: string;
   rows: DialogRow[];
+  options: DialogOption[];
   /** 当前等待结单的 Promise resolve；无活动对话框时 null */
   resolve: ((value: unknown) => void) | null;
 }
 
 export const dialogState = reactive<DialogState>({
   open: false,
-  kind: 'confirm', // confirm | prompt
+  kind: 'confirm', // confirm | prompt | pick | info
   title: '',
   body: '',
   // 默认文案在 openDialog 里按当前语言取；这里留空避免模块加载时定死语言。
@@ -64,6 +73,7 @@ export const dialogState = reactive<DialogState>({
   inputValue: '',
   placeholder: '',
   rows: [],
+  options: [],
   resolve: null,
 });
 
@@ -71,20 +81,21 @@ function openDialog(opts: DialogOptions): Promise<unknown> {
   return new Promise<unknown>((resolve) => {
     // 已有对话框：先按取消结掉上一个，避免 Promise 永久挂起
     if (dialogState.open && dialogState.resolve) {
-      dialogState.resolve(dialogState.kind === 'prompt' ? null : false);
+      dialogState.resolve(dialogState.kind === 'prompt' || dialogState.kind === 'pick' ? null : false);
     }
     Object.assign(dialogState, {
       open: true,
       kind: opts.kind || 'confirm',
       title: opts.title || '',
       body: opts.body || '',
-      okText: opts.okText || t('common.confirm'),
+      okText: opts.okText !== undefined ? opts.okText : t('common.confirm'),
       cancelText: opts.cancelText || t('local.cancel'),
       danger: !!opts.danger,
       inputLabel: opts.inputLabel || '',
       inputValue: opts.value ?? '',
       placeholder: opts.placeholder || '',
       rows: Array.isArray(opts.rows) ? opts.rows : [],
+      options: Array.isArray(opts.options) ? opts.options : [],
       resolve,
     });
   });
@@ -107,12 +118,18 @@ export function alertDialog(opts: DialogOptions = {}): Promise<boolean> {
   return openDialog({ kind: 'confirm', okText: t('common.gotIt'), cancelText: '', ...opts }) as Promise<boolean>;
 }
 
-/** 由 DialogHost 调用 */
-export function settleDialog(ok: boolean): void {
+/** 选项对话框：点中某项返回其 id，取消/关闭返回 null */
+export function pickDialog(opts: DialogOptions & { options: DialogOption[] }): Promise<string | null> {
+  return openDialog({ ...opts, kind: 'pick', okText: '' }) as Promise<string | null>;
+}
+
+/** 由 DialogHost 调用；pick 对话框把点中的 option id 作为 value 传入 */
+export function settleDialog(ok: boolean, value?: string): void {
   const { kind, resolve, inputValue } = dialogState;
   dialogState.open = false;
   if (resolve) {
     if (kind === 'prompt') resolve(ok ? inputValue : null);
+    else if (kind === 'pick') resolve(ok && typeof value === 'string' ? value : null);
     else resolve(!!ok);
   }
   dialogState.resolve = null;

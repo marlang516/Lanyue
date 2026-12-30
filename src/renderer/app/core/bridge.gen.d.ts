@@ -56,6 +56,7 @@ export interface BridgeMethods {
   "importAudioFiles": (paths?: unknown[]) => Promise<unknown>;
   "loadLibraryIndex": () => Promise<unknown>;
   "loadPlayQueue": () => Promise<unknown>;
+  "moveToUserPlaylist": (sourceId?: string, targetId?: string, songs?: unknown[]) => Promise<unknown>;
   "openDesktopLyric": (mode?: "lyric" | "stage" | "off") => Promise<unknown>;
   "openExternal": (url?: string) => Promise<unknown>;
   "openFolder": (folder?: string) => Promise<unknown>;

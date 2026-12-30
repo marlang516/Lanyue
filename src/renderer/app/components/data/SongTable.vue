@@ -47,6 +47,10 @@ interface SongTableProps {
   compact?: boolean;
   /** 歌单视图：右键/更多菜单里多出「从歌单移除」 */
   removable?: boolean;
+  /** 歌单视图：允许行拖拽换序（emit reorder），批量选择模式下自动禁用 */
+  reorderable?: boolean;
+  /** 歌单视图：源歌单 id，右键菜单据此提供「移动到歌单」 */
+  moveFrom?: string | null;
 }
 
 const props = withDefaults(defineProps<SongTableProps>(), {
@@ -59,6 +63,8 @@ const props = withDefaults(defineProps<SongTableProps>(), {
   emptyHint: '',
   compact: false,
   removable: false,
+  reorderable: false,
+  moveFrom: null,
 });
 
 const emit = defineEmits<{
@@ -67,6 +73,7 @@ const emit = defineEmits<{
   download: [song: SongLike];
   select: [song: SongLike];
   remove: [song: SongLike];
+  reorder: [from: number, to: number];
 }>();
 
 const rows = computed<readonly SongRow[]>(() => (props.songs || []) as readonly SongRow[]);
@@ -161,10 +168,20 @@ const activeIndex = ref(-1);
 
 /** 行菜单：通用动作交给全局 SongContextMenu，播放用本表当前列表的下标 */
 function openRowMenuAt(s: SongRow, index: number, x: number, y: number): void {
+  // 批量选择中右键已选行：移动的是全部选中项；否则只移动这一首
+  let moveFrom: { sourceId: string; songs: SongLike[] } | null = null;
+  if (props.moveFrom) {
+    const inSelection = !!(props.batchMode && props.selected && props.selected.has(keyOf(s)));
+    const songs: SongLike[] = inSelection
+      ? rows.value.filter((r) => props.selected?.has(keyOf(r))) as SongLike[]
+      : [s];
+    moveFrom = { sourceId: props.moveFrom, songs };
+  }
   openSongMenu({
     song: s,
     x, y,
     onPlay: () => emit('play', index),
+    moveFrom,
     extra: props.removable
       ? [{ id: 'remove', label: t('pl.row.remove'), icon: 'x', danger: true, run: () => emit('remove', s) }]
       : [],
@@ -176,9 +193,73 @@ function openRowMenu(e: MouseEvent, s: SongRow, index: number, fromButton = fals
   openRowMenuAt(s, index, at.x, at.y);
 }
 
+/* ── 拖拽换序（歌单视图）：行是绝对定位窗口化渲染，用下标交还父级 ── */
+
+const dragIndex = ref(-1);
+const dragOver = ref(-1);
+const canDrag = computed<boolean>(() => props.reorderable && !props.batchMode);
+
+function onDragStart(i: number, e: DragEvent): void {
+  if (!canDrag.value) {
+    e.preventDefault();
+    return;
+  }
+  dragIndex.value = i;
+  dragOver.value = i;
+  // dataTransfer 在部分合成事件里为空，此时仅保留内部排序状态
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', String(i)); } catch (_e) { /* 忽略 */ }
+  }
+}
+
+/** 拖到上下边缘时滚动列表，长歌单也能拖到视口外 */
+function autoScrollDuringDrag(e: DragEvent): void {
+  const c = scroller.value;
+  if (!c) return;
+  const rect = c.getBoundingClientRect();
+  const edge = 44;
+  const step = rowMetrics.value.pitch;
+  if (e.clientY < rect.top + edge) c.scrollTop = Math.max(0, c.scrollTop - step);
+  else if (e.clientY > rect.bottom - edge) c.scrollTop += step;
+}
+
+function onDragOver(i: number, e: DragEvent): void {
+  if (!canDrag.value || dragIndex.value < 0) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOver.value = i;
+  autoScrollDuringDrag(e);
+}
+
+function onDrop(i: number): void {
+  const from = dragIndex.value;
+  dragIndex.value = -1;
+  dragOver.value = -1;
+  if (!canDrag.value || from < 0 || from === i) return;
+  emit('reorder', from, i);
+}
+
+function onDragEnd(): void {
+  dragIndex.value = -1;
+  dragOver.value = -1;
+}
+
 function onKeydown(e: KeyboardEvent): void {
   // 行内按钮（播放/加入队列/「⋯」）自己处理 Enter/Space，别被列表的 activate 抢走
   if (e.target instanceof HTMLElement && e.target.closest('button, input, a, select, textarea')) return;
+  // 键盘换序：Alt+↑/↓ 把当前行挪一格（拖拽的等价入口）
+  if (canDrag.value && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    const idx = activeIndex.value;
+    const to = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+    if (idx < 0 || to < 0 || to >= rows.value.length) return;
+    e.preventDefault();
+    activeIndex.value = to;
+    emit('reorder', idx, to);
+    scrollIntoView(to);
+    focusRow(to);
+    return;
+  }
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
     const idx = activeIndex.value;
     const row = idx >= 0 ? rows.value[idx] : null;
@@ -249,14 +330,24 @@ function focusRow(index: number): void {
           v-for="(s, k) in visible"
           :key="rowKeys[win.start + k]"
           class="row"
-          :class="{ on: isOn(s), sel: isSel(s), kb: win.start + k === activeIndex }"
+          :class="{
+            on: isOn(s), sel: isSel(s), kb: win.start + k === activeIndex,
+            'drag-src': dragIndex === win.start + k,
+            'drag-over': dragOver === win.start + k && dragIndex !== win.start + k,
+          }"
           :style="{ top: (win.start + k) * rowMetrics.pitch + 'px', height: rowMetrics.box + 'px' }"
           :data-row-index="win.start + k"
           :tabindex="tabIndexFor(win.start + k, activeIndex, rows.length, win.start)"
+          :draggable="canDrag"
+          @dragstart="onDragStart(win.start + k, $event)"
+          @dragover="onDragOver(win.start + k, $event)"
+          @drop.prevent="onDrop(win.start + k)"
+          @dragend="onDragEnd"
           @dblclick="emit('play', win.start + k)"
           @contextmenu.prevent="openRowMenu($event, s, win.start + k)"
           @focus="activeIndex = win.start + k"
         >
+          <span v-if="canDrag" class="grip" aria-hidden="true"><Icon name="grip" :size="12" /></span>
           <label v-if="batchMode" class="pick" @click.stop>
             <input type="checkbox" :checked="isSel(s)" @change="emit('select', s)" />
           </label>
@@ -266,7 +357,7 @@ function focusRow(index: number): void {
           </span>
 
           <div class="cover" :class="{ nocover: !s.cover }">
-            <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" @error="dropBrokenImg" />
+            <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" draggable="false" @error="dropBrokenImg" />
             <Icon v-if="!s.cover" name="music" :size="15" />
             <button class="cover-play" type="button" :aria-label="t('player.playSongTitleAria', { title: s.title || t('common.colSong') })" @click.stop="emit('play', win.start + k)">
               <Icon name="play" :size="12" />
@@ -343,6 +434,14 @@ function focusRow(index: number): void {
   box-shadow: inset 0 0 0 1px var(--accent-line), 0 6px 18px rgba(124, 92, 255, .12);
 }
 .row.on::before { opacity: 1; }
+.row.drag-src { opacity: .4; }
+.row.drag-over { box-shadow: inset 0 2px 0 var(--au-1, #8b5cf6); }
+
+.grip {
+  display: inline-flex; align-items: center; flex-shrink: 0;
+  color: var(--ink-3); opacity: .5; cursor: grab;
+}
+.row:hover .grip { opacity: .9; }
 
 .idx {
   width: 30px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;

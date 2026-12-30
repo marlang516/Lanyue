@@ -13,7 +13,7 @@ import { toast, errText } from '../core/toast';
 import { promptDialog, confirmDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import { downloadSongs } from './search';
-import type { MutationResult, SavePlaylistResult, UserPlaylist } from './types';
+import type { MutationResult, MovePlaylistResult, SavePlaylistResult, UserPlaylist } from './types';
 
 export const FAVORITES_ID = 'favorites';
 
@@ -346,6 +346,129 @@ export async function removeSelected(): Promise<void> {
   playlists.selected.clear();
   playlists.batchMode = false;
   toast.success(t('pl.removedCount', { n: songs.length }));
+}
+
+/** 拖拽换序：把 from 挪到 to（先删后插，与播放队列同一语义）。越界/原地返回 null。 */
+export function moveSongInList<T>(list: readonly T[], from: number, to: number): T[] | null {
+  if (!Array.isArray(list)) return null;
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+  if (from < 0 || to < 0 || from >= list.length || to >= list.length || from === to) return null;
+  const next = list.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/**
+ * 歌单内拖拽排序：只在「默认顺序 + 未搜索 + 非聚合视图」下允许 ——
+ * 其余视图展示的是重排后的列表，下标对不上真实存储顺序，落盘会错位。
+ * 先乐观更新本地顺序，保存失败回滚并提示。
+ */
+export async function reorderActive(from: number, to: number): Promise<boolean> {
+  const pl = activePlaylist.value;
+  if (!pl || !Array.isArray(pl.songs)) return false;
+  if (playlists.aggregate.active) return false;
+  if (playlists.sort !== 'default' || playlists.keyword.trim()) return false;
+  // activeSongs 会丢弃非法条目；数量对不上时下标与原始数组不同源，拒绝落盘
+  if (activeSongs.value.length !== pl.songs.length) return false;
+  const next = moveSongInList(pl.songs, from, to);
+  if (!next) return false;
+  const prev = pl.songs;
+  pl.songs = next;
+  const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [{ ...pl, songs: next }], null);
+  if (r && r.success) {
+    if (r.playlist) {
+      if (Array.isArray(r.playlist.songs)) pl.songs = r.playlist.songs;
+      if (typeof r.playlist.updatedAt === 'number') pl.updatedAt = r.playlist.updatedAt;
+    }
+    return true;
+  }
+  pl.songs = prev;
+  toast.error((r && r.error) || t('pl.reorderFailed'));
+  return false;
+}
+
+/**
+ * 移动给定歌曲到另一歌单（一次 IPC 原子完成：加目标 + 从源歌单移除）。
+ * 多首时先确认（批量移动有明确影响）；「新建歌单并移动」流程已由命名步骤确认，跳过二次确认。
+ */
+export async function moveSongsToPlaylist(
+  sourceId: string,
+  targetId: string,
+  songsRaw: readonly unknown[],
+  opts: { skipConfirm?: boolean } = {},
+): Promise<boolean> {
+  if (!sourceId || !targetId || sourceId === targetId) return false;
+  const songs = songsRaw
+    .map((s) => normalizeSong(s))
+    .filter((s): s is Song => s !== null);
+  if (!songs.length) return false;
+  const target = playlists.lists.find((p) => p.id === targetId);
+  if (songs.length > 1 && !opts.skipConfirm) {
+    const ok = await confirmDialog({
+      title: t('pl.moveConfirmTitle'),
+      body: t('pl.moveConfirmBody', { n: songs.length, name: target?.name || '' }),
+      okText: t('pl.moveOk'),
+    });
+    if (!ok) return false;
+  }
+  const entries = songs.map((s) => ({ id: s.id, source: s.source }));
+  const r = await callSafe<MovePlaylistResult | null>('moveToUserPlaylist', [sourceId, targetId, entries], null);
+  if (r && r.success) {
+    toast.success(t('pl.movedCount', { n: r.moved ?? songs.length, name: target?.name || '' }));
+    await loadPlaylists();
+    return true;
+  }
+  toast.error((r && r.error) || t('pl.moveFailed'));
+  return false;
+}
+
+function selectedSongs(): Song[] {
+  return activeSongs.value.filter((s) => playlists.selected.has(songKey(s)));
+}
+
+/** 批量移动选中的歌到目标歌单 */
+export async function moveSelectedToPlaylist(targetId: string): Promise<boolean> {
+  const pl = activePlaylist.value;
+  if (!pl || targetId === pl.id) return false;
+  const songs = selectedSongs();
+  if (!songs.length) return false;
+  const ok = await moveSongsToPlaylist(pl.id, targetId, songs);
+  if (ok) {
+    playlists.selected.clear();
+    playlists.batchMode = false;
+  }
+  return ok;
+}
+
+/** 新建歌单并把给定歌曲移动过去 */
+export async function moveSongsToNewPlaylist(sourceId: string, songsRaw: readonly unknown[]): Promise<boolean> {
+  if (!sourceId) return false;
+  const name = await promptDialog({
+    title: t('pl.newTitle'), inputLabel: t('pl.nameLabel'), placeholder: t('pl.namePlaceholder'), okText: t('pl.create'),
+  });
+  if (!name || !name.trim()) return false;
+  const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [{ name: name.trim() }], null);
+  if (!r || !r.success || !r.playlist) {
+    toast.error((r && r.error) || t('pl.createFailed'));
+    return false;
+  }
+  await loadPlaylists();
+  return moveSongsToPlaylist(sourceId, r.playlist.id, songsRaw, { skipConfirm: true });
+}
+
+/** 新建歌单并把选中的歌一次性移动过去 */
+export async function moveSelectedToNewPlaylist(): Promise<boolean> {
+  const pl = activePlaylist.value;
+  if (!pl) return false;
+  const songs = selectedSongs();
+  if (!songs.length) return false;
+  const ok = await moveSongsToNewPlaylist(pl.id, songs);
+  if (ok) {
+    playlists.selected.clear();
+    playlists.batchMode = false;
+  }
+  return ok;
 }
 
 export async function toggleFavorite(song: unknown): Promise<void> {
