@@ -6,6 +6,7 @@ import { t } from '../../core/i18n';
 import { DEFAULT_OVERSCAN, LOCAL_ROW, computeRowScrollTop, computeWindow } from '../../core/virtualWindow';
 import { resolveKeyboardAction, tabIndexFor } from '../../core/listKeyboard';
 import { menuPointFromEvent, openSongMenu } from '../../core/songMenu';
+import { isUndecodableExt } from '../../../../shared/audioFormats.mjs';
 import type { LocalSong } from '../../stores/types';
 
 /** 表格行：本地索引条目，主进程还会附带用于展示的 fileName */
@@ -43,6 +44,8 @@ function keyOf(s: LocalSongRow): string { return s.filePath || ''; }
 function isSel(s: LocalSongRow): boolean { return !!(props.selected && props.selected.has(keyOf(s))); }
 function isOn(s: LocalSongRow): boolean { return !!props.activeKey && keyOf(s) === props.activeKey; }
 function extLabel(s: LocalSongRow): string { return String(s.ext || '').replace('.', '').toUpperCase() || '—'; }
+/** 内核解不了的格式：格式角标加警示色，悬停给出明确原因 */
+function undecodable(s: LocalSongRow): boolean { return isUndecodableExt(String(s.ext || '')); }
 function bitrate(s: LocalSongRow): string { return s.bitrate ? `${Math.round(s.bitrate / 1000)}k` : '—'; }
 
 /**
@@ -236,7 +239,11 @@ function focusRow(index: number): void {
             </div>
           </div>
 
-          <span class="ext ly-tag" :class="{ 'ly-tag-accent': String(s.ext).toLowerCase() === '.flac' }">{{ extLabel(s) }}</span>
+          <span
+            class="ext ly-tag"
+            :class="{ 'ly-tag-accent': String(s.ext).toLowerCase() === '.flac', warn: undecodable(s) }"
+            :title="undecodable(s) ? t('local.unsupportedFormat', { ext: extLabel(s) }) : ''"
+          >{{ extLabel(s) }}</span>
           <span class="num br">{{ bitrate(s) }}</span>
           <span class="num sz">{{ fmtSize(s.fileSize) }}</span>
           <span class="num dur">{{ fmtDuration((s.durationMs || 0) / 1000) }}</span>
@@ -310,6 +317,7 @@ function focusRow(index: number): void {
 .row.on .t { color: var(--au-1); }
 .a { font-size: var(--fs-xs); color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ext { flex-shrink: 0; width: 52px; justify-content: center; }
+.ext.warn { color: var(--danger); border-color: rgba(229, 72, 77, .35); }
 .num { flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .br { width: 52px; }
 .sz { width: 68px; }

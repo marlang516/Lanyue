@@ -12,12 +12,16 @@ import { toast, errText } from '../core/toast';
 import { t } from '../core/i18n';
 import { confirmDialog } from '../core/dialog';
 import { appendToQueue } from './player';
+import { buildGroups, type LocalGroup } from '../core/libraryGroups';
 import type {
   DeleteFileResult,
   LibraryIndexResult,
   LocalSong,
   ScanLibraryResult,
 } from './types';
+
+/** 曲库视图：歌曲列表 / 专辑网格 / 歌手网格 / 文件夹网格 */
+export type LibraryView = 'songs' | 'albums' | 'artists' | 'folders';
 
 /** 曲库状态 */
 interface LibraryState {
@@ -31,6 +35,9 @@ interface LibraryState {
   format: string;
   quality: string;
   sort: string;
+  view: LibraryView;
+  /** 网格点进分组后的详情 key；空串 = 停在网格 */
+  focusKey: string;
   batchMode: boolean;
   selected: Set<string>;
 }
@@ -46,6 +53,8 @@ export const library = reactive<LibraryState>({
   format: 'all',
   quality: 'all',
   sort: 'mtime-desc',
+  view: 'songs',
+  focusKey: '',
   batchMode: false,
   selected: new Set<string>(),
 });
@@ -68,7 +77,7 @@ export const libraryStats: ComputedRef<{ count: number; size: number; formats: n
 });
 
 /** 本身就是无损容器的扩展名（码率读不到时也算无损） */
-const LOSSLESS_EXTS = new Set(['.flac', '.wav', '.ape']);
+const LOSSLESS_EXTS = new Set(['.flac', '.wav', '.ape', '.aiff', '.aif']);
 
 export const filteredSongs: ComputedRef<LocalSong[]> = computed(() => {
   let arr = library.songs;
@@ -131,6 +140,51 @@ export function addImportedSongs(songs: LocalSong[]): void {
   const known = new Set(library.songs.map((s) => s.filePath).filter(Boolean));
   const fresh = songs.filter((s) => s.filePath && !known.has(s.filePath));
   if (fresh.length) library.songs = [...fresh, ...library.songs];
+}
+
+/** 视图切换项。label 同样走 computed，切语言即时生效。 */
+export const LIBRARY_VIEWS: ComputedRef<readonly { id: LibraryView; label: string; icon: string }[]> = computed(() => [
+  { id: 'songs', label: t('local.viewSongs'), icon: 'music' },
+  { id: 'albums', label: t('local.viewAlbums'), icon: 'disc' },
+  { id: 'artists', label: t('local.viewArtists'), icon: 'mic' },
+  { id: 'folders', label: t('local.viewFolders'), icon: 'folder' },
+]);
+
+/** 当前网格视图（专辑 / 歌手 / 文件夹）的分组；歌曲视图为空数组 */
+export const groups: ComputedRef<LocalGroup[]> = computed(() => {
+  if (library.view === 'songs') return [];
+  return buildGroups(library.view, filteredSongs.value, library.dirPath);
+});
+
+/** 网格点进去的当前分组（分组被过滤掉时自动回落到 null） */
+export const focusGroup: ComputedRef<LocalGroup | null> = computed(() => {
+  if (!library.focusKey) return null;
+  return groups.value.find((g) => g.key === library.focusKey) || null;
+});
+
+/** 当前实际展示的歌曲：详情态是分组内歌曲，否则是全部过滤结果 */
+export const visibleSongs: ComputedRef<LocalSong[]> = computed(() => {
+  if (focusGroup.value) return focusGroup.value.songs;
+  return filteredSongs.value;
+});
+
+export function setView(view: LibraryView): void {
+  library.view = view;
+  library.focusKey = '';
+  library.batchMode = false;
+  library.selected.clear();
+}
+
+export function openGroup(key: string): void {
+  library.focusKey = key;
+  library.batchMode = false;
+  library.selected.clear();
+}
+
+export function closeGroup(): void {
+  library.focusKey = '';
+  library.batchMode = false;
+  library.selected.clear();
 }
 
 export async function initLibrary(): Promise<void> {
@@ -214,7 +268,7 @@ export function isSelected(song: LocalSong | null | undefined): boolean {
 }
 
 export function toggleSelectAll(): void {
-  const list = filteredSongs.value;
+  const list = visibleSongs.value;
   if (library.selected.size >= list.length) {
     library.selected.clear();
     return;
@@ -223,7 +277,7 @@ export function toggleSelectAll(): void {
 }
 
 export function selectedSongs(): LocalSong[] {
-  return filteredSongs.value.filter((s) => library.selected.has(s.filePath as string));
+  return visibleSongs.value.filter((s) => library.selected.has(s.filePath as string));
 }
 
 export function addSelectedToQueue(): void {
