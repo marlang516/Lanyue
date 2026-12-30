@@ -60,6 +60,15 @@ function shortcutsRegisteredInLog(text) {
 }
 
 /**
+ * Windows 上媒体键改由系统媒体控制（SMTC）原生接管：globalShortcuts 会刻意
+ * 跳过 MediaPlayPause 等媒体键的 globalShortcut 注册（抢注会截断 SMTC 路由），
+ * 并输出这一行日志。它同样是「快捷键模块已执行且状态符合预期」的证据。
+ */
+function shortcutsDelegatedToSmtc(text) {
+  return /\[shortcuts\]\s*Windows 媒体键由系统媒体控制（SMTC）接管/.test(String(text || ''));
+}
+
+/**
  * 托盘健康判据：启动日志里不应出现 [tray] 前缀的失败 warn/error。
  * 来源是 tray.jscreateTray 的两条失败路径：
  *   - '[tray] 图标加载失败:'  (tray.js:52)
@@ -686,6 +695,7 @@ module.exports = {
   secondInstanceWasRejected,
   startupLogLooksHealthy,
   shortcutsRegisteredInLog,
+  shortcutsDelegatedToSmtc,
   trayFailureAbsent,
   logIncrementalState,
   rendererLoadedState,

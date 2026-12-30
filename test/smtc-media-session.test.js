@@ -40,7 +40,7 @@ test('Windows AUMID 与安装包 appId 一致（SMTC 身份）', () => {
   const appId = cfg.match(/appId:\s*'([^']+)'/)?.[1];
   assert.ok(appId, 'build/config.cjs 缺 appId');
   const main = read('src/main/index.js');
-  assert.match(main, new RegExp(`setAppUserModelId\\('${appId.replace(/\./g, '\\.')}'\\)`),
+  assert.ok(main.includes(`setAppUserModelId('${appId}')`),
     'main/index.js 的 setAppUserModelId 必须与打包 appId 一致');
 });
 

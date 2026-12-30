@@ -7,6 +7,7 @@ const {
   secondInstanceWasRejected,
   startupLogLooksHealthy,
   shortcutsRegisteredInLog,
+  shortcutsDelegatedToSmtc,
   trayFailureAbsent,
   logIncrementalState,
   rendererLoadedState,
@@ -917,3 +918,11 @@ test('静态守卫：盲区必须打 WARN，并拒绝执行（不得被当成「
 });
 
 
+
+// Windows 上媒体键让给 SMTC 后不再有「已注册 N/M」行，但跳过日志同样是健康证据
+test('Windows SMTC 接管：媒体键跳过注册的日志算快捷键路径健康', () => {
+  assert.equal(shortcutsDelegatedToSmtc('[LOG] [shortcuts] Windows 媒体键由系统媒体控制（SMTC）接管，跳过全局快捷键注册'), true);
+  assert.equal(shortcutsDelegatedToSmtc('[shortcuts] 全局快捷键已注册 3/3'), false);
+  assert.equal(shortcutsDelegatedToSmtc(''), false);
+  assert.equal(shortcutsDelegatedToSmtc(null), false);
+});
