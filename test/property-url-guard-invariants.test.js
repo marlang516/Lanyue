@@ -55,7 +55,7 @@ test('性质：私有 IPv4 的任意合法编码都判为内网', () => {
     else if (k === 'mapped-dotted') form = `::ffff:${o1}.${o2}.${o3}.${o4}`;
     else form = `::ffff:${((o1 << 8) | o2).toString(16)}:${((o3 << 8) | o4).toString(16)}`;
     const h = normalizeHost(form);
-    const blocked = isPrivateIPv4(h) || isPrivateIPv6(h) || isForbiddenEndpointIP(form);
+    const blocked = h.includes(':') ? isPrivateIPv6(h) : isPrivateIPv4(h);
     assert.ok(blocked, `内网编码未被识别: ${form} → ${h}`);
   }, { seed: 20261251, runs: 300 });
 });
