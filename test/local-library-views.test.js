@@ -76,6 +76,15 @@ test('内核不能解码的格式单独判定（APE / AIFF / WMA 拦，OPUS / FL
   assert.equal(formats.extOf('D:\\Music\\A\\x.OPUS'), '.opus');
 });
 
+test('拖入导入 / 文件关联清单与扫描清单同源（OPUS / AIFF / APE 也能拖入与关联）', async () => {
+  const { AUDIO_EXTENSIONS, isAudioExt } = await import('../src/shared/audioExtensions.js');
+  for (const ext of ['.opus', '.aiff', '.aif', '.ape']) {
+    assert.equal(AUDIO_EXTENSIONS.includes(ext), true, `${ext} 应进入文件关联/拖入清单`);
+    assert.equal(isAudioExt(`song${ext}`), true, `${ext} 文件应被认作音频`);
+  }
+  assert.equal(isAudioExt('cover.jpg'), false);
+});
+
 test('时长估算对新格式不再全走 192kbps 默认值', () => {
   const size = 4 * 1024 * 1024;
   assert.equal(estimateDuration('a.ape', '.ape', size), Math.round((size * 8) / 800000 * 1000));
