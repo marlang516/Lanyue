@@ -10,7 +10,7 @@ import { platformName } from '../core/format';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
 import { setView } from '../stores/ui';
 import { downloadSongs } from '../stores/search';
-import type { Song, SongLike } from '../core/song';
+import type { SongLike } from '../core/song';
 import { toast } from '../core/toast';
 import { t } from '../core/i18n';
 import SongTable from '../components/data/SongTable.vue';
@@ -52,7 +52,7 @@ async function onDownload(song: SongLike) {
   await downloadSongs([song]);
 }
 
-function onRemove(song: Song) {
+function onRemove(song: SongLike) {
   if (!activePlaylist.value) return;
   removeSongFrom(activePlaylist.value.id, song);
 }
@@ -219,7 +219,8 @@ function dropBrokenImg(e: Event): void {
             :selected="playlists.batchMode && !playlists.aggregate.active ? playlists.selected : null"
             :batch-mode="playlists.batchMode && !playlists.aggregate.active"
             :empty-text="t('pl.emptySongs')" :empty-hint="t('pl.emptySongsHint')"
-            @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect"
+            :removable="!playlists.trashMode"
+            @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect" @remove="onRemove"
           />
           <div v-if="!playable.length" class="empty-cta">
             <button class="ly-btn ly-btn-primary" @click="setView('search')"><Icon name="search" :size="14" /> {{ t('common.goSearch') }}</button>

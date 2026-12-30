@@ -8,11 +8,17 @@ import { t } from './translate';
 /** 视觉/语义档位，ToastHost 据此着色 */
 export type ToastType = 'info' | 'success' | 'warn' | 'error';
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface ToastItem {
   id: number;
   message: string;
   type: ToastType;
   duration: number;
+  action?: ToastAction;
 }
 
 let seq = 0;
@@ -23,11 +29,11 @@ export const toastState = reactive({
 
 const MAX_VISIBLE = 4;
 
-function push(message: unknown, type: ToastType, duration: number): number {
+function push(message: unknown, type: ToastType, duration: number, action?: ToastAction): number {
   const id = ++seq;
   const text = String(message ?? '');
   if (!text) return id;
-  toastState.items.push({ id, message: text, type, duration });
+  toastState.items.push({ id, message: text, type, duration, ...(action ? { action } : {}) });
   while (toastState.items.length > MAX_VISIBLE) {
     toastState.items.shift();
   }
@@ -47,10 +53,10 @@ export function clearToasts(): void {
 }
 
 export const toast = {
-  info: (msg: unknown, duration = 2600): number => push(msg, 'info', duration),
-  success: (msg: unknown, duration = 2600): number => push(msg, 'success', duration),
-  warn: (msg: unknown, duration = 3600): number => push(msg, 'warn', duration),
-  error: (msg: unknown, duration = 5200): number => push(msg, 'error', duration),
+  info: (msg: unknown, duration = 2600, action?: ToastAction): number => push(msg, 'info', duration, action),
+  success: (msg: unknown, duration = 2600, action?: ToastAction): number => push(msg, 'success', duration, action),
+  warn: (msg: unknown, duration = 3600, action?: ToastAction): number => push(msg, 'warn', duration, action),
+  error: (msg: unknown, duration = 5200, action?: ToastAction): number => push(msg, 'error', duration, action),
   /** 下载/转换等长任务：默认不自动消失，由调用方 dismiss */
   sticky: (msg: unknown, type: ToastType = 'info'): number => push(msg, type, 0),
 };

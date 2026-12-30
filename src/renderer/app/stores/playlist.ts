@@ -282,6 +282,21 @@ export async function addSongToPlaylist(song: unknown): Promise<boolean> {
   return addSongTo(target.id, song);
 }
 
+/** 右键菜单的「新建歌单…」：建好后直接把这首歌加进去 */
+export async function addSongToNewPlaylist(song: unknown): Promise<boolean> {
+  const name = await promptDialog({
+    title: t('pl.newTitle'), inputLabel: t('pl.nameLabel'), placeholder: t('pl.namePlaceholder'), okText: t('pl.create'),
+  });
+  if (!name || !name.trim()) return false;
+  const r = await callSafe<SavePlaylistResult | null>('saveUserPlaylist', [{ name: name.trim() }], null);
+  if (!r || !r.success || !r.playlist) {
+    toast.error((r && r.error) || t('pl.createFailed'));
+    return false;
+  }
+  await loadPlaylists();
+  return addSongTo(r.playlist.id, song);
+}
+
 export async function removeSongFrom(playlistId: string, song: unknown): Promise<void> {
   const s = normalizeSong(song);
   if (!s) return;

@@ -5,6 +5,7 @@ import { fmtDuration, fmtSize } from '../../core/format';
 import { t } from '../../core/i18n';
 import { DEFAULT_OVERSCAN, LOCAL_ROW, computeRowScrollTop, computeWindow } from '../../core/virtualWindow';
 import { resolveKeyboardAction, tabIndexFor } from '../../core/listKeyboard';
+import { menuPointFromEvent, openSongMenu } from '../../core/songMenu';
 import type { LocalSong } from '../../stores/types';
 
 /** 表格行：本地索引条目，主进程还会附带用于展示的 fileName */
@@ -110,7 +111,36 @@ watch(() => rows.value.length, () => { nextTick(measure); });
 
 const activeIndex = ref(-1);
 
+/** 行菜单：本地条目没有在线源 id，收藏/加入歌单/下载不出现在菜单里 */
+function openRowMenuAt(s: LocalSongRow, index: number, x: number, y: number): void {
+  openSongMenu({
+    song: s, local: true, x, y,
+    onPlay: () => emit('play', index),
+    extra: [
+      { id: 'open', label: t('common.rowOpenFolder'), icon: 'folder', run: () => emit('open', s) },
+      { id: 'delete', label: t('common.rowTrash'), icon: 'trash', danger: true, run: () => emit('delete', s) },
+    ],
+  });
+}
+
+function openRowMenu(e: MouseEvent, s: LocalSongRow, index: number, fromButton = false): void {
+  const at = menuPointFromEvent(e, fromButton);
+  openRowMenuAt(s, index, at.x, at.y);
+}
+
 function onKeydown(e: KeyboardEvent): void {
+  // 行内按钮（播放/加入队列/「⋯」）自己处理 Enter/Space，别被列表的 activate 抢走
+  if (e.target instanceof HTMLElement && e.target.closest('button, input, a, select, textarea')) return;
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    const idx = activeIndex.value;
+    const row = idx >= 0 ? rows.value[idx] : null;
+    if (!row) return;
+    e.preventDefault();
+    const el = bodyEl.value?.querySelector<HTMLElement>(`[data-row-index="${idx}"]`);
+    const r = el?.getBoundingClientRect();
+    openRowMenuAt(row, idx, r ? r.left + 48 : 0, r ? r.bottom : 0);
+    return;
+  }
   const action = resolveKeyboardAction(e.key, {
     index: activeIndex.value,
     count: rows.value.length,
@@ -186,6 +216,7 @@ function focusRow(index: number): void {
           :data-row-index="win.start + k"
           :tabindex="tabIndexFor(win.start + k, activeIndex, rows.length, win.start)"
           @dblclick="emit('play', win.start + k)"
+          @contextmenu.prevent="openRowMenu($event, s, win.start + k)"
           @focus="activeIndex = win.start + k"
         >
           <label v-if="batchMode" class="pick" @click.stop>
@@ -223,6 +254,9 @@ function focusRow(index: number): void {
             <button class="ly-icon-btn danger" :title="t('common.rowTrash')" :aria-label="t('common.rowTrash')" @click.stop="emit('delete', s)">
               <Icon name="trash" :size="14" />
             </button>
+            <button class="ly-icon-btn" :title="t('menu.more')" :aria-label="t('menu.more')" @click.stop="openRowMenu($event, s, win.start + k, true)">
+              <Icon name="more" :size="14" />
+            </button>
           </div>
         </div>
       </div>
@@ -249,7 +283,7 @@ function focusRow(index: number): void {
 .thead .br { width: 52px; }
 .thead .sz { width: 68px; }
 .thead .dur { width: 50px; }
-.thead .act-sp { width: 136px; }
+.thead .act-sp { width: 170px; }
 .thead .num { text-align: right; }
 .row {
   position: absolute; left: 0; right: 0;

@@ -12,7 +12,12 @@ import { reactive } from 'vue';
 import { t } from './translate';
 
 /** confirm：确定/取消；prompt：确认后返回输入值，取消返回 null */
-export type DialogKind = 'confirm' | 'prompt';
+export type DialogKind = 'confirm' | 'prompt' | 'info';
+
+export interface DialogRow {
+  label: string;
+  value: string;
+}
 
 export interface DialogOptions {
   /** 默认按 confirm 处理 */
@@ -26,6 +31,8 @@ export interface DialogOptions {
   /** prompt 的初始输入值 */
   value?: string | null;
   placeholder?: string;
+  /** info 对话框的只读字段行 */
+  rows?: DialogRow[];
 }
 
 interface DialogState {
@@ -39,6 +46,7 @@ interface DialogState {
   inputLabel: string;
   inputValue: string;
   placeholder: string;
+  rows: DialogRow[];
   /** 当前等待结单的 Promise resolve；无活动对话框时 null */
   resolve: ((value: unknown) => void) | null;
 }
@@ -55,6 +63,7 @@ export const dialogState = reactive<DialogState>({
   inputLabel: '',
   inputValue: '',
   placeholder: '',
+  rows: [],
   resolve: null,
 });
 
@@ -75,6 +84,7 @@ function openDialog(opts: DialogOptions): Promise<unknown> {
       inputLabel: opts.inputLabel || '',
       inputValue: opts.value ?? '',
       placeholder: opts.placeholder || '',
+      rows: Array.isArray(opts.rows) ? opts.rows : [],
       resolve,
     });
   });
@@ -86,6 +96,11 @@ export function confirmDialog(opts: DialogOptions = {}): Promise<boolean> {
 
 export function promptDialog(opts: DialogOptions = {}): Promise<string | null> {
   return openDialog({ kind: 'prompt', ...opts }) as Promise<string | null>;
+}
+
+/** 只读信息对话框：字段行 + 关闭按钮 */
+export function infoDialog(opts: DialogOptions = {}): Promise<boolean> {
+  return openDialog({ kind: 'info', okText: t('common.gotIt'), cancelText: '', ...opts }) as Promise<boolean>;
 }
 
 export function alertDialog(opts: DialogOptions = {}): Promise<boolean> {

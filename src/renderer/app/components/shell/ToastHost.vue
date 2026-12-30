@@ -20,6 +20,9 @@ const ICONS: Readonly<Record<ToastType, string>> = {
         >
           <Icon :name="ICONS[it.type] || 'info'" :size="15" class="ic" />
           <span class="msg">{{ it.message }}</span>
+          <button v-if="it.action" class="act" type="button" @click="it.action.run(); dismiss(it.id)">
+            {{ it.action.label }}
+          </button>
           <button class="x" :aria-label="t('shell.toastClose')" @click="dismiss(it.id)">
             <Icon name="x" :size="12" />
           </button>
@@ -53,6 +56,12 @@ const ICONS: Readonly<Record<ToastType, string>> = {
 .toast.warn .ic { color: var(--warn); }
 .toast.error .ic { color: var(--danger); }
 .msg { flex: 1; min-width: 0; line-height: 1.5; word-break: break-word; }
+.act {
+  flex-shrink: 0; height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-xs);
+  background: var(--accent-soft); color: var(--au-1);
+  font-size: var(--fs-xs); font-weight: var(--fw-med); cursor: pointer;
+}
+.act:hover { background: var(--accent-line); }
 .x {
   width: 22px; height: 22px; border: 0; border-radius: var(--r-xs);
   background: transparent; color: var(--ink-3); cursor: pointer;
