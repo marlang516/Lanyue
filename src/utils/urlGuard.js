@@ -69,13 +69,13 @@ const BLOCKED_V4_CIDRS = [
   '240.0.0.0/4',      // reserved (含 255.255.255.255 broadcast)
 ];
 
+const IP_LONG_CACHE_MAX = 2048;
+const _ipLongCache = new Map();
+
 /**
  * @param {string} ip
  * @returns {number|null}
  */
-const IP_LONG_CACHE_MAX = 2048;
-const _ipLongCache = new Map();
-
 function ipToLong(ip) {
   const s = String(ip);
   const cached = _ipLongCache.get(s);
@@ -141,12 +141,12 @@ function isPrivateIPv4(ip) {
   return false;
 }
 
+const _privateV6Cache = new Map();
+
 /**
  * @param {string} ip
  * @returns {boolean}
  */
-const _privateV6Cache = new Map();
-
 function isPrivateIPv6(ip) {
   const raw = String(ip);
   const cached = _privateV6Cache.get(raw);
@@ -157,6 +157,10 @@ function isPrivateIPv6(ip) {
   return out;
 }
 
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
 function isPrivateIPv6Uncached(ip) {
   const norm = ip.toLowerCase();
   // 展开形式：::1 loopback / :: unspecified / fe80::/10 link-local / fc00::/7 ULA
@@ -245,6 +249,9 @@ function embeddedPrivateV4(ip) {
   return false;
 }
 
+const HOST_CACHE_MAX = 2048;
+const _normalizeHostCache = new Map();
+
 /**
  * 归一化主机名为可判定的形式（处理十进制/十六进制/八进制 IP 编码）。
  * Node 的 URL 已把 2130706433 / 0x7f.0.0.1 / 0177.0.0.1 保留在 hostname 里，
@@ -255,9 +262,6 @@ function embeddedPrivateV4(ip) {
  * @param {string} hostname
  * @returns {string}
  */
-const HOST_CACHE_MAX = 2048;
-const _normalizeHostCache = new Map();
-
 function normalizeHost(hostname) {
   const raw = String(hostname);
   const cached = _normalizeHostCache.get(raw);
@@ -268,6 +272,10 @@ function normalizeHost(hostname) {
   return out;
 }
 
+/**
+ * @param {string} hostname
+ * @returns {string}
+ */
 function normalizeHostUncached(hostname) {
   const h = hostname.trim().toLowerCase();
   if (h.startsWith('[') && h.endsWith(']')) return h.slice(1, -1); // 显式 IPv6 字面量
