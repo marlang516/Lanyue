@@ -1,31 +1,99 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import {
-  library, filteredSongs, formats, libraryStats, selectedCount, SORT_OPTIONS,
+  library, filteredSongs, formats, libraryStats, selectedCount, SORT_OPTIONS, LIBRARY_VIEWS,
+  groups, focusGroup, visibleSongs,
   initLibrary, scanLibrary, chooseDirectory, toggleSelect, toggleSelectAll,
-  addSelectedToQueue, deleteSong, openInFolder,
+  addSelectedToQueue, deleteSong, openInFolder, setView, openGroup, closeGroup,
 } from '../stores/library';
+import type { LibraryView } from '../stores/library';
 import type { LocalSong } from '../stores/types';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
 import { fmtSize, timeAgo } from '../core/format';
 import { toast } from '../core/toast';
 import { t } from '../core/i18n';
+import { isUndecodableExt, isUndecodablePath } from '../../../shared/audioFormats.mjs';
 import LocalSongTable from '../components/data/LocalSongTable.vue';
+import LibraryGrid from '../components/data/LibraryGrid.vue';
 import Icon from '../components/common/Icon.vue';
 
 onMounted(initLibrary);
 
 /** 排序项的文案跟着语言走，模板里读这一份。 */
 const sortOptions = computed(() => SORT_OPTIONS.value);
+const viewOptions = computed(() => LIBRARY_VIEWS.value);
+
+const viewTitle = computed(() => {
+  if (library.view === 'albums') return t('local.viewAlbums');
+  if (library.view === 'artists') return t('local.viewArtists');
+  if (library.view === 'folders') return t('local.viewFolders');
+  return t('library.tabFiles');
+});
+
+const detail = computed(() => focusGroup.value);
+
+const detailIcon = computed(() => {
+  if (library.view === 'artists') return 'mic';
+  if (library.view === 'folders') return 'folder';
+  return 'disc';
+});
+
+const detailTitle = computed(() => {
+  const g = detail.value;
+  if (!g) return '';
+  if (g.title) return g.title;
+  return library.view === 'artists' ? t('common.unknownArtist') : t('local.unknownAlbum');
+});
+
+const detailSubtitle = computed(() => {
+  const g = detail.value;
+  if (!g) return '';
+  const count = t('local.trackCount', { n: g.count });
+  if (library.view === 'albums') return `${g.subtitle || t('common.unknownArtist')} · ${count}`;
+  if (library.view === 'folders') return `${count} · ${fmtSize(g.size)}`;
+  return count;
+});
+
+/** 当前播放内核解不了的本地格式：点播前明确告知，而不是让它抛解码失败 */
+function undecodable(song: LocalSong): boolean {
+  return song.ext ? isUndecodableExt(song.ext) : isUndecodablePath(song.filePath || '');
+}
+
+function warnUnsupported(song: LocalSong): void {
+  const ext = String(song.ext || '').replace('.', '').toUpperCase();
+  toast.warn(t('local.unsupportedFormat', { ext }));
+}
 
 function onPlay(i: number) {
-  const list = filteredSongs.value;
-  if (list[i]) playFromList(list, i);
+  const list = visibleSongs.value;
+  const song = list[i];
+  if (!song) return;
+  if (undecodable(song)) {
+    warnUnsupported(song);
+    return;
+  }
+  playFromList(list, i);
 }
 
 function onQueue(song: LocalSong) {
   const n = appendToQueue([song]);
   toast.success(t('toast.localQueuedOne', { n }));
+}
+
+function onOpenGroup(group: { key: string }) {
+  openGroup(group.key);
+}
+
+function playGroup() {
+  if (!visibleSongs.value.length) return;
+  onPlay(0);
+}
+
+function queueGroup() {
+  const list = visibleSongs.value;
+  if (!list.length) return;
+  const n = appendToQueue(list);
+  toast.success(t('toast.localQueuedBatch', { n }));
 }
 
 /** 下拉框取值：事件目标按 HTMLSelectElement 收窄，非表单元素直接忽略 */
@@ -48,6 +116,10 @@ function onSortChange(e: Event) {
 function exitBatch() {
   library.batchMode = false;
   library.selected.clear();
+}
+
+function onViewClick(v: LibraryView) {
+  setView(v);
 }
 </script>
 
@@ -92,6 +164,21 @@ function exitBatch() {
         </button>
       </div>
 
+      <div class="views" role="tablist" :aria-label="t('local.viewLabel')">
+        <button
+          v-for="v in viewOptions"
+          :key="v.id"
+          type="button"
+          role="tab"
+          class="vtab"
+          :class="{ on: library.view === v.id }"
+          :aria-selected="library.view === v.id"
+          @click="onViewClick(v.id)"
+        >
+          <Icon :name="v.icon" :size="14" /> {{ v.label }}
+        </button>
+      </div>
+
       <div class="stats">
         <div class="st"><b>{{ libraryStats.count }}</b><span>{{ t('local.statTracks') }}</span></div>
         <div class="st"><b>{{ formats.length }}</b><span>{{ t('local.formatLabel') }}</span></div>
@@ -103,8 +190,14 @@ function exitBatch() {
     <section class="body ly-card">
       <header class="bh">
         <div>
-          <h2>{{ t('library.tabFiles') }}</h2>
-          <p>{{ t('local.countOf', { shown: filteredSongs.length, total: library.songs.length }) }}<template v-if="player.current && player.current.filePath"> · {{ t('local.nowPlaying', { title: player.current.title }) }}</template></p>
+          <h2 v-if="detail" class="detail-title">{{ detailTitle }}</h2>
+          <h2 v-else>{{ viewTitle }}</h2>
+          <p>
+            <template v-if="detail">{{ detailSubtitle }}</template>
+            <template v-else>
+              {{ t('local.countOf', { shown: visibleSongs.length, total: library.songs.length }) }}<template v-if="player.current && player.current.filePath"> · {{ t('local.nowPlaying', { title: player.current.title }) }}</template>
+            </template>
+          </p>
         </div>
         <button class="ly-btn ly-btn-sm" :title="t('local.reloadIndexTip')" @click="initLibrary">
           <Icon name="refresh" :size="13" /> {{ t('aggregate.refresh') }}
@@ -122,16 +215,44 @@ function exitBatch() {
           <button class="ly-btn ly-btn-sm" @click="scanLibrary()">{{ t('local.retry') }}</button>
         </div>
 
-        <LocalSongTable
-          v-else
-          :songs="filteredSongs" :active-key="player.current && player.current.filePath ? player.current.filePath : ''"
-          :selected="library.batchMode ? library.selected : null" :batch-mode="library.batchMode"
-          @play="onPlay" @queue="onQueue" @open="openInFolder" @delete="deleteSong" @select="toggleSelect"
-        />
+        <template v-else-if="library.view === 'songs'">
+          <LocalSongTable
+            :songs="filteredSongs" :active-key="player.current && player.current.filePath ? player.current.filePath : ''"
+            :selected="library.batchMode ? library.selected : null" :batch-mode="library.batchMode"
+            @play="onPlay" @queue="onQueue" @open="openInFolder" @delete="deleteSong" @select="toggleSelect"
+          />
+        </template>
+
+        <template v-else-if="detail">
+          <div class="group-head">
+            <button class="ly-btn ly-btn-sm" @click="closeGroup">
+              <Icon name="chevron-left" :size="14" /> {{ t('local.back') }}
+            </button>
+            <div class="gcover" :class="{ nocover: !detail.cover }">
+              <img v-if="detail.cover" :src="detail.cover" alt="" />
+              <Icon v-else :name="detailIcon" :size="22" />
+            </div>
+            <div class="gactions">
+              <button class="ly-btn ly-btn-primary ly-btn-sm" @click="playGroup">
+                <Icon name="play" :size="13" /> {{ t('local.playAll') }}
+              </button>
+              <button class="ly-btn ly-btn-sm" @click="queueGroup">
+                <Icon name="plus" :size="14" /> {{ t('local.enqueueAll') }}
+              </button>
+            </div>
+          </div>
+          <LocalSongTable
+            :songs="visibleSongs" :active-key="player.current && player.current.filePath ? player.current.filePath : ''"
+            :selected="library.batchMode ? library.selected : null" :batch-mode="library.batchMode"
+            @play="onPlay" @queue="onQueue" @open="openInFolder" @delete="deleteSong" @select="toggleSelect"
+          />
+        </template>
+
+        <LibraryGrid v-else :groups="groups" :kind="library.view" @open="onOpenGroup" />
       </div>
 
       <footer v-if="library.batchMode" class="batch">
-        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= filteredSongs.length" @change="toggleSelectAll" /> {{ t('local.selectAll') }}</label>
+        <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= visibleSongs.length" @change="toggleSelectAll" /> {{ t('local.selectAll') }}</label>
         <span class="ly-num">{{ t('local.selected', { count: selectedCount }) }}</span>
         <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="addSelectedToQueue">{{ t('pl.row.enqueue') }}</button>
         <button class="ly-btn ly-btn-ghost" @click="exitBatch">{{ t('local.exitSelect') }}</button>
@@ -153,6 +274,16 @@ function exitBatch() {
 .qual { width: 140px; flex-shrink: 0; height: 36px; }
 .sort { width: 130px; flex-shrink: 0; height: 36px; }
 
+.views { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; align-self: flex-start; border-radius: var(--r-full); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.vtab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border: 0; border-radius: var(--r-full);
+  background: transparent; color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-med); cursor: pointer;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.vtab:hover { color: var(--ink); }
+.vtab.on { background: var(--au-grad); color: #fff; box-shadow: var(--glow-accent); }
+
 .stats { display: flex; gap: var(--sp-2); }
 .st {
   flex: 1; display: flex; align-items: baseline; gap: var(--sp-2);
@@ -165,8 +296,16 @@ function exitBatch() {
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; }
 .bh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-bottom: var(--sp-3); }
 .bh h2 { font-size: var(--fs-xl); font-weight: var(--fw-bold); }
+.bh h2.detail-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bh p { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-3); }
 .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-2); overflow: hidden; }
+
+.group-head { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-bottom: var(--sp-3); margin-bottom: var(--sp-2); border-bottom: 1px solid var(--hairline); }
+.gcover { width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--r-md); overflow: hidden; background: var(--glass-3); }
+.gcover img { width: 100%; height: 100%; object-fit: cover; }
+.gcover.nocover { display: flex; align-items: center; justify-content: center; color: var(--ink-3); background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
+.gactions { margin-left: auto; display: flex; gap: var(--sp-2); }
+
 .skels { display: flex; flex-direction: column; gap: var(--sp-2); }
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }

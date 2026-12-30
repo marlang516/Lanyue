@@ -3,8 +3,8 @@ const fsp = require('fs').promises;
 const path = require('path');
 const logger = require('./logger');
 const { toCoverThumb, isOversizedDataCover } = require('./coverThumb');
-
-const AUDIO_EXTS = new Set(['.mp3', '.flac', '.m4a', '.ogg', '.wav', '.wma']);
+// 格式表的唯一事实来源（扫描收录 vs 内核可解码的区分也在那里）
+const { AUDIO_EXTS } = require('../shared/audioFormats.mjs');
 
 // 元数据缓存：按 (mtimeMs + size) 失效，避免同一文件在多次扫描（初始/去重/增量）中重复解码 ID3。
 // 上限 2000 条，超出清空重建，防止长时间运行内存膨胀。
@@ -352,6 +352,10 @@ function estimateDuration(filePath, ext, fileSize) {
     '.ogg': 192000,
     '.wav': 1411000,  // CD quality
     '.wma': 192000,
+    '.opus': 128000,
+    '.aiff': 1411000,
+    '.aif': 1411000,
+    '.ape': 800000,
   };
   const bitrate = bitrateMap[ext] || 192000;
   return Math.round((fileSize * 8) / bitrate * 1000);

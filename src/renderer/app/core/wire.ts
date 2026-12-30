@@ -22,7 +22,9 @@
  * 旧层整层删除时那份接线一起消失，不留第二套。
  */
 import { fileUrlFromPath } from '../../../shared/fileUrl.mjs';
+import { extOf, isUndecodablePath } from '../../../shared/audioFormats.mjs';
 import { humanPlayFailure } from './playerSourceBadge';
+import { t } from './translate';
 import { createAudioPool } from './audioPool';
 import type {
   AudioHandoffResult,
@@ -146,6 +148,12 @@ export function createPlayableResolver({
     try {
       const leavingFile = options && typeof options.avoidSource === 'string' && options.avoidSource;
       if (song && song.filePath && !leavingFile) {
+        // 内核解不了的本地格式（APE / AIFF / WMA）：不回落到泛泛的「播放失败」，
+        // 也不把 file URL 塞给 <audio> 让它抛解码错误，而是直接给出可操作的提示。
+        if (isUndecodablePath(song.filePath)) {
+          const ext = extOf(song.filePath).replace(/^\./, '').toUpperCase();
+          return { error: t('local.unsupportedFormat', { ext }) };
+        }
         return { fileUrl: localFileUrl(song.filePath), source: 'local' };
       }
       // 播放时不自动换源：本源拿不到就诚实失败（本地同曲回退仍由取流服务负责）。
@@ -157,6 +165,11 @@ export function createPlayableResolver({
         return { error: humanPlayFailure(result, ownSource, translate) };
       }
       if (result.degradedLocal) {
+        // 本地同曲回退也要过格式闸门：主进程匹配可能从旧索引/契约外来源带回内核解不了的文件
+        if (isUndecodablePath(result.url)) {
+          const ext = extOf(result.url).replace(/^\./, '').toUpperCase();
+          return { error: t('local.unsupportedFormat', { ext }) };
+        }
         return { fileUrl: result.url, source: 'local', degradedLocal: true };
       }
       const playSource = result.source || ownSource || '';

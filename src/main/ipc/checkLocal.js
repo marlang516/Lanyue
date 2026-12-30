@@ -17,7 +17,7 @@ const approvedDirs = require('../approvedDirs');
 // 主进程即 UI 线程：文件 IO 必须异步
 const fsa = require('../../utils/fsAsync');
 
-const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.flac', '.ogg', '.wav', '.wma']);
+const { AUDIO_EXTS } = require('../../shared/audioFormats.mjs');
 
 /**
  * 标准化字符串用于比较：去括号内容、去空格、统一大小写
