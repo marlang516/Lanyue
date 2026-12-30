@@ -4,6 +4,7 @@
  * HTML 解析链豁免的**离线机器判据**（配套 audit-allowlist.json 的 upstream_locked_parser_unused 组）
  *
  * 为什么必须机器化：这 8 个包（cheerio 系 + jsdom/parse5）模块级 require 随 SDK 启动执行，
+ * 另有增强包根包 @neteasecloudmusicapienhanced/api（其 high 为纯继承条目，via 只有 jsdom），
  * 豁免它们的唯一理由是「解析函数从未在运行路径上被调用」。若以后有人新增一行
  * `safeQQApi('singer/desc')` 或 `ncm.register_checktoken_v2(...)`，豁免理由就破了 ——
  * 这条测试必须在 CI 第一时间变红，逼着他重新评估升级或豁免，而不是让旧豁免默默放行。
@@ -14,7 +15,8 @@
  *      用 `fn.toString()` 直接断言该 handler 函数体内不含 `cheerio.load`；
  *   3. src/ 中所有 `ncm.<方法>` 调用集合严格钉死为已核查的 10 个纯数据方法，且全仓无 `checktoken` 调用；
  *   4. 上游 `register_checktoken_v2.js` 中 `new JSDOM(HTML` 的输入仍是硬编码常量字符串 `HTML`；
- *   5. allowlist 中本组包清单与上方判据覆盖集合**漂移即红**（防加了豁免忘了改守卫）。
+ *   5. allowlist 中本组包清单与上方判据覆盖集合**漂移即红**（防加了豁免忘了改守卫）；
+ *   6. lock 里增强包根包对 jsdom 的声明仍是 ^24（= 本组已核查的 parse5 7.x 链），否则它的继承豁免不再被本判据覆盖。
  */
 
 const test = require('node:test');
@@ -23,10 +25,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+const regChecktokenSrc = () => fs.readFileSync(
+  path.join(ROOT, 'node_modules/@neteasecloudmusicapienhanced/api/module/register_checktoken_v2.js'), 'utf8');
 const SRC_DIR = path.join(ROOT, 'src');
 const qqRoutes = require('qq-music-api/node/routes');
 
 const EXPECTED_PARSER_EXEMPT = [
+  '@neteasecloudmusicapienhanced/api',
   'cheerio', 'cheerio-select', 'css-select', 'domutils',
   'htmlparser2', 'jsdom', 'parse5', 'parse5-htmlparser2-tree-adapter',
 ].sort();
@@ -113,6 +118,14 @@ test('网易云 SDK 消费方法集钉死为 10 个纯数据方法，不含 chec
   const regSrc = fs.readFileSync(regFile, 'utf8');
   assert.match(regSrc, /new JSDOM\(HTML\b/, '上游 JSDOM 构造输入不再是常量 HTML，需重新核查');
   assert.match(regSrc, /const HTML =\s*'<!doctype html>/i, 'JSDOM 常量 HTML 定义形态变化');
+});
+
+test('增强包根包的豁免纯属继承：lock 里它声明的 jsdom 仍是 ^24（parse5 7.x 链），唯一入口仍是 register_checktoken_v2', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  const node = lock.packages['node_modules/@neteasecloudmusicapienhanced/api'];
+  assert.ok(node, 'lock 缺增强包节点');
+  assert.match(node.dependencies.jsdom || '', /^\^24\./, '增强包对 jsdom 的声明变了，继承豁免需按新 parse5 链重评');
+  assert.match(regChecktokenSrc(), /new JSDOM\(HTML\b/, '增强包触达 jsdom 的入口不再是常量 HTML 的 register_checktoken_v2');
 });
 
 test('allowlist 的 upstream_locked_parser_unused 包清单与本守卫判据精确一致（漂移即红）', () => {
