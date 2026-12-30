@@ -81,6 +81,21 @@ test('openFiles 状态机：就绪前积压，drain 只交付一次，就绪后�
   assert.deepStrictEqual(sent, [{ paths: [b] }]);
 });
 
+test('openFiles reset：渲染层刷新期间挂起推送，等新渲染层 drain 认领', () => {
+  const app = new EventEmitter();
+  const sent = [];
+  const ctrl = createOpenFiles({ app, logger: { warn() {} }, send: (p) => sent.push(p) });
+  const a = path.join(tmpRoot, 'r1.mp3');
+  const b = path.join(tmpRoot, 'r2.mp3');
+  ctrl.drain();
+  ctrl.reset();
+  ctrl.queuePaths([a]);
+  assert.deepStrictEqual(sent, [], '刷新期间不直接推送');
+  assert.deepStrictEqual(ctrl.drain(), [a]);
+  ctrl.queuePaths([b]);
+  assert.deepStrictEqual(sent, [{ paths: [b] }]);
+});
+
 test('openFiles 接管 macOS open-file 事件并 preventDefault', () => {
   const app = new EventEmitter();
   const sent = [];
@@ -160,6 +175,40 @@ test('importedLibrary：按 filePath 去重、覆盖旧条目并落盘可再读'
   const songs = await lib.load();
   assert.strictEqual(songs.length, 2);
   assert.strictEqual(songs.find((s) => s.filePath === a).title, '新');
+});
+
+test('importedLibrary：并发 add 串行合并且 remove 可移除记录', async () => {
+  const lib = require('../src/utils/importedLibrary');
+  const dir = path.join(tmpRoot, 'userdata2');
+  fs.mkdirSync(dir, { recursive: true });
+  lib.init(dir);
+  const a = path.join(tmpRoot, 'cc-a.mp3');
+  const b = path.join(tmpRoot, 'cc-b.mp3');
+  await Promise.all([
+    lib.add([{ filePath: a, title: 'A' }]),
+    lib.add([{ filePath: b, title: 'B' }]),
+  ]);
+  const songs = await lib.load();
+  assert.strictEqual(songs.length, 2, '并发 add 不允许互相覆盖');
+  const r = await lib.remove(a);
+  assert.strictEqual(r.removed, 1);
+  const after = await lib.load();
+  assert.deepStrictEqual(after.map((s) => s.filePath), [b]);
+});
+
+test('deleteFile 成功后同步移除导入曲库记录', async () => {
+  const register = require('../src/main/ipc/library/domain/files');
+  const removed = [];
+  const domain = register({
+    fs: { exists: async () => true },
+    relink: {},
+    logger: { warn() {} },
+    trashItem: async () => {},
+    importedLibrary: { remove: async (p) => { removed.push(p); } },
+  });
+  const r = await domain.deleteFile('C:/M/x.mp3');
+  assert.strictEqual(r.success, true);
+  assert.deepStrictEqual(removed, ['C:/M/x.mp3']);
 });
 
 test('曲库读取合并导入曲目并按路径去重（扫描结果优先）', async () => {

@@ -42,10 +42,27 @@ async function load() {
 
 /**
  * 并入导入曲目：按 filePath 去重（保留较新的条目），超上限丢最旧的。
+ * 读-改-写整段事务串行执行：两个并发导入（两次拖放 / 同时打开多个文件）
+ * 不能各自读到同一份旧表再覆盖对方的合并结果。
  * @param {any[]} songs
  * @returns {Promise<{ added: number, total: number }>}
  */
-async function add(songs) {
+function add(songs) {
+  const job = _writeChain.then(() => addNow(songs));
+  _writeChain = job.then(() => undefined, () => undefined);
+  return job;
+}
+
+/** 从导入曲库移除（文件被删除/移入回收站后调用，避免刷新曲库时复活） */
+function remove(filePath) {
+  const job = _writeChain.then(() => removeNow(filePath));
+  _writeChain = job.then(() => undefined, () => undefined);
+  return job;
+}
+
+let _writeChain = Promise.resolve();
+
+async function addNow(songs) {
   const incoming = (Array.isArray(songs) ? songs : [])
     .filter((s) => s && typeof s.filePath === 'string' && s.filePath);
   if (!incoming.length) return { added: 0, total: (await load()).length };
@@ -65,4 +82,18 @@ async function add(songs) {
   return { added, total: merged.length };
 }
 
-module.exports = { init, load, add, MAX_IMPORTED };
+async function removeNow(filePath) {
+  if (typeof filePath !== 'string' || !filePath) return { removed: 0 };
+  const existing = await load();
+  const isWin = process.platform === 'win32';
+  const keyOf = (p) => (isWin ? p.toLowerCase() : p);
+  const target = keyOf(filePath);
+  const next = existing.filter((s) => keyOf(s.filePath) !== target);
+  const removed = existing.length - next.length;
+  if (removed > 0) {
+    await atomicWriteJsonAsync(_file(), { songs: next, updatedAt: Date.now() });
+  }
+  return { removed };
+}
+
+module.exports = { init, load, add, remove, MAX_IMPORTED };

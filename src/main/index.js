@@ -212,6 +212,8 @@ function openMainWindow() {
     trayMod,
     bootT0,
   });
+  // 渲染层刷新（Ctrl+R / 菜单）期间新渲染层尚未订阅：先暂停实时推送，等它 drain
+  try { mainWindow.webContents.on('did-start-loading', () => openFiles.reset()); } catch (_e) { /* 失败不影响打开链路 */ }
   return mainWindow;
 }
 

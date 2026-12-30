@@ -8,7 +8,6 @@
  * 认领后再清空；渲染层就绪之后到达的路径才直接推送 open-audio-files 事件。
  */
 const path = require('path');
-const fs = require('fs');
 const { isAudioExt } = require('../shared/audioExtensions');
 
 const MAX_PENDING = 200;
@@ -31,9 +30,9 @@ function extractAudioPaths(argv, opts = {}) {
   const list = Array.isArray(argv) ? argv : [];
   const cwd = opts.cwd || process.cwd();
   const appPath = opts.appPath ? path.resolve(opts.appPath) : '';
-  const isFile = typeof opts.isFile === 'function'
-    ? opts.isFile
-    : (p) => { try { return fs.statSync(p).isFile(); } catch (_e) { return false; } };
+  // 默认不做同步 stat：second-instance 在运行期调用本函数，主进程即 UI 线程，
+  // 网络盘上的同步 stat 会冻窗。是否存在/可读由后续异步导入阶段判定。
+  const isFile = typeof opts.isFile === 'function' ? opts.isFile : () => true;
 
   const out = [];
   const seen = new Set();
@@ -99,6 +98,11 @@ function createOpenFiles({ app, logger, send } = {}) {
     return paths;
   }
 
+  /** 页面刷新/重载开始：新渲染层还没订阅，期间到达的路径先攒回 pending。 */
+  function reset() {
+    ready = false;
+  }
+
   if (app && typeof app.on === 'function') {
     // macOS：Dock 图标拖文件 / Finder 双击都走 open-file（可在 ready 前触发）
     app.on('open-file', (event, filePath) => {
@@ -107,7 +111,7 @@ function createOpenFiles({ app, logger, send } = {}) {
     });
   }
 
-  return { queuePaths, queueArgv, queueCommandLine, drain };
+  return { queuePaths, queueArgv, queueCommandLine, drain, reset };
 }
 
 module.exports = { isAudioPath, extractAudioPaths, createOpenFiles, MAX_PENDING };

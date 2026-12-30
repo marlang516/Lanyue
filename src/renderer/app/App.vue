@@ -25,10 +25,11 @@ onMounted(async () => {
   // 桌面歌词 / 迷你播放器同理：窗口打开后来要全量状态，订晚了首帧是空的。
   initDownloads();
   initOutputSync();
-  initImportFiles();
   await bootUi();
   await restorePlaybackPrefs();
   await Promise.all([restoreQueue(), loadOffset()]);
+  // 文件关联/拖拽导入要在播放队列恢复完成后再认领，否则恢复会把先导入的队列覆盖掉
+  initImportFiles();
 });
 </script>
 
