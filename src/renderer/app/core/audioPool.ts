@@ -29,6 +29,7 @@
  */
 import { EQ_BANDS } from './eqBands';
 import type { EqBand } from './eqBands';
+import { effectiveEqGains, eqPreampTrimDb, eqProfileActive, normalizeEqGains } from './eq';
 
 /** 池内实例的固定身份。primary 是常驻实例，secondary 是预载位。 */
 export const INSTANCE_IDS: readonly string[] = Object.freeze(['primary', 'secondary']);
@@ -111,6 +112,10 @@ export interface AudioPool {
   handoff(fromId: string, toId: string, opts?: AudioHandoffOptions): AudioHandoffResult;
   isAudible(id: string): boolean;
   getContext(): AudioContext | null;
+  /** 写入 EQ 曲线（含旁路）；ensure=true 时给池内元素补建音频图 */
+  applyEq(gains: readonly number[], bypass?: boolean, opts?: { ensure?: boolean }): void;
+  /** 曲线有效时给指定槽（或全部槽）补建音频图；旁路/平坦时不建图 */
+  ensureEq(id?: string): void;
   INSTANCE_IDS: readonly string[];
 }
 
@@ -173,6 +178,20 @@ export function createAudioPool({
   /** 已尝试过建图但失败的元素：第二次直接返回 null，不再重试（幂等） */
   const graphFailed = new WeakSet<HTMLAudioElement>();
 
+  // ── EQ 曲线：池级期望值，建图/改曲线时都镜像到滤波器与 preamp ──
+  let eqGains: number[] = EQ_BANDS.map(() => 0);
+  let eqBypass = false;
+
+  function mirrorEq(graph: AudioGraph): void {
+    const eff = effectiveEqGains(eqGains, eqBypass);
+    graph.filters.forEach((f, i) => {
+      if (f.gain) f.gain.value = eff[i] ?? 0;
+    });
+    if (graph.preamp && graph.preamp.gain) {
+      graph.preamp.gain.value = Math.pow(10, eqPreampTrimDb(eff) / 20);
+    }
+  }
+
   /**
    * 取（并在必要时建立）某个实例的音频图。
    *
@@ -230,6 +249,7 @@ export function createAudioPool({
         destination: context.destination,
       };
       graphCache.set(audio, graph);
+      mirrorEq(graph);
       return graph;
     } catch (e) {
       graphFailed.add(audio);
@@ -421,6 +441,34 @@ export function createAudioPool({
     return true;
   }
 
+  /**
+   * 写入 EQ 曲线。已建图的元素立刻镜像；ensure=true 且曲线有效时，
+   * 给尚未建图的元素补建音频图（设置页里拖动/选预设本身是用户手势，
+   * AudioContext 不会被自动播放策略卡住）。
+   */
+  function applyEq(gains: readonly number[], bypass = false, opts: { ensure?: boolean } = {}): void {
+    eqGains = normalizeEqGains(gains);
+    eqBypass = bypass === true;
+    const ensure = opts.ensure === true && eqProfileActive(eqGains, eqBypass);
+    for (const id of ids) {
+      const el = elements[id];
+      if (!el) continue;
+      const graph = graphCache.get(el);
+      if (graph) mirrorEq(graph);
+      else if (ensure) getGraph(id);
+    }
+  }
+
+  /** 曲线有效时给已挂载的元素补建音频图；旁路/平坦时什么都不做 */
+  function ensureEq(id?: string): void {
+    if (!eqProfileActive(eqGains, eqBypass)) return;
+    if (typeof id === 'string' && id) {
+      getGraph(id);
+      return;
+    }
+    for (const slotId of ids) getGraph(slotId);
+  }
+
   return {
     getElement,
     getGraph,
@@ -430,6 +478,8 @@ export function createAudioPool({
     hiddenWarmup,
     handoff,
     isAudible,
+    applyEq,
+    ensureEq,
     /** 取共享的 AudioContext（引擎负责它的生命周期） */
     getContext: resolveContext,
     INSTANCE_IDS,

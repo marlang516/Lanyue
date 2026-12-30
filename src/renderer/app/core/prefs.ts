@@ -6,8 +6,8 @@
  */
 import { callSafe } from './bridge';
 
-/** 偏好值是 IPC 能序列化的标量；复杂结构由调用方自行 JSON 编码 */
-export type PrefValue = string | number | boolean | null;
+/** 偏好值：标量，或 eqGains 这类数字数组（历史落盘形状不能改成 JSON 字符串） */
+export type PrefValue = string | number | boolean | null | number[];
 
 /**
  * 读偏好。给了非 null 的 fallback 时返回值类型跟随 fallback，
