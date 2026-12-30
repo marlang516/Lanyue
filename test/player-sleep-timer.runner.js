@@ -113,7 +113,7 @@ async function waitFor(fn, label) {
 
 const {
   player, playFromList, togglePlay, armSleepTimer, armSleepEndOfTrack, cancelSleepTimer,
-  pumpSleepTimer,
+  pumpSleepTimer, removeFromQueue,
 } = await import('../src/renderer/app/stores/player.ts');
 
 let clock = 5_000_000;
@@ -217,6 +217,53 @@ assert.equal(player.sleepPhase, 'off', '暂停中到点直接收尾');
 assert.equal(e2El.paused, true);
 assert.ok(Math.abs(e2El.volume - volBefore) < 0.001, '暂停中到点不动音量');
 assert.equal(player.playing, false);
+
+
+// —— 倒计时中途暂停再恢复：仍按原定时刻停 ——
+await playFromList([song('p1'), song('p2')], 0);
+await waitFor(() => player.current && player.current.id === 'p1' && audible() && audible().src.startsWith(stream('p1')), '起播 p1');
+const p1El = audible();
+armSleepTimer(1);
+advance(30_000);
+togglePlay();
+await waitFor(() => !player.playing && p1El.paused, '中途暂停 p1');
+advance(10_000);
+assert.equal(player.sleepPhase, 'counting', '倒计时中途暂停不能清掉定时');
+togglePlay();
+await waitFor(() => player.playing && !p1El.paused, '恢复播放 p1');
+advance(19_999);
+assert.equal(player.sleepPhase, 'counting', '恢复后仍按原定时刻停');
+advance(1);
+assert.equal(player.sleepPhase, 'fading', '原定时刻到点开始淡出');
+advance(2000);
+assert.equal(p1El.paused, true, '淡出后暂停');
+assert.equal(player.playing, false);
+assert.equal(player.sleepPhase, 'off');
+assert.equal(player.current.id, 'p1');
+
+// —— 淡出途中曲末：不切下一首 ——
+await playFromList([song('f1'), song('f2')], 0);
+await waitFor(() => player.current && player.current.id === 'f1' && audible() && audible().src.startsWith(stream('f1')), '起播 f1');
+const f1El = audible();
+armSleepTimer(1);
+advance(60_000);
+assert.equal(player.sleepPhase, 'fading');
+f1El.emit('ended');
+assert.equal(player.sleepPhase, 'off', '淡出途中曲末也消费定时');
+assert.equal(player.playing, false);
+assert.equal(player.current.id, 'f1', '淡出途中曲末不切下一首');
+await delay(40);
+assert.equal(player.current.id, 'f1');
+assert.deepEqual(audibleAll(), [], '没有下一首出声');
+
+// —— 删掉最后一首：队列空了，定时一并取消 ——
+await playFromList([song('d1')], 0);
+await waitFor(() => player.current && player.current.id === 'd1' && audible() && audible().src.startsWith(stream('d1')), '起播 d1');
+armSleepEndOfTrack();
+assert.equal(player.sleepPhase, 'ending');
+removeFromQueue(0);
+assert.equal(player.current, null);
+assert.equal(player.sleepPhase, 'off', '队列空了不残留 ending 定时');
 
 console.log('player sleep timer runner ok');
 process.exit(0);

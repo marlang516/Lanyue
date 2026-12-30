@@ -128,7 +128,8 @@ export function createSleepTimer({
     if (phase !== 'counting' && phase !== 'fading') return;
     const t = Number.isFinite(nowMs) ? (nowMs as number) : now();
     // 到点时或淡出途中用户已经手动暂停：定时安静收尾，不弹「已停止播放」。
-    if (!isPlaying()) {
+    // 倒计时中途暂停不算：定时继续走，恢复播放后仍按原定时刻停。
+    if (!isPlaying() && (phase === 'fading' || t >= endsAt)) {
       reset();
       return;
     }
@@ -147,7 +148,8 @@ export function createSleepTimer({
   }
 
   function onTrackEnded(): boolean {
-    if (phase !== 'ending') return false;
+    // ending = 播完当前曲；fading = 淡出途中就播到了曲末，同样不能放下一首先响起来。
+    if (phase !== 'ending' && phase !== 'fading') return false;
     reset();
     onStop();
     return true;

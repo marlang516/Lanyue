@@ -528,6 +528,10 @@ function onSleepCustom(): void {
 .sleep-menu > button:hover { background: var(--glass-3); color: var(--ink); }
 .sleep-menu > button.on { color: var(--au-1); background: var(--accent-soft); }
 .sleep-menu > button.off { color: var(--danger); }
+/* 弹层与按钮之间 8px 的空隙也归属外层容器：鼠标慢慢移上去不会中途触发 mouseleave 把菜单关掉 */
+.sleep-menu::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px;
+}
 .sleep-custom {
   display: flex; align-items: center; gap: 6px;
   padding: 4px var(--sp-2) var(--sp-1);

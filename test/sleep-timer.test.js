@@ -186,3 +186,43 @@ test('取消与非法档位：清干净且不回调 onStop', () => {
   assert.equal(ctl.armMinutes(9999), SLEEP_MAX_MINUTES, '超过上限收成 12 小时');
   assert.equal(ctl.phase(), 'counting');
 });
+
+test('倒计时中途暂停不清定时：恢复播放后仍按原定时刻停', () => {
+  const state = { playing: true, gained: [], stops: 0 };
+  const now = 0;
+  const ctl = createSleepTimer({
+    now: () => now,
+    isPlaying: () => state.playing,
+    setFade: (g) => { state.gained.push(g); },
+    onStop: () => { state.stops += 1; },
+  });
+  ctl.armMinutes(1);
+  state.playing = false;
+  ctl.tick(30_000);
+  assert.equal(ctl.phase(), 'counting', '中途暂停不能清掉定时');
+  state.playing = true;
+  ctl.tick(60_000 + 500);
+  assert.equal(ctl.phase(), 'fading');
+  assert.equal(ctl.gain(), 0.75);
+  ctl.tick(60_000 + 2000);
+  assert.equal(ctl.phase(), 'off');
+  assert.equal(state.stops, 1);
+});
+
+test('淡出途中播到曲末：ended 同样按睡眠停止消费，不放下一首', () => {
+  const state = { playing: true, gained: [], stops: 0 };
+  const now = 0;
+  const ctl = createSleepTimer({
+    now: () => now,
+    isPlaying: () => state.playing,
+    setFade: (g) => { state.gained.push(g); },
+    onStop: () => { state.stops += 1; },
+  });
+  ctl.armMinutes(1);
+  ctl.tick(60_000 + 500);
+  assert.equal(ctl.phase(), 'fading');
+  assert.equal(ctl.onTrackEnded(), true);
+  assert.equal(ctl.phase(), 'off');
+  assert.equal(state.stops, 1);
+  assert.equal(ctl.onTrackEnded(), false, '已消费，下一首恢复自动续播');
+});

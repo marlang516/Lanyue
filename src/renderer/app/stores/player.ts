@@ -477,6 +477,8 @@ function sleepNow(): number {
 
 /** 定时到点：把正在出声的那一路停下（交叉途中收掉另一路），界面同步回暂停态。 */
 function stopForSleep(): void {
+  // 切歌 / 换源还在取流时到点：作废这次请求，免得它晚到后把刚停掉的播放又拉起来。
+  cancelPendingPlay();
   const fading = xfade.keepSide();
   if (fading) {
     collapseCrossfade(fading, { pause: true });
@@ -1061,6 +1063,8 @@ function tryBeginCrossfade(song: Song, index: number): boolean {
 function maybeAutoCrossfade(el: HTMLAudioElement): void {
   // 冷切 / 换源还在等新流：当前曲临近结尾也不自动交给下一首，否则用户点的那首会被作废。
   if (coldSwitch.active) return;
+  // 「播完当前曲」定时：不让自动交接抢在 ended 之前把下一首接上，得让当前曲走到 ended 才停。
+  if (sleepCtl.phase() === 'ending') return;
   if (handoffSeal.active || xfade.active || el !== activeEl || el.paused) return;
   if (player.mode === 'shuffle' || player.mode === 'single') return;
   if (!player.singleSourceHandoff && !(player.crossfadeMs > 0)) return;
@@ -2044,10 +2048,6 @@ export function reorderQueue(from: number, to: number): void {
 export function clearQueue(): void {
   playNextKey = '';
   if (xfade.active) collapseCrossfade('none');
-  if (sleepCtl.phase() !== 'off') {
-    sleepCtl.cancel();
-    syncSleepState();
-  }
   player.queue.splice(0);
   clearCurrent();
 }
@@ -2070,6 +2070,12 @@ function stopActiveAudio(): void {
 /** 队列空了：声音、标题、进度一起清掉，播放条和附属窗口不再指向旧歌。 */
 function clearCurrent(): void {
   stopActiveAudio();
+  // 队列真的空了（清空队列 / 删掉最后一首）：睡眠定时一并取消，
+  // 否则残留的 ending 会在之后任意一首播完时意外停掉播放。
+  if (sleepCtl.phase() !== 'off') {
+    sleepCtl.cancel();
+    syncSleepState();
+  }
   player.queueIdx = -1;
   player.current = null;
   player.playSource = '';
