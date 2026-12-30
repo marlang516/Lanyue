@@ -962,6 +962,10 @@ function shouldHoldCurrentAudio(): boolean {
 export async function playSong(song: unknown, request: PlaySongRequest = {}): Promise<void> {
   const s = normalizeSong(song);
   if (!s) return;
+  // 任何一次新的起播（手动点队列、上一首、点播）都会让旧的「下一首播放」指定失效；
+  // next() 消费 override 时已提前清空，换源（switching）不算新起播。
+  const switchingSource = typeof request.avoidSource === 'string' && request.avoidSource.length > 0;
+  if (!switchingSource) playNextKey = '';
   player.queueContinueOffer = false;
   const avoid = typeof request.avoidSource === 'string' ? request.avoidSource : '';
   const switching = avoid.length > 0;

@@ -100,7 +100,7 @@ g.window.musicAPI = {
   async syncMiniPlayer() { return null; },
 };
 
-const { player, setQueue, playNext, persistQueue, next, _resetHeartbeatState } =
+const { player, setQueue, playNext, persistQueue, next, playSong, _resetHeartbeatState } =
   await import('../src/renderer/app/stores/player.ts');
 const {
   playlists: playlistState, loadPlaylists, toggleFavorite, isFavorite, addSongTo, addSongToNewPlaylist,
@@ -203,6 +203,22 @@ test('下一首播放：随机 / 单曲循环下 next() 仍先播刚插入的歌
   await wait();
   assert.equal(player.current.id, 'y');
   player.mode = 'order';
+});
+
+test('手动点播别的歌后，旧的「下一首播放」指定失效', async () => {
+  reset();
+  const wait = () => new Promise((r) => setTimeout(r, 30));
+  setQueue([song('a'), song('b'), song('c'), song('d')], 0);
+  player.current = player.queue[0];
+  playNext(song('x'));
+  const d = player.queue.find((s) => s.id === 'd');
+  await playSong(d, { index: player.queue.indexOf(d) });
+  await wait();
+  assert.equal(player.current.id, 'd');
+  next();
+  await wait();
+  // 顺序模式在队尾：留在 D，不会跳回 stale 的 X
+  assert.equal(player.current.id, 'd');
 });
 
 test('队列持久化按插入后的顺序写入快照', async () => {
