@@ -232,7 +232,7 @@ function cleanExt(ext) {
   const key = String(ext || 'mp3');
   const cached = _extCache.get(key);
   if (cached !== undefined) return cached;
-  const out = key.replace(/[^a-zA-Z0-9]/g, '').substring(0, 10);
+  const out = key.replace(/[^a-zA-Z0-9]/g, '').substring(0, 10) || 'mp3';
   if (_extCache.size >= 32) _extCache.clear();
   _extCache.set(key, out);
   return out;
@@ -279,7 +279,7 @@ function renderFileName(template, song, ext, opts) {
     .replace(/[\s.\u002e\u002f\u005c_\u002D\u2013\u2014\u00B7]+$/, '')
     .trim() || '未知');
 
-  // 确保有扩展名
+  // 确保有扩展名：cleanExt 清洗为空（如 '<'）时回落 mp3，不能产出以点结尾的文件名
   return (base || '未知') + '.' + cleanExt(ext);
 }
 
@@ -413,7 +413,8 @@ function renderPathDetailed(pattern, song, opts) {
       .replace(ILLEGAL_RE, '_')
       .replace(TRAILING_JUNK_RE, '')
       .trim()
-      .slice(0, DIR_SEG_MAX));
+      .slice(0, DIR_SEG_MAX)
+      .replace(TRAILING_JUNK_RE, ''));
     if (seg) result.segments.push(seg);
   }
   return result;

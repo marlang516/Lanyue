@@ -35,10 +35,27 @@ const SENSITIVE_QUERY_KEYS = [
   'musicid', 'songmid', 'wsSecret', 'wssig', 'wxtoken', 'pkey', 'psig',
 ];
 
-const _q = SENSITIVE_QUERY_KEYS.join('|');
+const REDACTED = '[redacted]';
 
-/** URL 形态：`?sign=xxx&a=1` → `?sign=[redacted]&a=1` */
-const RE_QUERY = new RegExp(`([?&](?:${_q})=)[^&\\s"'\`]*`, 'gi');
+const QUERY_KEY_LOWER = new Set(SENSITIVE_QUERY_KEYS.map((k) => k.toLowerCase()));
+
+/**
+ * URL 查询串里的敏感参数判定：平台签名白名单（data/key/uid 等在 URL 语境里
+ * 必须抹掉）与 isSensitiveKey（pass/webdavPass/mcpToken 等）取并集。
+ * 两处判定共用同一份 isSensitiveKey，避免查询白名单与键值规则漂移。
+ */
+function isSensitiveQueryKey(key) {
+  return QUERY_KEY_LOWER.has(String(key).toLowerCase()) || isSensitiveKey(key);
+}
+
+/** URL 查询串形态：`?sign=xxx&a=1` → `?sign=[redacted]&a=1` */
+const RE_QUERY_PAIR = /([?&]([A-Za-z_][A-Za-z0-9_.-]*)=)([^&\s"'`]*)/g;
+
+function redactQuery(s) {
+  return s.replace(RE_QUERY_PAIR, (m, prefix, key) => (
+    isSensitiveQueryKey(key) ? `${prefix}${REDACTED}` : m
+  ));
+}
 
 /**
  * 通用键值形态：`apiKey: "x"` / `"access_token":"x"` / `mcpToken=x` / `__csrf=x`
@@ -54,7 +71,7 @@ const RE_QUERY = new RegExp(`([?&](?:${_q})=)[^&\\s"'\`]*`, 'gi');
  *   - 敏感判定只有一份（下面 isSensitiveKey），与 redactValue 用的是同一个
  * 少一条规则、少一处漂移。
  */
-const RE_PAIR = /(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,64})\1\s*([:=])\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;)}\]"]+)/g;
+const RE_PAIR = /(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,64})\1\s*([:=])\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[redacted\]|[^\s,;)}\]"]+)/g;
 
 /**
  * `Authorization: Bearer xxx` —— 值**吃到行尾**。
@@ -64,18 +81,16 @@ const RE_PAIR = /(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,64})\1\s*([:=])\s*("(?:[^"\\]
  * 而 `Bearer` 后面的令牌因为「Bearer 已被吃掉」再也匹配不到 RE_BEARER ——
  * 令牌整条留在日志里。分成两条 + 下面的顺序要求是从这个洞里学到的。
  */
-const RE_HEADER_AUTH = /\b(authorization|proxy-authorization|x-auth-token)\s*[:=]\s*[^\n]+/gi;
+const RE_HEADER_AUTH = /(?<![?&])\b(authorization|proxy-authorization|x-auth-token)\s*[:=]\s*[^\n]+/gi;
 
 /** `Cookie: a=b; c=d` —— 值吃到分号（Cookie 头本身是分号分隔的） */
-const RE_HEADER_COOKIE = /\b(set-cookie|cookie)\s*[:=]\s*[^;\n]+/gi;
+const RE_HEADER_COOKIE = /(?<![?&])\b(set-cookie|cookie)\s*[:=]\s*[^;\n]+/gi;
 
 /** 裸 Bearer 令牌（不在 header 语境里出现时） */
 const RE_BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g;
 
 /** `apiKey: "xxx"` / `"password":"xxx"` 这类键值形态由 RE_PAIR + isSensitiveKey 覆盖，
  *  这里不再单独维护一份键名表 —— 两份表必然漂移（前一版就漏了当时的计费密钥键）。 */
-
-const REDACTED = '[redacted]';
 
 /**
  * 对任意文本做脱敏（幂等：已脱敏的内容再过一次不会变化）。
@@ -86,7 +101,7 @@ function redactText(input) {
   if (input == null) return '';
   let s = typeof input === 'string' ? input : String(input);
   if (!s) return '';
-  s = s.replace(RE_QUERY, `$1${REDACTED}`);
+  s = redactQuery(s);
   // ⚠️ 顺序要紧：Bearer 必须在 header 规则**之前**。
   // 反过来的话，`Authorization: Bearer eyJ...` 会先被 header 规则吃掉 "Bearer"，
   // 剩下的令牌就再也匹配不到 RE_BEARER —— 实测正是这样漏出去的。
@@ -107,7 +122,7 @@ function redactText(input) {
  */
 function redactUrl(url) {
   if (url == null) return '';
-  return String(url).replace(RE_QUERY, `$1${REDACTED}`);
+  return redactQuery(String(url));
 }
 
 /**

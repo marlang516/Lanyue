@@ -32,8 +32,7 @@ function hasControl(s) {
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 const dirty = string({ minLength: 0, maxLength: 16 });
-// 主性质只覆盖当前实现已保证的范围；模板控制字符、空扩展名回落两个反例
-// 记录在 test/property-known-defects.test.js。
+// 主性质覆盖当前实现保证的范围；模板控制字符、空扩展名回落等反例已修复并回归。
 const cleanTemplate = string({
   minLength: 0,
   maxLength: 18,
