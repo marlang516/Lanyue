@@ -19,9 +19,10 @@ function registerAllIpcHandlers(deps = {}) {
     ipcHeartbeat,
     downloadQueueEngine, libraryWatcher, downloadProgressPort,
     persistPlayQueue, loadPersistedPlayQueue,
-    logger, prefs, trayMod, globalShortcuts,
+    logger, prefs, trayMod, globalShortcuts, taskbarControls,
     ipcHandle, ipcOn, initContext, mainWindowGetter,
   } = deps;
+  const thumbar = taskbarControls || require('../thumbar');
 
   // 必须先 init context，再 register（其他域 handler 仍通过共享上下文拿状态；
   // 下载队列域自 M1.1-C 起改为显式注入，见下方 ipcDownload 的注册调用。
@@ -134,6 +135,7 @@ function registerAllIpcHandlers(deps = {}) {
   // ── 系统托盘 IPC ───────────────────────────────────
   ipcOn('tray-update-play-state', (_, playState) => {
     trayMod.updateTrayMenu(playState);
+    try { thumbar.update(playState); } catch (_e) { /* 缩略图按钮失败不影响托盘 */ }
   });
 
   // ── 全局快捷键开关（设置页实时切换）─────────────────

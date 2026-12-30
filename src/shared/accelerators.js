@@ -54,6 +54,29 @@ const SHORTCUT_TARGETS = [
 ];
 
 /**
+ * Windows 上必须让给系统媒体控制（SMTC）的媒体键：用 globalShortcut 抢注这些键
+ * 会在系统之前截走按键，任务栏媒体卡与硬件媒体键的原生路由随之失效。
+ * （Chromium 把 navigator.mediaSession 映射到 SMTC，播放/暂停/上下曲由它派发。）
+ */
+const MEDIA_KEY_ACCELERATORS = new Set([
+  'MediaPlayPause',
+  'MediaPreviousTrack',
+  'MediaNextTrack',
+  'MediaStop',
+]);
+
+/**
+ * 按平台过滤出真正要注册到 globalShortcut 的绑定。
+ * Windows 跳过媒体键交给 SMTC；其它平台维持原样。
+ * @param {{accelerator: string}[]} bindings readBindings 的结果
+ * @param {string} platform process.platform
+ */
+function registerableBindings(bindings, platform) {
+  if (platform !== 'win32') return bindings;
+  return bindings.filter((b) => !MEDIA_KEY_ACCELERATORS.has(b.accelerator));
+}
+
+/**
  * 归一一枚键：白名单内原样放行，主动解绑（空串）保留，其余（垃圾值/大小写不符/带空格）
  * 一律回落到该动作的默认键。宁可回到出厂绑定，也不替用户抢下别的应用的键。
  * @param {*} raw 用户配置的原始值
@@ -97,8 +120,10 @@ function readBindings(getPref) {
 module.exports = {
   UNBOUND,
   ALLOWED_ACCELERATORS,
+  MEDIA_KEY_ACCELERATORS,
   SHORTCUT_TARGETS,
   normalizeAccelerator,
   defaultShortcutPrefs,
   readBindings,
+  registerableBindings,
 };

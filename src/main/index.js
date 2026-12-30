@@ -1,7 +1,7 @@
 // 启动耗时基准：模块加载即开始计时，[perf] 日志全部相对它计算
 const bootT0 = Date.now();
 
-const { app, BrowserWindow, Notification, protocol, session, dialog, shell } = require('electron');
+const { app, BrowserWindow, Notification, protocol, session, dialog, shell, nativeImage } = require('electron');
 const { handle: ipcHandle, on: ipcOn, assertContractCoverage } = require('./ipc/register');
 const { defaultDownloadDir } = require('../shared/downloadDefaults');
 const path = require('path');
@@ -47,6 +47,7 @@ const clipboardWatch = require('./clipboardWatch');
 const { createLibraryWatcher } = require('./libraryWatcher');
 const { buildAppMenu } = require('./appMenu');
 const trayMod = require('./tray');
+const thumbar = require('./thumbar');
 const globalShortcuts = require('./globalShortcuts');
 const { installCorsHeaders } = require('./corsHeaders');
 const { installPermissionGuards } = require('./permissions');
@@ -213,6 +214,12 @@ module.exports = { updateTrayMenu: trayMod.updateTrayMenu };
 
 // ─── 应用菜单已抽到 main/appMenu.js（buildAppMenu）─────────────────
 
+// Windows 系统媒体控制的身份标识必须与安装包 appId（build/config.cjs）一致，
+// 否则 SMTC 卡片显示成 electron.app.* 或与通知中心归组错位；必须在 ready 前设置。
+if (process.platform === 'win32') {
+  try { app.setAppUserModelId('com.musicdl.app'); } catch (_e) { /* 仅影响系统身份显示 */ }
+}
+
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return;
   try {
@@ -361,7 +368,7 @@ app.whenReady().then(async () => {
     ipcHeartbeat,
     downloadQueueEngine, libraryWatcher, downloadProgressPort,
     persistPlayQueue, loadPersistedPlayQueue,
-    logger, prefs, trayMod, globalShortcuts,
+    logger, prefs, trayMod, globalShortcuts, taskbarControls: thumbar,
     ipcHandle, ipcOn, initContext,
     mainWindowGetter: () => mainWindow,
   });
@@ -413,6 +420,10 @@ app.whenReady().then(async () => {
   globalShortcuts.init({
     getMainWindow: () => mainWindow,
     toggleMainWindow: trayMod.toggleMainWindow,
+  });
+  thumbar.init({
+    getMainWindow: () => mainWindow,
+    nativeImage,
   });
   // IPC 来源闸的 URL 判据基准：包内 file: + dev server 同源（见 ipc/senderTrust）。
   // 必须在创建任何窗口之前配置，否则窗口登记的 senderFrame 会因缺少基准被拒。

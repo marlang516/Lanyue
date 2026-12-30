@@ -49,6 +49,7 @@ const OLD_BRAND = /(?:^|[^A-Za-z])Music[-_ ]?DL(?:$|[^A-Za-z])/i;
 const ALLOWED = new Map([
   ['build/config.cjs:12', 'appId 钉死在旧拼写上：改动等于换应用身份，Windows 升级链断裂'],
   ['src/main/mcp/mcpCore.js:19', "MCP SERVER_NAME 是机器标识符，与保留的 appId 同族；改成 lanyue 会与 com.musicdl.app 互相打架"],
+  ['src/main/index.js:220', 'SMTC 的 setAppUserModelId 必须与打包 appId（build/config.cjs）逐字一致，否则系统媒体卡归组错位'],
   ['scripts/write_tags.py:54', 'HTTP User-Agent 头必须保持 ASCII/latin-1，CJK 会直接让请求失败'],
   ['README.md:3', '名称史留档：这里必须保留旧名，否则读者无法理解 1.0.31 及更早的发布'],
 ]);

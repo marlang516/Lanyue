@@ -16,6 +16,23 @@ const g = globalThis;
 g.window = g;
 if (!g.navigator) g.navigator = {};
 
+// 系统媒体控制（SMTC）假对象：记录写入，验证元数据 / 进度 / 动作守卫
+const mediaSessionLog = { metadata: undefined, playbackState: 'none', positions: [], handlers: {} };
+Object.defineProperty(g.navigator, 'mediaSession', {
+  configurable: true,
+  value: {
+    get metadata() { return mediaSessionLog.metadata; },
+    set metadata(v) { mediaSessionLog.metadata = v; },
+    get playbackState() { return mediaSessionLog.playbackState; },
+    set playbackState(v) { mediaSessionLog.playbackState = v; },
+    setActionHandler(action, fn) { mediaSessionLog.handlers[action] = fn; },
+    setPositionState(state) { mediaSessionLog.positions.push(state); },
+  },
+});
+g.MediaMetadata = class MediaMetadata {
+  constructor(init) { Object.assign(this, init); }
+};
+
 class FakeAudio {
   constructor() {
     this.src = '';
@@ -181,4 +198,40 @@ assert.equal(player.queueIdx, 1, '迷你播放器下一首应走到队列里的�
 handlers.prev();
 assert.equal(player.queueIdx, 0, '迷你播放器上一首应回到上一首');
 
+// ── SMTC / 系统媒体控制 ──────────────────────────────
+assert.equal(mediaSessionLog.metadata?.title, '晴天', '系统媒体卡应显示歌名');
+assert.equal(mediaSessionLog.metadata?.artist, '周杰伦');
+assert.equal(mediaSessionLog.metadata?.album, '叶惠美');
+assert.deepEqual(mediaSessionLog.metadata?.artwork?.[0]?.src, 'https://img.example/cover.jpg');
+assert.equal(mediaSessionLog.playbackState, 'paused', '暂停后 playbackState 应为 paused');
+const lastPos = mediaSessionLog.positions.at(-1);
+assert.equal(lastPos.duration, 200, '系统媒体卡进度需要合法 duration');
+assert.ok(lastPos.position >= 0 && lastPos.position <= 200, 'position 必须夹在时长内');
+assert.equal(lastPos.playbackRate, 1);
+for (const action of ['play', 'pause', 'stop', 'nexttrack', 'previoustrack', 'seekbackward', 'seekforward', 'seekto']) {
+  assert.equal(typeof mediaSessionLog.handlers[action], 'function', `缺少媒体动作处理器 ${action}`);
+}
+// 幂等守卫：暂停态收到 pause/stop 不应被 toggle 回播放，播放态收到 play 也不应反切
+const posBefore = player.queueIdx;
+mediaSessionLog.handlers.pause();
+mediaSessionLog.handlers.stop();
+assert.equal(player.playing, false, '暂停态收到 pause 不应触发播放');
+assert.equal(player.queueIdx, posBefore);
+player.playing = true;
+await nextTick();
+mediaSessionLog.handlers.play();
+assert.equal(player.playing, true, '播放态收到 play 不应反向暂停');
+assert.equal(mediaSessionLog.playbackState, 'playing');
+// 切歌后进度快照更新为新曲时长
+player.current = player.queue[1];
+player.duration = 180;
+player.progress = 0;
+forceSyncOutputs();
+assert.equal(mediaSessionLog.metadata?.title, '七里香');
+assert.equal(mediaSessionLog.positions.at(-1).duration, 180, '换曲应把新的 duration 推给系统媒体卡');
+
 console.log('player output sync runner ok');
+
+// 无封面曲目：系统媒体卡用占位图，不能是空 artwork
+assert.equal(mediaSessionLog.metadata?.artwork?.length, 1, '无封面也要有 1 张占位图');
+assert.match(mediaSessionLog.metadata.artwork[0].src, /^data:image\/svg\+xml,/, '无封面占位应为内联 SVG');

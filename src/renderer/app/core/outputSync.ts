@@ -7,6 +7,15 @@ import { callSafe, on } from './bridge';
 import { songKey } from './song';
 import type { Song } from './song';
 import { t } from './translate';
+import {
+  SEEK_STEP_SECONDS,
+  artworkFor,
+  buildPositionState,
+  clampSeekTarget,
+  resolveMediaAction,
+  shouldPushPosition,
+} from './smtc';
+import type { PositionSnapshot } from './smtc';
 import { lyrics as lyricsState, forDesktop, activeLineIndex } from '../stores/lyrics';
 import {
   lyricDisplaySeconds,
@@ -74,6 +83,8 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
   let _lastSyncAt = 0;
   let _lastSyncedKey = '';
   let _mediaHandlersBound = false;
+  let _lastPosition: PositionSnapshot | null = null;
+  let _lastPositionPlaying = false;
   let lyricPerfLoop = false;
   let _outputSyncReady = false;
   let watchesInstalled = false;
@@ -86,7 +97,7 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     return idx >= 0 ? (lyricsState.items[idx]?.text || '') : '';
   }
 
-  function updateMediaSession(song: Song | null, changed: boolean): void {
+  function updateMediaSession(song: Song | null, changed: boolean, force: boolean): void {
     if (!('mediaSession' in navigator)) return;
     if (changed) {
       try {
@@ -95,7 +106,7 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
             title: song.title || t('player.playing'),
             artist: song.artist || '',
             album: song.album || '',
-            artwork: song.cover ? [{ src: song.cover }] : [],
+            artwork: [{ src: artworkFor(song.cover) }],
           })
           : null;
       } catch (_e) { /* 部分环境不支持 artwork */ }
@@ -103,6 +114,43 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     try {
       navigator.mediaSession.playbackState = player.playing ? 'playing' : (song ? 'paused' : 'none');
     } catch (_e) { /* 部分环境不允许写 playbackState */ }
+
+    // 进度条：SMTC 卡片据此外推播放位置。无曲时清空，避免留着上一首的时长。
+    if (!song) {
+      _lastPosition = null;
+      _lastPositionPlaying = player.playing;
+      try { navigator.mediaSession.setPositionState(); } catch (_e) { /* 环境不支持进度 */ }
+      return;
+    }
+    const pos = buildPositionState({
+      duration: player.duration,
+      position: player.progress,
+      rate: player.rate,
+    });
+    if (!pos) {
+      _lastPosition = null;
+      try { navigator.mediaSession.setPositionState(); } catch (_e) { /* 环境不支持进度 */ }
+      _lastPositionPlaying = player.playing;
+      return;
+    }
+    const nowMs = Date.now();
+    const stateChanged = player.playing !== _lastPositionPlaying;
+    if (force || stateChanged || shouldPushPosition(_lastPosition, pos, nowMs)) {
+      try {
+        navigator.mediaSession.setPositionState(pos);
+        _lastPosition = { ...pos, at: nowMs };
+      } catch (_e) { /* 环境不支持进度 */ }
+    }
+    _lastPositionPlaying = player.playing;
+  }
+
+  function seekRelative(delta: number): void {
+    const target = player.progress + delta;
+    if (player.duration > 0) {
+      deps.seekTo(clampSeekTarget(target, player.duration));
+      return;
+    }
+    deps.seekTo(Math.max(0, target));
   }
 
   function bindMediaHandlers(): void {
@@ -111,12 +159,31 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     const set = (action: MediaSessionAction, fn: MediaSessionActionHandler): void => {
       try { navigator.mediaSession.setActionHandler(action, fn); } catch (_e) { /* 动作不支持 */ }
     };
-    set('play', () => deps.togglePlay());
-    set('pause', () => deps.togglePlay());
+    // 系统可能重复发 play/pause（锁屏卡与应用内几乎同时点），按当前状态判意图，不能盲 toggle。
+    const act = (action: string): void => {
+      if (resolveMediaAction(action, player.playing) === 'toggle') deps.togglePlay();
+    };
+    set('play', () => act('play'));
+    set('pause', () => act('pause'));
+    set('stop', () => act('stop'));
     set('nexttrack', () => deps.next());
     set('previoustrack', () => deps.prev());
+    set('seekbackward', (d) => {
+      const step = d && Number.isFinite(d.seekOffset) && (d.seekOffset as number) > 0
+        ? (d.seekOffset as number)
+        : SEEK_STEP_SECONDS;
+      seekRelative(-step);
+    });
+    set('seekforward', (d) => {
+      const step = d && Number.isFinite(d.seekOffset) && (d.seekOffset as number) > 0
+        ? (d.seekOffset as number)
+        : SEEK_STEP_SECONDS;
+      seekRelative(step);
+    });
     set('seekto', (d) => {
-      if (d && d.seekTime != null && Number.isFinite(d.seekTime)) deps.seekTo(d.seekTime);
+      if (d && d.seekTime != null && Number.isFinite(d.seekTime)) {
+        deps.seekTo(player.duration > 0 ? clampSeekTarget(d.seekTime, player.duration) : d.seekTime);
+      }
     });
   }
 
@@ -202,7 +269,7 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     void callSafe('syncDesktopLyric', [dl], null);
 
     if (changed) _lastSyncedKey = key;
-    updateMediaSession(song, changed);
+    updateMediaSession(song, changed, force);
   }
 
   function forceSyncOutputs(): void {
@@ -237,6 +304,7 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     if (_outputSyncReady) return;
     _outputSyncReady = true;
     ensureLyricPerformanceLoop();
+    bindMediaHandlers();
     on('onSyncDesktopLyric', (data?: { closed?: boolean }) => {
       if (data && data.closed) {
         player.desktopStage = false;
