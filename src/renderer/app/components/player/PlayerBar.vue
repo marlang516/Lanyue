@@ -4,7 +4,9 @@ import {
   player, currentKey, togglePlay, next, prev, seekTo, setVolume, setRate,
   setQuality, cycleMode, forceSyncOutputs, setDesktopStage, openDesktopLyricWindow,
   switchPlaySource, acceptQueueContinue, dismissQueueContinue,
+  eqActive, eqPresetName,
 } from '../../stores/player';
+import { EQ_PRESET_CUSTOM } from '../../core/eq';
 import type { PlayMode } from '../../stores/types';
 import { lyrics } from '../../stores/lyrics';
 import { playlists, isFavorite, toggleFavorite } from '../../stores/playlist';
@@ -44,6 +46,24 @@ function onSwitchSource(): void {
 const modeIcon = computed(() => MODE_ICON[player.mode] || 'list');
 const modeLabel = computed(() => t(MODE_LABEL_KEY[player.mode] || 'player.modeOrder'));
 const progressPct = computed(() => pct(player.progress, player.duration));
+const eqTitle = computed(() => {
+  const name = eqPresetName.value;
+  const label = name === EQ_PRESET_CUSTOM ? t('settings.playback.eqCustom') : eqPresetLabel(name);
+  return t('player.eqOn', { preset: label });
+});
+function eqPresetLabel(name: string): string {
+  switch (name) {
+    case 'flat': return t('settings.playback.eqPreset.flat');
+    case 'pop': return t('settings.playback.eqPreset.pop');
+    case 'rock': return t('settings.playback.eqPreset.rock');
+    case 'classic': return t('settings.playback.eqPreset.classic');
+    case 'vocal': return t('settings.playback.eqPreset.vocal');
+    case 'dance': return t('settings.playback.eqPreset.dance');
+    case 'jazz': return t('settings.playback.eqPreset.jazz');
+    case 'bass': return t('settings.playback.eqPreset.bass');
+    default: return name;
+  }
+}
 
 function onScrub(e: MouseEvent): void {
   const track = e.currentTarget;
@@ -269,6 +289,7 @@ function runMore(fn: () => void): void {
           </button>
         </div>
       </div>
+      <span v-if="eqActive" class="ly-tag eq-badge" :title="eqTitle" :aria-label="eqTitle">EQ</span>
       <span v-if="lyrics.items.length" class="ly-tag lyric-ok">LRC</span>
     </div>
   </footer>
@@ -387,6 +408,7 @@ function runMore(fn: () => void): void {
   background: #fff; box-shadow: 0 0 0 2px var(--au-1); cursor: pointer;
 }
 .lyric-ok { flex-shrink: 0; }
+.eq-badge { flex-shrink: 0; color: var(--au-1); }
 .more-wrap { position: relative; display: inline-flex; }
 .more-menu {
   position: absolute; bottom: calc(100% + 8px); right: 0;

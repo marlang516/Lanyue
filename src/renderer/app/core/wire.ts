@@ -206,6 +206,10 @@ export interface AudibleSlots {
   handoff(fromId: string, toId: string, opts?: AudibleHandoffOptions): AudioHandoffResult;
   /** 抄这一槽已有 analyser 的一帧频域。不另建节点。 */
   copyFrequency(id: string, target: Uint8Array<ArrayBuffer>): boolean;
+  /** 写入 EQ 曲线（含旁路）；池还没建时先记住，首次 attach 时带进去 */
+  applyEq(gains: readonly number[], bypass?: boolean, opts?: { ensure?: boolean }): void;
+  /** 曲线有效时给指定槽补建音频图 */
+  ensureEq(id?: string): void;
 }
 
 /**
@@ -219,6 +223,9 @@ export function createAudibleSlots({
   audioContextFactory = null,
 }: AudibleSlotsDeps = {}): AudibleSlots {
   let pool: AudioPool | null = null;
+  let eqGains: readonly number[] = [];
+  let eqBypass = false;
+  let eqSet = false;
 
   function attach(id: string, el: HTMLAudioElement): boolean {
     if (!id || !el) return false;
@@ -229,9 +236,21 @@ export function createAudibleSlots({
         audioContextFactory,
         applyOutput,
       });
+      if (eqSet) pool.applyEq(eqGains, eqBypass);
       return true;
     }
     return pool.attach(id, el);
+  }
+
+  function applyEq(gains: readonly number[], bypass = false, opts: { ensure?: boolean } = {}): void {
+    eqGains = gains;
+    eqBypass = bypass === true;
+    eqSet = true;
+    if (pool) pool.applyEq(eqGains, eqBypass, opts);
+  }
+
+  function ensureEq(id?: string): void {
+    if (pool) pool.ensureEq(id);
   }
 
   function hiddenWarmup(id: string, src?: string, opts?: AudibleWarmupOptions): AudioWarmupResult {
@@ -267,5 +286,5 @@ export function createAudibleSlots({
     return true;
   }
 
-  return { attach, hiddenWarmup, handoff, copyFrequency };
+  return { attach, hiddenWarmup, handoff, copyFrequency, applyEq, ensureEq };
 }

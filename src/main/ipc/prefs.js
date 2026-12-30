@@ -89,6 +89,8 @@ const READABLE_PREF_KEYS = new Set([
   'heartbeatEnabled',
   // 参与 beta 预发布更新通道
   'betaUpdatesEnabled',
+  // EQ 三键：设置→播放 的 EQ 面板读取（写侧早已在 ALLOWED_PREF_KEYS）
+  'eqPreset', 'eqGains', 'eqBypass',
 ]);
 
 function register() {

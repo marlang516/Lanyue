@@ -53,7 +53,16 @@ import {
   switchSourceOptions,
 } from '../core/playerSourceBadge';
 import { call, callSafe } from '../core/bridge';
-import { getPrefBool, getPrefNumber, getPrefString, setPref } from '../core/prefs';
+import { getPref, getPrefBool, getPrefNumber, getPrefString, setPref } from '../core/prefs';
+import { EQ_BANDS } from '../core/eqBands';
+import {
+  EQ_PRESETS,
+  EQ_PRESET_NAMES,
+  clampEqGain,
+  eqPresetNameOf,
+  eqProfileActive,
+  resolveStoredEq,
+} from '../core/eq';
 import { normalizeSong, songKey } from '../core/song';
 import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
@@ -110,6 +119,10 @@ interface PlayerState {
   queueContinueOffer: boolean;
   /** 这次音频实际来自的平台。换源成功后可能和 current.source 不同。 */
   playSource: string;
+  /** EQ 五段增益（dB，-12..12）。未旁路且非全 0 时才算真正在改声音。 */
+  eqGains: number[];
+  /** EQ 旁路：曲线保留，滤波器透明。 */
+  eqBypass: boolean;
 }
 
 export const player = reactive<PlayerState>({
@@ -135,12 +148,14 @@ export const player = reactive<PlayerState>({
   spectrumAtmosphere: false,
   queueContinueOffer: false,
   playSource: '',
+  eqGains: EQ_BANDS.map(() => 0),
+  eqBypass: false,
 });
 
 const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
-  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere] = await Promise.all([
+  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass] = await Promise.all([
     getPrefString('quality', 'standard'),
     getPrefNumber('playerVolume', 0.8),
     getPrefNumber('playbackRate', 1),
@@ -148,6 +163,9 @@ export async function restorePlaybackPrefs(): Promise<void> {
     getPrefBool(HANDOFF_PREF_KEY, false),
     getPrefBool(COVER_PARTICLES_PREF_KEY, false),
     getPrefBool(SPECTRUM_ATMOSPHERE_PREF_KEY, false),
+    getPref('eqGains'),
+    getPref('eqPreset'),
+    getPref('eqBypass'),
   ]);
   setQuality(String(quality || 'standard'), false);
   setVolume(Number(volume), false);
@@ -156,6 +174,10 @@ export async function restorePlaybackPrefs(): Promise<void> {
   setSingleSourceHandoff(handoff, false);
   setCoverParticles(coverParticles, false);
   setSpectrumAtmosphere(spectrumAtmosphere, false);
+  const eq = resolveStoredEq(rawEqGains, rawEqPreset, rawEqBypass);
+  player.eqGains = eq.gains;
+  player.eqBypass = eq.bypass;
+  audibleSlots.applyEq(player.eqGains, player.eqBypass);
 }
 
 export const hasCurrent: ComputedRef<boolean> = computed(() => !!player.current);
@@ -531,6 +553,10 @@ function attachUrl(el: HTMLAudioElement, key: string | null, fileUrl: string, pr
     applyAudibleVolume(el);
   }
   el.preload = 'auto';
+  // EQ 走 Web Audio：跨源的流代理必须带 CORS 加载，否则 MediaElementSource 输出静音。
+  // 本地 file:// 不设 crossOrigin（Chromium 会把带 CORS 的 file:// 请求直接拦掉）。
+  if (/^lanyue-stream:/i.test(fileUrl)) el.crossOrigin = 'anonymous';
+  else if (el.getAttribute && el.getAttribute('crossorigin') !== null) el.removeAttribute('crossorigin');
   el.src = fileUrl;
   try { el.load(); } catch { /* 个别环境对尚未就绪的元素 load 会抛 */ }
   if (warming) prime(el);
@@ -559,6 +585,7 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
   gains.set(el, 1);
   applyAudibleVolume(el);
   el.playbackRate = player.rate;
+  ensureEqFor(el);
   if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
   player.playing = true;
   await el.play();
@@ -638,6 +665,7 @@ function beginHandoff(
   opening.begin(toEl);
   handoffSeal.begin();
   try {
+    ensureEqFor(toEl);
     const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
       prepare: (el) => {
         el.playbackRate = player.rate;
@@ -838,6 +866,7 @@ function beginCrossfade(
   } catch { /* 还没有 metadata，play() 会从头开始 */ }
   gains.set(toEl, 0);
   applyAudibleVolume(toEl);
+  ensureEqFor(toEl);
   const pending = toEl.play();
   if (pending && typeof pending.then === 'function') {
     pending.catch((e) => {
@@ -1119,6 +1148,7 @@ async function activateOnSpare(
     gains.set(el, 0);
     applyAudibleVolume(el);
     el.playbackRate = player.rate;
+    ensureEqFor(el);
     try {
       if (el.currentTime !== 0) el.currentTime = 0;
     } catch { /* 还没有 metadata，play() 会从头开始 */ }
@@ -1465,6 +1495,62 @@ export function setSingleSourceHandoff(on: boolean, persist = true): boolean {
   const fading = xfade.keepSide();
   if (next && fading) collapseCrossfade(fading);
   return next;
+}
+
+/* ── EQ 均衡器 ─────────────────────────────────────────── */
+
+/** 当前曲线对应的预设名：匹配不到内置预设为 custom（高亮与持久化都由它现推） */
+export const eqPresetName: ComputedRef<string> = computed(() => eqPresetNameOf(player.eqGains));
+
+/** 是否真的在改声音：未旁路且至少一段非 0 */
+export const eqActive: ComputedRef<boolean> = computed(() => eqProfileActive(player.eqGains, player.eqBypass));
+
+function persistEq(): void {
+  void Promise.all([
+    setPref('eqGains', player.eqGains.slice()),
+    setPref('eqPreset', eqPresetNameOf(player.eqGains)),
+    setPref('eqBypass', player.eqBypass),
+  ]);
+}
+
+/** 元素准备出声前补建音频图（曲线有效时），保证 EQ 对第一首也生效 */
+function ensureEqFor(el: HTMLAudioElement | null): void {
+  if (el) audibleSlots.ensureEq(elementId(el));
+}
+
+/** 应用预设：选预设隐含 EQ 开启（cancel bypass） */
+export function applyEqPreset(name: string, persist = true): boolean {
+  const gains = EQ_PRESET_NAMES.includes(name) ? EQ_PRESETS[name] : null;
+  if (!gains) return false;
+  player.eqGains = gains.map(clampEqGain);
+  player.eqBypass = false;
+  audibleSlots.applyEq(player.eqGains, player.eqBypass, { ensure: true });
+  if (persist) persistEq();
+  return true;
+}
+
+/** 手调单段增益：匹配不到任何预设时 eqPreset 落为 custom */
+export function setEqBand(index: number, gain: number, persist = true): void {
+  if (!(index >= 0 && index < EQ_BANDS.length)) return;
+  const next = player.eqGains.slice();
+  next[index] = clampEqGain(gain);
+  player.eqGains = next;
+  audibleSlots.applyEq(player.eqGains, player.eqBypass, { ensure: true });
+  if (persist) persistEq();
+}
+
+/** 旁路开关：曲线保留；关掉后恢复原声 */
+export function setEqBypass(bypass: boolean, persist = true): boolean {
+  const next = bypass === true;
+  if (player.eqBypass === next) return next;
+  player.eqBypass = next;
+  audibleSlots.applyEq(player.eqGains, player.eqBypass, { ensure: !next });
+  if (persist) persistEq();
+  return next;
+}
+
+export function resetEq(persist = true): void {
+  applyEqPreset('flat', persist);
 }
 
 export function setRate(r: number | string, persist = true): number {

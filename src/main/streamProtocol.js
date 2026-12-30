@@ -71,6 +71,16 @@ const UPSTREAM_GATE = createGate(6);
 const STREAM_SCHEME = 'lanyue-stream';
 /** 单次响应体积上限，沿用整首下载的 200MB */
 const MAX_BYTES = 200 * 1024 * 1024;
+/**
+ * 音频元素开启 crossOrigin 后，Web Audio（createMediaElementSource）要求
+ * 媒体响应带 CORS 头，否则输出静音。scheme 只服务本机播放器，来源不敏感。
+ */
+const STREAM_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Range',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+};
 
 /**
  * 解析 Range: bytes=start-end
@@ -162,6 +172,7 @@ function contentTypeOf(res) {
  */
 function buildResponseHeaders(res, partial, contentLength) {
   const h = {
+    ...STREAM_CORS_HEADERS,
     'Content-Type': contentTypeOf(res),
     'Accept-Ranges': 'bytes',
   };
@@ -365,6 +376,9 @@ function createUpstreamBody(res, maxBytes) {
  */
 function registerStreamScheme(protocol, resolveMeta) {
   protocol.handle(STREAM_SCHEME, async (request) => {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: STREAM_CORS_HEADERS });
+    }
     const meta = await resolveMeta(request.url);
     if (!meta || !meta.url) {
       // 这一分支曾经**不写任何日志**（2026-10-13 补）。后果是它成了整个播放链路上

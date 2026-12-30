@@ -13,7 +13,10 @@ import {
 import { platformName } from '../core/format';
 import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
-import { player } from '../stores/player';
+import {
+  player, eqPresetName, applyEqPreset, setEqBand, setEqBypass, resetEq,
+} from '../stores/player';
+import { EQ_PRESET_NAMES, EQ_BAND_LABELS, EQ_GAIN_MIN, EQ_GAIN_MAX, EQ_PRESET_CUSTOM } from '../core/eq';
 import { lyrics } from '../stores/lyrics';
 import { promptDialog } from '../core/dialog';
 import { t } from '../core/i18n';
@@ -76,6 +79,24 @@ const webdavLastSyncText = computed(() => (
 /** 音量滑杆：取值按 HTMLInputElement 收窄 */
 function onVolumeInput(e: Event) {
   if (e.target instanceof HTMLInputElement) changeVolume(e.target.value);
+}
+
+const EQ_PRESET_LABEL_KEYS: Readonly<Record<string, string>> = {
+  flat: 'settings.playback.eqPreset.flat',
+  pop: 'settings.playback.eqPreset.pop',
+  rock: 'settings.playback.eqPreset.rock',
+  classic: 'settings.playback.eqPreset.classic',
+  vocal: 'settings.playback.eqPreset.vocal',
+  dance: 'settings.playback.eqPreset.dance',
+  jazz: 'settings.playback.eqPreset.jazz',
+  bass: 'settings.playback.eqPreset.bass',
+};
+function eqPresetLabel(name: string): string {
+  const key = EQ_PRESET_LABEL_KEYS[name];
+  return key ? t(key) : name;
+}
+function onEqBand(index: number, e: Event) {
+  if (e.target instanceof HTMLInputElement) setEqBand(index, Number(e.target.value));
 }
 
 </script>
@@ -154,6 +175,48 @@ function onVolumeInput(e: Event) {
             <input type="range" min="0" max="100" :value="Math.round(player.volume * 100)" :aria-label="t('settings.playback.volume')" @input="onVolumeInput" />
             <span class="val">{{ Math.round(player.volume * 100) }}%</span>
           </div>
+        </div>
+
+        <div class="group eq-panel">
+          <h4>{{ t('settings.playback.eq') }}</h4>
+          <p class="hint">{{ t('settings.playback.eqHint') }}</p>
+          <div class="row eq-presets" role="group" :aria-label="t('settings.playback.eqPresetLabel')">
+            <button
+              v-for="name in EQ_PRESET_NAMES" :key="name"
+              class="ly-btn ly-btn-sm"
+              :class="{ 'ly-btn-primary': eqPresetName === name }"
+              :aria-pressed="eqPresetName === name"
+              @click="applyEqPreset(name)"
+            >{{ eqPresetLabel(name) }}</button>
+            <span v-if="eqPresetName === EQ_PRESET_CUSTOM" class="ly-tag">{{ t('settings.playback.eqCustom') }}</span>
+          </div>
+          <div class="eq-bands" role="group" :aria-label="t('settings.playback.eqBandsLabel')">
+            <label v-for="(band, i) in EQ_BAND_LABELS" :key="band" class="eq-band">
+              <span class="eq-freq">{{ band }}</span>
+              <input
+                type="range" :min="EQ_GAIN_MIN" :max="EQ_GAIN_MAX" step="1"
+                :value="player.eqGains[i]" :aria-label="band"
+                @input="onEqBand(i, $event)"
+              />
+              <span class="val">{{ player.eqGains[i] > 0 ? '+' : '' }}{{ player.eqGains[i] }} dB</span>
+            </label>
+          </div>
+          <div class="row">
+            <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.eqBypass')">
+              <button
+                :class="{ on: !player.eqBypass }"
+                :aria-pressed="!player.eqBypass"
+                @click="setEqBypass(false)"
+              >{{ t('settings.playback.on') }}</button>
+              <button
+                :class="{ on: player.eqBypass }"
+                :aria-pressed="player.eqBypass"
+                @click="setEqBypass(true)"
+              >{{ t('settings.playback.eqBypass') }}</button>
+            </div>
+            <button class="ly-btn ly-btn-sm" @click="resetEq()">{{ t('settings.playback.eqReset') }}</button>
+          </div>
+          <p class="hint">{{ t('settings.playback.eqBypassHint') }}</p>
         </div>
 
         <!-- 单源交接：生产切歌始终硬切，交叉时长偏好仅内部兼容保留，不在界面暴露。 -->
@@ -509,6 +572,11 @@ function onVolumeInput(e: Event) {
 .row.sl { max-width: 420px; }
 .row.sl input { flex: 1; accent-color: var(--au-1); }
 .val { min-width: 52px; text-align: center; font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.eq-presets { margin-bottom: var(--sp-3); }
+.eq-bands { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 460px; margin-bottom: var(--sp-3); }
+.eq-band { display: grid; grid-template-columns: 56px 1fr 62px; align-items: center; gap: var(--sp-2); }
+.eq-band input { width: 100%; accent-color: var(--au-1); }
+.eq-freq { font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .path { flex: 1; min-width: 240px; padding: 8px var(--sp-3); border-radius: var(--r-md); background: var(--glass-3); border: 1px solid var(--hairline); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .cards { display: grid; gap: var(--sp-3); }
