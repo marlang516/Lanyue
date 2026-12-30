@@ -738,6 +738,7 @@ async function activate(el: HTMLAudioElement, restart: boolean, song: Song | nul
   if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
   player.playing = true;
   await el.play();
+  applyReplayGainFor(el, gainSongOf(el, song));
 }
 
 /**
@@ -1326,6 +1327,8 @@ async function activateOnSpare(
       if (isPinned(prev)) parkElement(prev);
       else elements.recycleElement(prev);
     }
+    // 缓冲期间用户可能改过模式：出声前按最新模式再镜像一次
+    applyReplayGainFor(el, gainSongOf(el, song));
     el.muted = false;
     gains.set(el, 1);
     applyAudibleVolume(el);
@@ -1349,6 +1352,7 @@ async function activateOnSpare(
             if (isPinned(prev)) parkElement(prev);
             else elements.recycleElement(prev);
           }
+          applyReplayGainFor(el, gainSongOf(el, song));
           if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
           player.playing = true;
           return true;
@@ -1380,6 +1384,8 @@ async function playPreparedOrCold(
 ): Promise<boolean> {
   const switching = avoidSource.length > 0;
   const holdCurrent = opts.holdCurrent === true;
+  // 换源拿到的是另一个在线母带：原曲的本地 ReplayGain 标签不适用于它，按无标签（unity）处理
+  const gainSong: Song | null = switching ? null : s;
   const qualityAtStart = player.quality;
   const key = prepKey(s, qualityAtStart);
   let el: HTMLAudioElement | null = (!switching && key) ? bufferedElement(s, qualityAtStart) : null;
@@ -1392,7 +1398,7 @@ async function playPreparedOrCold(
       if (holdCurrent) {
         // 徽章等成功切过去再写，免得旧歌标题下闪一下新源。
         notePlaySource(s, hit, false);
-        return activateOnSpare(elements.elementFor(key), hit.fileUrl, key, reqId, s);
+        return activateOnSpare(elements.elementFor(key), hit.fileUrl, key, reqId, gainSong);
       }
       el = ensureActive();
       attachUrl(el, key, hit.fileUrl, false);
@@ -1437,7 +1443,7 @@ async function playPreparedOrCold(
     if (switching && activeEl && activeEl.src && !activeEl.error) {
       const prevEl = activeEl;
       const spare = elements.takeSpare();
-      const ok = await activateOnSpare(spare, resolved.fileUrl, null, reqId, s);
+      const ok = await activateOnSpare(spare, resolved.fileUrl, null, reqId, gainSong);
       if (!ok) return false;
       if (freshKey) elements.bindOwner(spare, freshKey);
       if (prevEl !== spare && !isPinned(prevEl)) elements.recycleElement(prevEl);
@@ -1447,7 +1453,7 @@ async function playPreparedOrCold(
     notePlaySource(s, resolved, !holdCurrent);
     if (holdCurrent) {
       const spare = freshKey ? elements.elementFor(freshKey) : elements.takeSpare();
-      return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId, s);
+      return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId, gainSong);
     }
     el = (freshKey && bufferedElement(s, player.quality)) || ensureActive();
     if (elements.urlOf(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
@@ -1455,7 +1461,7 @@ async function playPreparedOrCold(
 
   if (reqId !== _reqSeq) return false;
   // 已经预热好的元素：立刻硬切。holdCurrent 时也走这里——src 已在备用元素上，activate 只换主元素。
-  await activate(el, true, s);
+  await activate(el, true, gainSong);
   return reqId === _reqSeq;
 }
 
@@ -1692,23 +1698,36 @@ export const replayGainDb: ComputedRef<number | null> = computed(() => (
   effectiveReplayGainDb(player.replayGainMode, player.current)
 ));
 
+/** 每个元素当前真正在播的媒体的标签来源。null = 在线替换流等无标签媒体（恒 unity）。 */
+const replayGainSong = new WeakMap<HTMLAudioElement, Song | null>();
+
 /**
  * 把这首歌在当前模式下的 ReplayGain 写到该元素自己的增益节点上。
  * 与用户音量（el.volume）、睡眠淡出（sleepFade）、EQ 链串联叠加，互不覆盖。
  */
 function applyReplayGainFor(el: HTMLAudioElement | null, song: Song | null, ensure = true): void {
   if (!el) return;
+  replayGainSong.set(el, song);
   const linear = replayGainLinear(player.replayGainMode, song);
   audibleSlots.applyReplayGain(elementId(el), linear, { ensure });
 }
 
-/** 模式切换 / 恢复时，把新增益立刻镜像到正在出声的元素上。 */
+/** 该元素实际媒体对应的标签来源；没有记录时退回 fallback。 */
+function gainSongOf(el: HTMLAudioElement | null, fallback: Song | null = player.current): Song | null {
+  if (!el) return fallback;
+  return replayGainSong.has(el) ? (replayGainSong.get(el) ?? null) : fallback;
+}
+
+/**
+ * 模式切换 / 恢复时，把新增益立刻镜像到正在出声的元素上。
+ * 用元素自己的标签来源，不拿当前曲的标签盖掉换源得来的无标签在线流。
+ */
 function refreshReplayGain(): void {
-  applyReplayGainFor(activeEl, player.current);
+  applyReplayGainFor(activeEl, gainSongOf(activeEl));
   const session = xfade.current;
   if (session) {
-    applyReplayGainFor(session.fromEl, session.fromSong ?? player.current);
-    applyReplayGainFor(session.toEl, session.toSong);
+    applyReplayGainFor(session.fromEl, gainSongOf(session.fromEl, session.fromSong ?? player.current));
+    applyReplayGainFor(session.toEl, gainSongOf(session.toEl, session.toSong));
   }
 }
 
@@ -1984,7 +2003,7 @@ function restartActive(): boolean {
   gains.set(el, 1);
   el.muted = false;
   applyAudibleVolume(el);
-  applyReplayGainFor(el, player.current);
+  applyReplayGainFor(el, gainSongOf(el));
   el.play().then(
     () => { if (activeEl === el) player.error = ''; },
     (e) => { if (!isBenignPlayError(e)) player.error = t('player.errorPlayFailed'); },

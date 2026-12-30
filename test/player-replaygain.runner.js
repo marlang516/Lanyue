@@ -106,13 +106,29 @@ g.AudioContext = FakeAudioContext;
 
 const audios = [];
 const origPlay = FakeAudio.prototype.play;
+FakeAudio.deferMatch = '';
+FakeAudio.deferred = null;
 FakeAudio.prototype.play = function patchedPlay() {
   if (!audios.includes(this)) audios.push(this);
+  if (FakeAudio.deferMatch && String(this.src).includes(FakeAudio.deferMatch)) {
+    this.paused = false;
+    this.ended = false;
+    this.readyState = 4;
+    return new Promise((resolve) => {
+      FakeAudio.deferred = () => {
+        queueMicrotask(() => this.emit('play'));
+        resolve();
+      };
+    });
+  }
   return origPlay.call(this);
 };
 
 g.window.__LY_MOCK__ = {
-  async getDownloadUrlSmart(s) {
+  async getDownloadUrlSmart(s, _q, opts) {
+    if (opts && opts.avoidSource) {
+      return { url: 'https://cdn.example/online.mp3', source: s.source, id: 'online' };
+    }
     return { url: `https://cdn.example/${s.id}.mp3`, source: s.source, id: s.id };
   },
   async proxyPlay(url) {
@@ -147,7 +163,7 @@ function song(id, extra = {}) {
 }
 
 const {
-  player, playFromList, setReplayGainMode, setVolume, restorePlaybackPrefs,
+  player, playFromList, playSong, switchPlaySource, setReplayGainMode, setVolume, restorePlaybackPrefs,
 } = await import('../src/renderer/app/stores/player.ts');
 
 const activeAudio = () => {
@@ -203,6 +219,30 @@ await playFromList([hot], 0);
 await waitFor(() => player.current && player.current.id === 'rg3' && activeAudio() && activeAudio().src.startsWith(stream('rg3')), '起播 rg3');
 const el3 = activeAudio();
 close(trackGainOf(el3), 1 / 0.8, '峰值钳制压到 1/peak');
+
+// —— 缓冲期间切模式：待激活的备用元素按最新模式出声 ——
+const pendingSong = song('pending1', { replayGainTrackDb: -6, replayGainAlbumDb: -12 });
+FakeAudio.deferMatch = 'pending1';
+const playingPending = playSong(pendingSong);
+await waitFor(() => typeof FakeAudio.deferred === 'function', 'pending play 挂起');
+setReplayGainMode('album');
+FakeAudio.deferred();
+FakeAudio.deferMatch = '';
+await playingPending;
+await waitFor(() => player.current && player.current.id === 'pending1' && activeAudio() && activeAudio().src.startsWith(stream('pending1')), 'pending1 起播');
+const elP = activeAudio();
+close(trackGainOf(elP), Math.pow(10, -12 / 20), '缓冲期间切模式后按最新模式生效');
+
+// —— 本地曲换源到在线流：不沿用本地标签，模式切换也保持 unity ——
+setReplayGainMode('track');
+await switchPlaySource();
+await waitFor(() => activeAudio() && activeAudio().src.startsWith(stream('online')), '换源在线流起播');
+const elS = activeAudio();
+const onlineGains = graphGains.get(elS);
+assert.ok(!onlineGains || onlineGains[1].gain.value === 1, '换源在线流按无标签 unity 处理');
+setReplayGainMode('album');
+const onlineGainsAfter = graphGains.get(elS);
+assert.ok(!onlineGainsAfter || onlineGainsAfter[1].gain.value === 1, '换源后再切模式仍不套用本地标签');
 
 // —— 启动恢复：prefs 里的模式读回（bad 值退回 off） ——
 g.window.__LY_MOCK__.getPref = async (key) => (key === 'replayGainMode' ? 'album' : null);
