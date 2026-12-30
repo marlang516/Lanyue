@@ -257,6 +257,7 @@ function doInfo(): void {
 .ctx-menu {
   position: fixed; z-index: calc(var(--z-modal) + 10);
   min-width: 196px; max-width: 264px; padding: var(--sp-1);
+  max-height: calc(100vh - 16px); overflow-y: auto;
   border-radius: var(--r-md); box-shadow: var(--shadow-pop);
   display: flex; flex-direction: column; gap: 2px;
 }

@@ -90,13 +90,17 @@ g.window.musicAPI = {
   },
   async savePlayQueue(snapshot) { savedQueues.push(snapshot); return true; },
   async loadPlayQueue() { return null; },
+  async getDownloadUrlSmart(song) {
+    return { url: `https://cdn.example/${song.id}.mp3`, source: song.source, id: song.id };
+  },
+  async proxyPlay() { return { fileUrl: 'lanyue-stream://x' }; },
   async getLyrics() { return { lrc: '' }; },
   async syncDesktopLyric() { return null; },
   async trayUpdatePlayState() { return null; },
   async syncMiniPlayer() { return null; },
 };
 
-const { player, setQueue, playNext, persistQueue, _resetHeartbeatState } =
+const { player, setQueue, playNext, persistQueue, next, _resetHeartbeatState } =
   await import('../src/renderer/app/stores/player.ts');
 const {
   playlists: playlistState, loadPlaylists, toggleFavorite, isFavorite, addSongTo, addSongToNewPlaylist,
@@ -157,6 +161,48 @@ test('下一首播放：空队列时落在队首', () => {
   playNext(song('x'));
   assert.deepEqual(player.queue.map((s) => s.id), ['x']);
   assert.equal(player.queueIdx, 0);
+});
+
+test('下一首播放：播放推进过插入点后撤销，queueIdx 一同前移不指错歌', () => {
+  reset();
+  player.current = player.queue[0];
+  const res = playNext(song('x'));
+  assert.deepEqual(player.queue.map((s) => s.id), ['a', 'x', 'b', 'c']);
+  player.queueIdx = 2; // 用户已切到 b
+  assert.equal(res.undo(), true);
+  assert.deepEqual(player.queue.map((s) => s.id), ['a', 'b', 'c']);
+  assert.equal(player.queueIdx, 1);
+  assert.equal(player.queue[player.queueIdx].id, 'b');
+});
+
+test('下一首播放：正在播的就是插入项时拒绝撤销', () => {
+  reset();
+  const res = playNext(song('x'));
+  player.queueIdx = 1;
+  assert.equal(res.undo(), false);
+  assert.deepEqual(player.queue.map((s) => s.id), ['a', 'x', 'b', 'c']);
+});
+
+test('下一首播放：随机 / 单曲循环下 next() 仍先播刚插入的歌', async () => {
+  reset();
+  const wait = () => new Promise((r) => setTimeout(r, 30));
+  player.mode = 'shuffle';
+  setQueue([song('a'), song('b'), song('c')], 0);
+  player.current = player.queue[0];
+  playNext(song('x'));
+  next();
+  await wait();
+  assert.equal(player.current.id, 'x');
+  assert.equal(player.queueIdx, 1);
+
+  player.mode = 'single';
+  setQueue([song('a'), song('b')], 0);
+  player.current = player.queue[0];
+  playNext(song('y'));
+  next(true);
+  await wait();
+  assert.equal(player.current.id, 'y');
+  player.mode = 'order';
 });
 
 test('队列持久化按插入后的顺序写入快照', async () => {
@@ -223,10 +269,13 @@ test('五类歌曲行入口都接了全局菜单，菜单本体挂载在 AppShel
   assert.match(table, /t\('menu\.more'\)/);
   assert.match(table, /openSongMenu\(/);
 
+  assert.match(table, /e\.target\.closest\('button, input, a, select, textarea'\)/);
+
   const local = read('src/renderer/app/components/data/LocalSongTable.vue');
   assert.match(local, /@contextmenu\.prevent="openRowMenu/);
   assert.match(local, /openSongMenu\(/);
   assert.match(local, /local: true/);
+  assert.match(local, /e\.target\.closest\('button, input, a, select, textarea'\)/);
 
   const discover = read('src/renderer/app/components/data/DiscoverRankList.vue');
   assert.match(discover, /@contextmenu\.prevent="openMenu\(\$event, first, 0\)"/);

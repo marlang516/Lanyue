@@ -129,6 +129,8 @@ function openRowMenu(e: MouseEvent, s: LocalSongRow, index: number, fromButton =
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  // 行内按钮（播放/加入队列/「⋯」）自己处理 Enter/Space，别被列表的 activate 抢走
+  if (e.target instanceof HTMLElement && e.target.closest('button, input, a, select, textarea')) return;
   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
     const idx = activeIndex.value;
     const row = idx >= 0 ? rows.value[idx] : null;

@@ -780,6 +780,7 @@ output.installWatches({
 
 /** 设置队列与当前项，不开始播放。已经在播时顺手预取新的邻居。 */
 export function setQueue(list: unknown, index = 0): void {
+  playNextKey = '';
   player.queue = (Array.isArray(list) ? list : []).map(normalizeSong).filter((s): s is Song => s !== null);
   player.queueIdx = Math.max(0, Math.min(index, player.queue.length - 1));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
@@ -1711,6 +1712,13 @@ export function next(auto = false): void {
     collapseCrossfade('none');
     player.queueIdx = stand;
   }
+  // 显式「下一首播放」优先于播放模式：随机/单曲循环也不能绕过刚插队的歌。
+  if (playNextKey) {
+    const key = playNextKey;
+    playNextKey = '';
+    const at = player.queue.findIndex((s) => songKey(s) === key);
+    if (at >= 0) { void playSong(player.queue[at], { index: at }); return; }
+  }
   // 单曲循环播完：同一条已经打开的流回到开头，不再取一次 URL。
   if (player.mode === 'single' && auto && restartActive()) return;
   const idx = pickIndex(1);
@@ -1754,6 +1762,7 @@ export function removeFromQueue(index: number): void {
   if (fading) collapseCrossfade(fading);
   if (index < 0 || index >= player.queue.length) return;
   const removed = player.queue[index];
+  if (removed && playNextKey && songKey(removed) === playNextKey) playNextKey = '';
   if (removed && coldSwitch.pendingKey && songKey(removed) === coldSwitch.pendingKey) cancelPendingPlay();
   else coldSwitch.shiftPending((idx) => (idx > index ? idx - 1 : idx));
   const wasPlaying = player.playing || player.loading;
@@ -1808,6 +1817,7 @@ export function reorderQueue(from: number, to: number): void {
 }
 
 export function clearQueue(): void {
+  playNextKey = '';
   if (xfade.active) collapseCrossfade('none');
   player.queue.splice(0);
   clearCurrent();
@@ -1862,6 +1872,16 @@ export interface PlayNextResult {
 }
 
 /**
+ * 「下一首播放」指定的下一首（songKey）。next() 优先消费它，
+ * 否则随机 / 单曲循环模式下会绕过刚插入的条目。
+ */
+let playNextKey = '';
+
+export function clearPlayNextOverride(): void {
+  playNextKey = '';
+}
+
+/**
  * 下一首播放：把歌曲插到当前曲目之后（当前位置不变、不打断播放）。
  * 队列为空或没有当前曲时插到队首；返回可在提示里撤销的句柄。
  */
@@ -1875,16 +1895,25 @@ export function playNext(songs: unknown): PlayNextResult | null {
   coldSwitch.shiftPending((idx) => (idx >= at ? idx + list.length : idx));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
   const wanted = list.map((s) => songKey(s));
+  playNextKey = wanted[0] || '';
   return {
     count: list.length,
     undo: () => {
+      // 正在播的就是刚插入的那首：撤销会把当前项抽走，直接拒绝。
+      if (player.queueIdx === at) return false;
       let removed = 0;
       for (let i = 0; i < wanted.length; i++) {
-        const cur = player.queue[at + removed];
+        const cur = player.queue[at];
         if (!cur || songKey(cur) !== wanted[i]) break;
-        player.queue.splice(at + removed, 1);
+        player.queue.splice(at, 1);
+        // 播放已经推进过插入点：指针和待播下标一起前移，避免指向错误的歌。
+        if (at < player.queueIdx) {
+          player.queueIdx -= 1;
+          coldSwitch.shiftPending((idx) => (idx > at ? idx - 1 : idx));
+        }
         removed += 1;
       }
+      if (removed > 0 && playNextKey && wanted.includes(playNextKey)) playNextKey = '';
       if (removed > 0 && activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
       return removed > 0;
     },
