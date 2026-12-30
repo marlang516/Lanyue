@@ -120,6 +120,11 @@ test('增益钳制、trim、旁路与坏数据兜底', () => {
   assert.deepEqual(restored.gains, [4, 2, -1, 1, 3], '坏 eqGains 按 eqPreset 兜底');
   assert.equal(restored.preset, 'rock');
   assert.equal(restored.bypass, false);
+  for (const inherited of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const safe = eq.resolveStoredEq('bad', inherited, false);
+    assert.deepEqual(safe.gains, [0, 0, 0, 0, 0], `继承属性 ${inherited} 不得当作预设名`);
+    assert.equal(safe.preset, 'flat');
+  }
   const fromGains = eq.resolveStoredEq([1, 2, 3, 4, 5], 'rock', true);
   assert.deepEqual(fromGains.gains, [1, 2, 3, 4, 5], '有效 eqGains 优先于预设名');
   assert.equal(fromGains.preset, 'custom');
@@ -190,4 +195,16 @@ test('接线钉：设置→播放有 EQ 面板，播放条有徽标，prefs 读�
   for (const k of ['eqPreset', 'eqGains', 'eqBypass']) {
     assert.match(readable, new RegExp(`'${k}'`), `${k} 必须在读白名单里，否则界面读不回偏好`);
   }
+});
+
+test('CORS 接线钉：流代理响应带 ACAO，元素对流代理设 crossOrigin，scheme 开 corsEnabled', () => {
+  const stream = read('../src/main/streamProtocol.js');
+  const main = read('../src/main/index.js');
+  const playerStore = read('../src/renderer/app/stores/player.ts');
+  assert.match(stream, /'Access-Control-Allow-Origin':\s*'\*'/, 'Web Audio 要求媒体响应带 CORS 头');
+  assert.match(stream, /Access-Control-Expose-Headers['"]:\s*['"][^'"]*Content-Range/);
+  assert.match(stream, /request\.method === 'OPTIONS'/, '预检请求要能拿到 CORS 头');
+  assert.match(main, /corsEnabled:\s*true/, '自定义 scheme 必须启用 CORS');
+  assert.match(playerStore, /lanyue-stream:[\s\S]{0,120}crossOrigin\s*=\s*'anonymous'/,
+    '流代理元素必须以 CORS 模式加载，否则 MediaElementSource 输出静音');
 });

@@ -57,6 +57,7 @@ import { getPref, getPrefBool, getPrefNumber, getPrefString, setPref } from '../
 import { EQ_BANDS } from '../core/eqBands';
 import {
   EQ_PRESETS,
+  EQ_PRESET_NAMES,
   clampEqGain,
   eqPresetNameOf,
   eqProfileActive,
@@ -552,6 +553,10 @@ function attachUrl(el: HTMLAudioElement, key: string | null, fileUrl: string, pr
     applyAudibleVolume(el);
   }
   el.preload = 'auto';
+  // EQ 走 Web Audio：跨源的流代理必须带 CORS 加载，否则 MediaElementSource 输出静音。
+  // 本地 file:// 不设 crossOrigin（Chromium 会把带 CORS 的 file:// 请求直接拦掉）。
+  if (/^lanyue-stream:/i.test(fileUrl)) el.crossOrigin = 'anonymous';
+  else if (el.getAttribute && el.getAttribute('crossorigin') !== null) el.removeAttribute('crossorigin');
   el.src = fileUrl;
   try { el.load(); } catch { /* 个别环境对尚未就绪的元素 load 会抛 */ }
   if (warming) prime(el);
@@ -1515,7 +1520,7 @@ function ensureEqFor(el: HTMLAudioElement | null): void {
 
 /** 应用预设：选预设隐含 EQ 开启（cancel bypass） */
 export function applyEqPreset(name: string, persist = true): boolean {
-  const gains = EQ_PRESETS[name];
+  const gains = EQ_PRESET_NAMES.includes(name) ? EQ_PRESETS[name] : null;
   if (!gains) return false;
   player.eqGains = gains.map(clampEqGain);
   player.eqBypass = false;

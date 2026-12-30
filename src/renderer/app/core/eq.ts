@@ -88,7 +88,9 @@ export function resolveStoredEq(
   storedPreset: unknown,
   rawBypass: unknown,
 ): { gains: number[]; bypass: boolean; preset: string } {
-  const presetName = typeof storedPreset === 'string' && EQ_PRESETS[storedPreset] ? storedPreset : EQ_PRESET_FLAT;
+  const presetName = typeof storedPreset === 'string' && EQ_PRESET_NAMES.includes(storedPreset)
+    ? storedPreset
+    : EQ_PRESET_FLAT;
   const valid = Array.isArray(rawGains)
     && rawGains.length === EQ_BANDS.length
     && rawGains.every((g) => typeof g === 'number' && Number.isFinite(g));
