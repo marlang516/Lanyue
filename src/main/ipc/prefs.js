@@ -40,6 +40,8 @@ const ALLOWED_PREF_KEYS = new Set([
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式开关（设置→播放写，播放队列播完后续播前读；默认关）
   'heartbeatEnabled',
+  // 睡眠定时上次选的档位（0 关 / -1 播完当前曲 / 分钟数）：播放条写，启动时预填菜单；定时本身不跨重启
+  'sleepTimerMinutes',
   // 参与 beta 预发布更新通道（设置→关于写，主进程 updater.js 读；默认关）
   'betaUpdatesEnabled',
   // ── 主进程自己维护的键（设置页或导入流程写，主进程读）────────
@@ -87,6 +89,8 @@ const READABLE_PREF_KEYS = new Set([
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式
   'heartbeatEnabled',
+  // 睡眠定时上次选的档位
+  'sleepTimerMinutes',
   // 参与 beta 预发布更新通道
   'betaUpdatesEnabled',
   // EQ 三键：设置→播放 的 EQ 面板读取（写侧早已在 ALLOWED_PREF_KEYS）

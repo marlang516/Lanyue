@@ -75,6 +75,15 @@ import { t } from '../core/translate';
 import { loadFor as loadLyricsFor } from './lyrics';
 import { createOutputSync } from '../core/outputSync';
 import type { OutputSyncDeps } from '../core/outputSync';
+import {
+  SLEEP_END,
+  SLEEP_TICK_MS,
+  SLEEP_TIMER_PREF_KEY,
+  createSleepTimer,
+  formatSleepRemaining,
+  normalizeSleepPrefValue,
+} from '../core/sleepTimer';
+import type { SleepPhase } from '../core/sleepTimer';
 import { COVER_PARTICLES_PREF_KEY } from '../core/coverParticles.js';
 import {
   DESKTOP_SPECTRUM_SAMPLE_MS,
@@ -123,6 +132,14 @@ interface PlayerState {
   eqGains: number[];
   /** EQ 旁路：曲线保留，滤波器透明。 */
   eqBypass: boolean;
+  /** 睡眠定时阶段：off 关 / counting 倒计时 / fading 淡出中 / ending 等当前曲播完 */
+  sleepPhase: SleepPhase;
+  /** 倒计时剩余毫秒（界面倒计时文案用） */
+  sleepRemainingMs: number;
+  /** 正在计时的分钟数，仅 counting 有意义 */
+  sleepMinutes: number;
+  /** 上次选的档位：0 关 / -1 播完当前曲 / 分钟数。只记选择，不恢复定时（重启不残留）。 */
+  sleepLast: number;
 }
 
 export const player = reactive<PlayerState>({
@@ -150,12 +167,16 @@ export const player = reactive<PlayerState>({
   playSource: '',
   eqGains: EQ_BANDS.map(() => 0),
   eqBypass: false,
+  sleepPhase: 'off',
+  sleepRemainingMs: 0,
+  sleepMinutes: 0,
+  sleepLast: 0,
 });
 
 const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
-  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass] = await Promise.all([
+  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass, sleepLast] = await Promise.all([
     getPrefString('quality', 'standard'),
     getPrefNumber('playerVolume', 0.8),
     getPrefNumber('playbackRate', 1),
@@ -166,6 +187,7 @@ export async function restorePlaybackPrefs(): Promise<void> {
     getPref('eqGains'),
     getPref('eqPreset'),
     getPref('eqBypass'),
+    getPrefNumber(SLEEP_TIMER_PREF_KEY, 0),
   ]);
   setQuality(String(quality || 'standard'), false);
   setVolume(Number(volume), false);
@@ -178,6 +200,8 @@ export async function restorePlaybackPrefs(): Promise<void> {
   player.eqGains = eq.gains;
   player.eqBypass = eq.bypass;
   audibleSlots.applyEq(player.eqGains, player.eqBypass);
+  // 只恢复「上次选的档位」给菜单预填，定时本身不跨重启续跑。
+  player.sleepLast = normalizeSleepPrefValue(sleepLast);
 }
 
 export const hasCurrent: ComputedRef<boolean> = computed(() => !!player.current);
@@ -244,10 +268,13 @@ function gainOf(el: HTMLAudioElement): number {
   return g;
 }
 
+/** 睡眠定时淡出的增益层（1 = 正常，0 = 静音）。不碰用户音量滑杆，也不落盘。 */
+let sleepFade = 1;
+
 /** 全文件唯一的 audio.volume 写点。交叉层和交接层只改增益。 */
 function applyAudibleVolume(el: HTMLAudioElement | null): void {
   if (!el) return;
-  el.volume = audibleVolume(player.volume, gainOf(el));
+  el.volume = audibleVolume(player.volume, gainOf(el)) * sleepFade;
 }
 
 /** 隐藏预热与单源交接走 audioPool，经 wire 接进来。 */
@@ -432,6 +459,107 @@ export function pumpCrossfade(nowMs?: number): void {
   xfCtrl.step(Number.isFinite(nowMs) ? Number(nowMs) : undefined);
 }
 
+interface SleepClock {
+  now?: number;
+}
+
+function readSleepClock(): SleepClock | null {
+  const clock = (globalThis as { __LY_SLEEP_CLOCK__?: SleepClock }).__LY_SLEEP_CLOCK__;
+  if (!clock || typeof clock !== 'object') return null;
+  return clock;
+}
+
+function sleepNow(): number {
+  const clock = readSleepClock();
+  if (clock && Number.isFinite(clock.now)) return clock.now as number;
+  return Date.now();
+}
+
+/** 定时到点：把正在出声的那一路停下（交叉途中收掉另一路），界面同步回暂停态。 */
+function stopForSleep(): void {
+  const fading = xfade.keepSide();
+  if (fading) {
+    collapseCrossfade(fading, { pause: true });
+  } else if (activeEl && !activeEl.paused) {
+    try { activeEl.pause(); } catch { /* 已经停了 */ }
+  }
+  player.playing = false;
+  output.syncOutputs(true);
+  toast.info(t('player.sleepStopped'));
+}
+
+const sleepCtl = createSleepTimer({
+  now: sleepNow,
+  isPlaying: () => player.playing,
+  setFade: (gain) => {
+    sleepFade = gain;
+    if (activeEl) applyAudibleVolume(activeEl);
+    if (xfade.current) {
+      applyAudibleVolume(xfade.current.fromEl);
+      applyAudibleVolume(xfade.current.toEl);
+    }
+  },
+  onStop: () => { stopForSleep(); },
+});
+
+let sleepTicker: ReturnType<typeof setInterval> | null = null;
+
+function syncSleepState(): void {
+  const phase = sleepCtl.phase();
+  player.sleepPhase = phase;
+  player.sleepRemainingMs = sleepCtl.remainingMs();
+  const ticking = phase === 'counting' || phase === 'fading';
+  if (ticking && sleepTicker === null) {
+    sleepTicker = setInterval(sleepTick, SLEEP_TICK_MS);
+  } else if (!ticking && sleepTicker !== null) {
+    clearInterval(sleepTicker);
+    sleepTicker = null;
+  }
+}
+
+function sleepTick(): void {
+  sleepCtl.tick();
+  syncSleepState();
+}
+
+/** 测试用：把时钟拨到 nowMs 并推进一拍。生产走 setInterval，不会来调它。 */
+export function pumpSleepTimer(nowMs?: number): void {
+  const clock = readSleepClock();
+  if (clock && Number.isFinite(nowMs)) clock.now = Number(nowMs);
+  sleepTick();
+}
+
+/** 设定分钟倒计时（1..720）。传 0 等于取消。 */
+export function armSleepTimer(minutes: number): number {
+  const m = sleepCtl.armMinutes(minutes);
+  if (m > 0) {
+    player.sleepMinutes = m;
+    player.sleepLast = m;
+    void setPref(SLEEP_TIMER_PREF_KEY, m);
+    toast.info(t('player.sleepArmed', { time: formatSleepRemaining(m * 60_000) }));
+  } else {
+    toast.info(t('player.sleepCancelled'));
+  }
+  syncSleepState();
+  return m;
+}
+
+/** 「播完当前曲」：等当前曲 ended 时停下，期间不自动切下一首。 */
+export function armSleepEndOfTrack(): void {
+  sleepCtl.armEnd();
+  player.sleepLast = SLEEP_END;
+  void setPref(SLEEP_TIMER_PREF_KEY, SLEEP_END);
+  toast.info(t('player.sleepArmedEnd'));
+  syncSleepState();
+}
+
+export function cancelSleepTimer(silent = false): void {
+  const wasActive = sleepCtl.phase() !== 'off';
+  sleepCtl.cancel();
+  syncSleepState();
+  if (wasActive && !silent) toast.info(t('player.sleepCancelled'));
+}
+
 function createBoundAudio(): HTMLAudioElement {
   const a = new Audio();
   audibleSlots.attach(elementId(a), a);
@@ -485,6 +613,11 @@ function createBoundAudio(): HTMLAudioElement {
     }
     if (xfade.current && (a === xfade.current.fromEl || a === xfade.current.toEl)) return;
     if (a !== activeEl) return;
+    // 播完当前曲定时：停在曲末，不再自动续下一首。
+    if (sleepCtl.onTrackEnded()) {
+      syncSleepState();
+      return;
+    }
     next(true);
   });
   a.addEventListener('error', () => {
@@ -1911,6 +2044,10 @@ export function reorderQueue(from: number, to: number): void {
 export function clearQueue(): void {
   playNextKey = '';
   if (xfade.active) collapseCrossfade('none');
+  if (sleepCtl.phase() !== 'off') {
+    sleepCtl.cancel();
+    syncSleepState();
+  }
   player.queue.splice(0);
   clearCurrent();
 }

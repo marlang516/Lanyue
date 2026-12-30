@@ -5,6 +5,7 @@ import {
   setQuality, cycleMode, forceSyncOutputs, setDesktopStage, openDesktopLyricWindow,
   switchPlaySource, acceptQueueContinue, dismissQueueContinue,
   eqActive, eqPresetName,
+  armSleepTimer, armSleepEndOfTrack, cancelSleepTimer,
 } from '../../stores/player';
 import { EQ_PRESET_CUSTOM } from '../../core/eq';
 import type { PlayMode } from '../../stores/types';
@@ -13,6 +14,12 @@ import { playlists, isFavorite, toggleFavorite } from '../../stores/playlist';
 import { callSafe } from '../../core/bridge';
 import { fmtDuration, pct, platformName } from '../../core/format';
 import { t } from '../../core/i18n';
+import { toast } from '../../core/toast';
+import {
+  SLEEP_MAX_MINUTES,
+  SLEEP_PRESET_MINUTES,
+  formatSleepRemaining,
+} from '../../core/sleepTimer';
 import Icon from '../common/Icon.vue';
 
 const MODE_ICON: Readonly<Record<PlayMode, string>> = {
@@ -149,6 +156,40 @@ function runMore(fn: () => void): void {
   moreOpen.value = false;
   fn();
 }
+
+/** 睡眠定时：倒计时显示在按钮上，弹层里选档位 / 播完当前曲 / 自定义分钟 */
+const SLEEP_PRESETS = SLEEP_PRESET_MINUTES;
+const sleepOpen = ref(false);
+const sleepCustom = ref('');
+
+const sleepLeftText = computed(() => formatSleepRemaining(player.sleepRemainingMs));
+const sleepTitle = computed(() => {
+  if (player.sleepPhase === 'counting') return t('player.sleepRemaining', { time: sleepLeftText.value });
+  if (player.sleepPhase === 'ending') return t('player.sleepArmedEnd');
+  if (player.sleepPhase === 'fading') return t('player.sleepStopping');
+  return t('player.sleepTimer');
+});
+function runSleep(fn: () => void): void {
+  sleepOpen.value = false;
+  fn();
+}
+function toggleSleepMenu(): void {
+  sleepOpen.value = !sleepOpen.value;
+  moreOpen.value = false;
+  // 上次选过的分钟数（持久化在 prefs）预填到自定义框里，重启后也能一键续用
+  if (sleepOpen.value && player.sleepLast > 0 && !sleepCustom.value) {
+    sleepCustom.value = String(player.sleepLast);
+  }
+}
+function onSleepCustom(): void {
+  const raw = Number(sleepCustom.value);
+  if (!Number.isInteger(raw) || raw < 1 || raw > SLEEP_MAX_MINUTES) {
+    toast.warn(t('player.sleepInvalid'));
+    return;
+  }
+  sleepOpen.value = false;
+  armSleepTimer(raw);
+}
 </script>
 
 <template>
@@ -260,6 +301,47 @@ function runMore(fn: () => void): void {
         </div>
       </div>
 
+      <div class="sleep-wrap" @mouseleave="sleepOpen = false">
+        <button
+          class="ly-icon-btn sleep-btn"
+          :class="{ on: player.sleepPhase !== 'off' }"
+          :title="sleepTitle" :aria-label="sleepTitle"
+          :aria-expanded="sleepOpen"
+          @click="toggleSleepMenu"
+        >
+          <Icon name="sleep" :size="15" />
+          <span v-if="player.sleepPhase === 'counting'" class="sleep-left">{{ sleepLeftText }}</span>
+          <span v-else-if="player.sleepPhase === 'ending'" class="sleep-left">{{ t('player.sleepEndShort') }}</span>
+        </button>
+        <div v-if="sleepOpen" class="sleep-menu ly-card">
+          <button v-if="player.sleepPhase !== 'off'" type="button" class="off" @click="runSleep(() => cancelSleepTimer())">
+            <Icon name="x" :size="14" /> {{ t('player.sleepOff') }}
+          </button>
+          <button
+            v-for="m in SLEEP_PRESETS" :key="m" type="button"
+            :class="{ on: player.sleepPhase === 'counting' && player.sleepMinutes === m }"
+            @click="runSleep(() => armSleepTimer(m))"
+          >
+            <Icon name="clock" :size="14" /> {{ t('player.sleepMinutes', { n: m }) }}
+          </button>
+          <button
+            type="button"
+            :class="{ on: player.sleepPhase === 'ending' }"
+            @click="runSleep(armSleepEndOfTrack)"
+          >
+            <Icon name="disc" :size="14" /> {{ t('player.sleepEndOfTrack') }}
+          </button>
+          <form class="sleep-custom" @submit.prevent="onSleepCustom">
+            <input
+              v-model="sleepCustom" type="number" min="1" :max="SLEEP_MAX_MINUTES" step="1"
+              :placeholder="t('player.sleepCustomPlaceholder')"
+              :aria-label="t('player.sleepCustomPlaceholder')"
+            />
+            <button type="submit">{{ t('player.sleepCustomConfirm') }}</button>
+          </form>
+        </div>
+      </div>
+
       <button class="ly-icon-btn" :title="t('player.lyricsTitle')" :aria-label="t('player.lyricsTitle')" @click="openNow">
         <Icon name="quote" :size="15" />
       </button>
@@ -269,7 +351,7 @@ function runMore(fn: () => void): void {
           class="ly-icon-btn"
           :title="t('player.more')" :aria-label="t('player.more')"
           :aria-expanded="moreOpen"
-          @click="moreOpen = !moreOpen"
+          @click="moreOpen = !moreOpen; sleepOpen = false"
         >
           <Icon name="more" :size="15" />
         </button>
@@ -425,6 +507,41 @@ function runMore(fn: () => void): void {
 }
 .more-menu button:hover { background: var(--glass-3); color: var(--ink); }
 .more-menu button.on { color: var(--au-1); background: var(--accent-soft); }
+
+.sleep-wrap { position: relative; display: inline-flex; }
+.sleep-btn { width: auto; gap: 4px; padding: 0 6px; }
+.sleep-btn.on { color: var(--au-1); }
+.sleep-left { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sleep-menu {
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  min-width: 196px; padding: var(--sp-1);
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  z-index: var(--z-popover);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.sleep-menu > button {
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink-2); font-size: var(--fs-sm);
+  text-align: left; cursor: pointer; white-space: nowrap;
+}
+.sleep-menu > button:hover { background: var(--glass-3); color: var(--ink); }
+.sleep-menu > button.on { color: var(--au-1); background: var(--accent-soft); }
+.sleep-menu > button.off { color: var(--danger); }
+.sleep-custom {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px var(--sp-2) var(--sp-1);
+}
+.sleep-custom input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 8px;
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--glass-3); color: var(--ink); font-size: var(--fs-sm);
+}
+.sleep-custom button {
+  height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-sm);
+  background: var(--au-grad); color: #fff; font-size: var(--fs-sm); cursor: pointer;
+  white-space: nowrap;
+}
 
 @media (max-width: 1080px) {
   .pb { grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.6fr) auto; }
