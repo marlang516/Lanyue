@@ -6,6 +6,23 @@ const { toCoverThumb, isOversizedDataCover } = require('./coverThumb');
 // 格式表的唯一事实来源（扫描收录 vs 内核可解码的区分也在那里）
 const { AUDIO_EXTS } = require('../shared/audioFormats.mjs');
 
+// music-metadata 把 ReplayGain 标签统一解成 { dB, ratio }（增益看 dB，峰值看 ratio）。
+// 解析失败时字段可能缺失 / 非法，一律当没有标签。
+function replayGainDbOf(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (typeof v.dB === 'number' && Number.isFinite(v.dB)) return v.dB;
+  if (typeof v.ratio === 'number' && Number.isFinite(v.ratio) && v.ratio > 0) {
+    return 20 * Math.log10(v.ratio);
+  }
+  return null;
+}
+
+function replayGainPeakOf(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (typeof v.ratio === 'number' && Number.isFinite(v.ratio) && v.ratio > 0) return v.ratio;
+  return null;
+}
+
 // 元数据缓存：按 (mtimeMs + size) 失效，避免同一文件在多次扫描（初始/去重/增量）中重复解码 ID3。
 // 上限 2000 条，超出清空重建，防止长时间运行内存膨胀。
 const _metaCache = new Map();
@@ -116,6 +133,10 @@ async function _decodeAudioMetadata(filePath, stat) {
   let realDurationMs = null;
   let bitrate = 0;
   let source = '';
+  let replayGainTrackDb = null;
+  let replayGainAlbumDb = null;
+  let replayGainTrackPeak = null;
+  let replayGainAlbumPeak = null;
 
   // 1) music-metadata 主解析（支持所有常见格式）
   try {
@@ -150,6 +171,12 @@ async function _decodeAudioMetadata(filePath, stat) {
         .filter(Boolean)
         .join('\n');
     }
+    // ReplayGain：music-metadata 统一解析 ID3 TXXX / Vorbis comment / MP4 atom
+    const rg = /** @type {any} */ (cm);
+    replayGainTrackDb = replayGainDbOf(rg.replayGainTrackGain);
+    replayGainAlbumDb = replayGainDbOf(rg.replayGainAlbumGain);
+    replayGainTrackPeak = replayGainPeakOf(rg.replayGainTrackPeak);
+    replayGainAlbumPeak = replayGainPeakOf(rg.replayGainAlbumPeak);
     source = 'music-metadata';
   } catch (e) {
     // 2) 兜底：node-id3（仅 MP3 — ID3v2.3/2.4 旧文件或 music-metadata 解析失败）
@@ -239,6 +266,10 @@ async function _decodeAudioMetadata(filePath, stat) {
     durationMs,
     bitrate: bitrate || undefined,
     fileSize: stat.size,
+    ...(replayGainTrackDb !== null ? { replayGainTrackDb } : {}),
+    ...(replayGainAlbumDb !== null ? { replayGainAlbumDb } : {}),
+    ...(replayGainTrackPeak !== null ? { replayGainTrackPeak } : {}),
+    ...(replayGainAlbumPeak !== null ? { replayGainAlbumPeak } : {}),
     // 文件修改时间：下载落盘 ≈ 入库存档时间，「最近添加」排序用。
     // 全量扫描路径由此带出；增量路径（libraryIndex）另有一次 stat 注入，两者同口径。
     mtime: stat.mtimeMs,
