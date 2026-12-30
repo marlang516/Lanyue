@@ -29,6 +29,13 @@ useModalAccessibility(
 
           <p v-if="dialogState.body" class="body">{{ dialogState.body }}</p>
 
+          <dl v-if="dialogState.kind === 'info' && dialogState.rows.length" class="rows">
+            <div v-for="(row, i) in dialogState.rows" :key="i" class="row">
+              <dt>{{ row.label }}</dt>
+              <dd :title="row.value">{{ row.value }}</dd>
+            </div>
+          </dl>
+
           <label v-if="dialogState.kind === 'prompt'" class="field">
             <span v-if="dialogState.inputLabel">{{ dialogState.inputLabel }}</span>
             <input
@@ -75,6 +82,17 @@ useModalAccessibility(
 .ico.danger { background: rgba(229, 72, 77, .12); color: var(--danger); }
 .hd h3 { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
 .body { margin-top: var(--sp-3); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; white-space: pre-wrap; }
+.rows { margin: var(--sp-4) 0 0; display: flex; flex-direction: column; gap: 2px; }
+.rows .row {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--sp-3);
+  padding: 6px 0; border-bottom: 1px solid var(--hairline);
+}
+.rows .row:last-child { border-bottom: 0; }
+.rows dt { font-size: var(--fs-xs); color: var(--ink-3); }
+.rows dd {
+  margin: 0; font-size: var(--fs-sm); color: var(--ink);
+  overflow-wrap: anywhere; line-height: 1.5;
+}
 .field { display: block; margin-top: var(--sp-4); }
 .field > span { display: block; font-size: var(--fs-xs); color: var(--ink-3); margin-bottom: var(--sp-2); }
 .ft { margin-top: var(--sp-6); display: flex; justify-content: flex-end; gap: var(--sp-2); }

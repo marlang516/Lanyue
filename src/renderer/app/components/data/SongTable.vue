@@ -12,6 +12,7 @@ import {
   computeWindow,
 } from '../../core/virtualWindow';
 import { resolveKeyboardAction, tabIndexFor } from '../../core/listKeyboard';
+import { menuPointFromEvent, openSongMenu } from '../../core/songMenu';
 import type { SongLike } from '../../core/song';
 
 /**
@@ -44,6 +45,8 @@ interface SongTableProps {
   emptyText?: string;
   emptyHint?: string;
   compact?: boolean;
+  /** 歌单视图：右键/更多菜单里多出「从歌单移除」 */
+  removable?: boolean;
 }
 
 const props = withDefaults(defineProps<SongTableProps>(), {
@@ -55,6 +58,7 @@ const props = withDefaults(defineProps<SongTableProps>(), {
   emptyText: '',
   emptyHint: '',
   compact: false,
+  removable: false,
 });
 
 const emit = defineEmits<{
@@ -62,6 +66,7 @@ const emit = defineEmits<{
   queue: [song: SongLike];
   download: [song: SongLike];
   select: [song: SongLike];
+  remove: [song: SongLike];
 }>();
 
 const rows = computed<readonly SongRow[]>(() => (props.songs || []) as readonly SongRow[]);
@@ -154,7 +159,34 @@ watch(() => props.compact, () => { nextTick(measure); });
 
 const activeIndex = ref(-1);
 
+/** 行菜单：通用动作交给全局 SongContextMenu，播放用本表当前列表的下标 */
+function openRowMenuAt(s: SongRow, index: number, x: number, y: number): void {
+  openSongMenu({
+    song: s,
+    x, y,
+    onPlay: () => emit('play', index),
+    extra: props.removable
+      ? [{ id: 'remove', label: t('pl.row.remove'), icon: 'x', danger: true, run: () => emit('remove', s) }]
+      : [],
+  });
+}
+
+function openRowMenu(e: MouseEvent, s: SongRow, index: number, fromButton = false): void {
+  const at = menuPointFromEvent(e, fromButton);
+  openRowMenuAt(s, index, at.x, at.y);
+}
+
 function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    const idx = activeIndex.value;
+    const row = idx >= 0 ? rows.value[idx] : null;
+    if (!row) return;
+    e.preventDefault();
+    const el = bodyEl.value?.querySelector<HTMLElement>(`[data-row-index="${idx}"]`);
+    const r = el?.getBoundingClientRect();
+    openRowMenuAt(row, idx, r ? r.left + 48 : 0, r ? r.bottom : 0);
+    return;
+  }
   const action = resolveKeyboardAction(e.key, {
     index: activeIndex.value,
     count: rows.value.length,
@@ -220,6 +252,7 @@ function focusRow(index: number): void {
           :data-row-index="win.start + k"
           :tabindex="tabIndexFor(win.start + k, activeIndex, rows.length, win.start)"
           @dblclick="emit('play', win.start + k)"
+          @contextmenu.prevent="openRowMenu($event, s, win.start + k)"
           @focus="activeIndex = win.start + k"
         >
           <label v-if="batchMode" class="pick" @click.stop>
@@ -261,6 +294,9 @@ function focusRow(index: number): void {
             </button>
             <button class="ly-icon-btn" :title="t('aggregate.download')" :aria-label="t('aggregate.download')" @click.stop="emit('download', s)">
               <Icon name="download" :size="14" />
+            </button>
+            <button class="ly-icon-btn" :title="t('menu.more')" :aria-label="t('menu.more')" @click.stop="openRowMenu($event, s, win.start + k, true)">
+              <Icon name="more" :size="14" />
             </button>
           </div>
         </div>

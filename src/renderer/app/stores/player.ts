@@ -1855,6 +1855,42 @@ export function appendToQueue(songs: unknown): number {
   return list.length;
 }
 
+export interface PlayNextResult {
+  count: number;
+  /** 撤销这次插队：仅移除仍在原插入位置上、key 匹配的条目；返回是否移除了任何一条 */
+  undo: () => boolean;
+}
+
+/**
+ * 下一首播放：把歌曲插到当前曲目之后（当前位置不变、不打断播放）。
+ * 队列为空或没有当前曲时插到队首；返回可在提示里撤销的句柄。
+ */
+export function playNext(songs: unknown): PlayNextResult | null {
+  const list = (Array.isArray(songs) ? songs : [songs])
+    .map(normalizeSong)
+    .filter((s): s is Song => s !== null);
+  if (!list.length) return null;
+  const at = Math.max(0, player.queueIdx + 1);
+  player.queue.splice(at, 0, ...list);
+  coldSwitch.shiftPending((idx) => (idx >= at ? idx + list.length : idx));
+  if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
+  const wanted = list.map((s) => songKey(s));
+  return {
+    count: list.length,
+    undo: () => {
+      let removed = 0;
+      for (let i = 0; i < wanted.length; i++) {
+        const cur = player.queue[at + removed];
+        if (!cur || songKey(cur) !== wanted[i]) break;
+        player.queue.splice(at + removed, 1);
+        removed += 1;
+      }
+      if (removed > 0 && activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
+      return removed > 0;
+    },
+  };
+}
+
 /** 队列持久化：主进程 save-play-queue / load-play-queue */
 export async function persistQueue(): Promise<void> {
   await callSafe('savePlayQueue', [{

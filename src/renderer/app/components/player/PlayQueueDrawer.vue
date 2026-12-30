@@ -8,6 +8,7 @@ import { fmtDurationMs, platformName } from '../../core/format';
 import { toast } from '../../core/toast';
 import { t } from '../../core/i18n';
 import { useModalAccessibility } from '../../composables/useModalAccessibility';
+import { menuPointFromEvent, openSongMenu } from '../../core/songMenu';
 import Icon from '../common/Icon.vue';
 
 const dragIndex = ref(-1);
@@ -33,6 +34,26 @@ function removeAt(i: number, e: MouseEvent): void {
   e.stopPropagation();
   removeFromQueue(i);
   toast.info(t('toast.queueRemoved'));
+}
+
+/** 队列行菜单：通用歌曲动作 + 从队列移除 */
+function openRowMenu(i: number, e: MouseEvent, fromButton = false): void {
+  const song = player.queue[i];
+  if (!song) return;
+  if (!fromButton) e.preventDefault();
+  const at = menuPointFromEvent(e, fromButton);
+  openSongMenu({
+    song,
+    x: at.x, y: at.y,
+    onPlay: () => playAt(i),
+    extra: [{
+      id: 'queue-remove',
+      label: t('player.queue.remove'),
+      icon: 'x',
+      danger: true,
+      run: () => { removeFromQueue(i); toast.info(t('toast.queueRemoved')); },
+    }],
+  });
 }
 
 function clear(): void {
@@ -100,6 +121,7 @@ function dropBrokenImg(e: Event): void {
                 @dragover="onDragOver(i, $event)"
                 @drop.prevent="onDrop(i)"
                 @dragend="onDragEnd"
+                @contextmenu="openRowMenu(i, $event)"
               >
                 <button class="qplay" type="button" :aria-label="t('player.playSongAria', {
                   title: s.title,
@@ -116,6 +138,9 @@ function dropBrokenImg(e: Event): void {
                     <span class="a">{{ s.artist || t('common.unknownArtist') }} · {{ platformName(s.source) }}</span>
                   </span>
                   <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
+                </button>
+                <button class="ly-icon-btn" :title="t('menu.more')" :aria-label="t('menu.more')" @click="openRowMenu(i, $event, true)">
+                  <Icon name="more" :size="13" />
                 </button>
                 <button class="ly-icon-btn danger" :title="t('player.queue.remove')" :aria-label="t('player.queue.remove')" @click="removeAt(i, $event)">
                   <Icon name="x" :size="13" />

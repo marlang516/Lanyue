@@ -8,6 +8,7 @@ import TopBar from './TopBar.vue';
 import CommandPalette from './CommandPalette.vue';
 import ToastHost from './ToastHost.vue';
 import DialogHost from './DialogHost.vue';
+import SongContextMenu from '../data/SongContextMenu.vue';
 
 function onGlobalKey(e: KeyboardEvent): void {
   const mod = e.ctrlKey || e.metaKey;
@@ -47,6 +48,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey));
     <CommandPalette />
     <ToastHost />
     <DialogHost />
+    <SongContextMenu />
   </div>
 </template>
 

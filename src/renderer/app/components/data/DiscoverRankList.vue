@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { discoverPlaylistOf } from '../../core/discoverFeed';
 import type { DiscoverPlaylistRef } from '../../core/discoverFeed';
 import { songKey } from '../../core/song';
+import { openSongMenu } from '../../core/songMenu';
 import { t } from '../../core/i18n';
 import type { Song } from '../../core/song';
 import Icon from '../common/Icon.vue';
@@ -101,12 +102,17 @@ function openFrom(song: Song): void {
 function openFirst(): void {
   if (first.value) openFrom(first.value);
 }
+
+/** 榜单条目复用全局歌曲菜单：播放仍走本榜的播放列表下标 */
+function openMenu(e: MouseEvent, song: Song, index: number): void {
+  openSongMenu({ song, x: e.clientX, y: e.clientY, onPlay: () => emit('play', index) });
+}
 </script>
 
 <template>
   <div v-if="first" class="feed-list">
     <!-- 播放和打开歌单是两块点击面：整张卡仍是播放，来源名单独打开那一个歌单。 -->
-    <div class="hero" :class="{ on: isOn(first) }">
+    <div class="hero" :class="{ on: isOn(first) }" @contextmenu.prevent="openMenu($event, first, 0)">
       <button
         type="button"
         class="hero-play"
@@ -159,6 +165,7 @@ function openFirst(): void {
         :key="songKey(s) + '-' + i"
         class="hit"
         :class="{ on: isOn(s) }"
+        @contextmenu.prevent="openMenu($event, s, i + 1)"
       >
         <button
           type="button"
