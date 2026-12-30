@@ -69,14 +69,44 @@ const BLOCKED_V4_CIDRS = [
   '240.0.0.0/4',      // reserved (含 255.255.255.255 broadcast)
 ];
 
+const IP_LONG_CACHE_MAX = 2048;
+const _ipLongCache = new Map();
+
 /**
  * @param {string} ip
  * @returns {number|null}
  */
 function ipToLong(ip) {
-  const parts = ip.split('.').map((/** @type {string} */ p) => Number(p));
-  if (parts.length !== 4 || parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)) return null;
-  return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
+  const s = String(ip);
+  const cached = _ipLongCache.get(s);
+  if (cached !== undefined) return cached;
+  let value = 0;
+  let part = 0;
+  let dots = 0;
+  let digits = 0;
+  let valid = true;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      part = part * 10 + (c - 48);
+      if (part > 255) { valid = false; break; }
+      digits++;
+    } else if (c === 46 && digits > 0) {
+      value = (value << 8) | part;
+      part = 0;
+      digits = 0;
+      dots++;
+      if (dots > 3) { valid = false; break; }
+    } else {
+      valid = false;
+      break;
+    }
+  }
+  let out = null;
+  if (valid && dots === 3 && digits > 0) out = ((value << 8) | part) >>> 0;
+  if (_ipLongCache.size >= IP_LONG_CACHE_MAX) _ipLongCache.clear();
+  _ipLongCache.set(s, out);
+  return out;
 }
 
 /**
@@ -104,14 +134,34 @@ const BLOCKED_V4_RANGES = /** @type {Array<{start:number,end:number}>} */ (
 function isPrivateIPv4(ip) {
   const long = ipToLong(ip);
   if (long === null) return true; // 解析不了的一律按内网处理
-  return BLOCKED_V4_RANGES.some((r) => r !== null && long >= r.start && long <= r.end);
+  for (let i = 0; i < BLOCKED_V4_RANGES.length; i++) {
+    const r = BLOCKED_V4_RANGES[i];
+    if (long >= r.start && long <= r.end) return true;
+  }
+  return false;
 }
+
+const _privateV6Cache = new Map();
 
 /**
  * @param {string} ip
  * @returns {boolean}
  */
 function isPrivateIPv6(ip) {
+  const raw = String(ip);
+  const cached = _privateV6Cache.get(raw);
+  if (cached !== undefined) return cached;
+  const out = isPrivateIPv6Uncached(raw);
+  if (_privateV6Cache.size >= IP_LONG_CACHE_MAX) _privateV6Cache.clear();
+  _privateV6Cache.set(raw, out);
+  return out;
+}
+
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
+function isPrivateIPv6Uncached(ip) {
   const norm = ip.toLowerCase();
   // 展开形式：::1 loopback / :: unspecified / fe80::/10 link-local / fc00::/7 ULA
   if (norm === '::' || norm === '::1') return true;
@@ -199,6 +249,9 @@ function embeddedPrivateV4(ip) {
   return false;
 }
 
+const HOST_CACHE_MAX = 2048;
+const _normalizeHostCache = new Map();
+
 /**
  * 归一化主机名为可判定的形式（处理十进制/十六进制/八进制 IP 编码）。
  * Node 的 URL 已把 2130706433 / 0x7f.0.0.1 / 0177.0.0.1 保留在 hostname 里，
@@ -210,14 +263,35 @@ function embeddedPrivateV4(ip) {
  * @returns {string}
  */
 function normalizeHost(hostname) {
+  const raw = String(hostname);
+  const cached = _normalizeHostCache.get(raw);
+  if (cached !== undefined) return cached;
+  const out = normalizeHostUncached(raw);
+  if (_normalizeHostCache.size >= HOST_CACHE_MAX) _normalizeHostCache.clear();
+  _normalizeHostCache.set(raw, out);
+  return out;
+}
+
+/**
+ * @param {string} hostname
+ * @returns {string}
+ */
+function normalizeHostUncached(hostname) {
   const h = hostname.trim().toLowerCase();
   if (h.startsWith('[') && h.endsWith(']')) return h.slice(1, -1); // 显式 IPv6 字面量
   if (h.includes(':')) return h;                                   // 裸 IPv6（URL 已去括号）
   // 纯十进制整数 → IPv4
-  if (/^\d{1,10}$/.test(h)) {
-    const long = Number(h);
-    if (long <= 0xFFFFFFFF) {
-      return `${(long >>> 24) & 0xFF}.${(long >>> 16) & 0xFF}.${(long >>> 8) & 0xFF}.${long & 0xFF}`;
+  if (h.length > 0 && h.length <= 10) {
+    let allDigits = true;
+    for (let i = 0; i < h.length; i++) {
+      const c = h.charCodeAt(i);
+      if (c < 48 || c > 57) { allDigits = false; break; }
+    }
+    if (allDigits) {
+      const long = Number(h);
+      if (long <= 0xFFFFFFFF) {
+        return `${(long >>> 24) & 0xFF}.${(long >>> 16) & 0xFF}.${(long >>> 8) & 0xFF}.${long & 0xFF}`;
+      }
     }
   }
   // 点分四段，每段可能是 十进制/十六进制(0x)/八进制(0开头) → 逐段归一化

@@ -39,8 +39,16 @@ const MAX_INFLATE_BYTES = 8 * 1024 * 1024;
 const XML_ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 
 function decodeEntities(text) {
+  if (text.indexOf('&') === -1) return text;
   return text.replace(/&(?:amp|lt|gt|quot|apos);/g, (m) => XML_ENTITIES[m]);
 }
+
+const META_LINE_RE = /^\[(ti|ar|al|by):([^\]]*)\]$/;
+const LANGUAGE_LINE_RE = /\[language:[^\]\n]*\]$/;
+const ID_LINE_RE = /\[id:\$\w+\]$/;
+const TIMELINE_HEAD_RE = /^\[\d+,\d+\]/;
+const TIMELINE_LINE_RE = /^\[(\d+),(\d+)\](.*)$/;
+const WORD_RE = /<(\d+),(\d+),(\d+)>([^<]*)/g;
 
 /**
  * 解码 KRC content（download 接口 content 字段的 base64 文本）为标记文本。
@@ -86,25 +94,38 @@ function parseKrcXml(xml) {
   const lines = [];
   if (!xml) return { meta, lines };
 
-  const text = String(xml).replace(/\r/g, '')
-    .replace(/^.*\[id:\$\w+\]\n/, '')
-    // P2-11：旧写法只删掉 `[language:...]` 那一**行**（且无 /g），翻译块的正文
-    // 会被当成歌词行解析进来 —— 与文件头「此处跳过翻译块」的声明不符。
-    // 改成：整块（标记行 + 直到下一个时间轴行为止的正文）全部跳过。
-    .replace(/\[language:[^\]\n]*\]\n(?:(?!\[\d+,\d+\]).*\n)*/g, '');
+  const source = String(xml);
+  // P2-11：翻译块（`[language:...]` 标记行 + 直到下一个时间轴行为止的正文）整块跳过。
+  // 旧写法用两条全局正则预处理整段文本；这里改为逐行状态机，与原来等价且不做
+  // 整文本回溯扫描（逐字歌词动辄几千行，解析在主进程 = UI 线程）。
+  const normalized = source.indexOf('\r') !== -1 ? source.replace(/\r/g, '') : source;
+  const rawLines = normalized.split('\n');
+  const totalLines = rawLines.length;
+  let skipLanguage = false;
 
-  for (const rawLine of text.split('\n')) {
-    const lineMatch = rawLine.match(/^\[(\d+),(\d+)\](.*)$/);
-    if (!lineMatch) {
-      const m = rawLine.match(/^\[(ti|ar|al|by):([^\]]*)\]$/);
+  for (let li = 0; li < totalLines; li++) {
+    const rawLine = rawLines[li];
+    if (li === 0 && totalLines > 1 && ID_LINE_RE.test(rawLine)) continue;
+    if (skipLanguage) {
+      if (TIMELINE_HEAD_RE.test(rawLine)) skipLanguage = false;
+      else if (li < totalLines - 1) continue;
+    }
+    if (li < totalLines - 1 && rawLine.indexOf('language:') !== -1
+        && LANGUAGE_LINE_RE.test(rawLine)) {
+      skipLanguage = true;
+      continue;
+    }
+    const lm = TIMELINE_LINE_RE.exec(rawLine);
+    if (!lm) {
+      const m = META_LINE_RE.exec(rawLine);
       if (m) meta[m[1]] = decodeEntities(m[2]);
       continue;
     }
-    const startMs = Number(lineMatch[1]);
+    const startMs = Number(lm[1]);
     const words = [];
-    const wordRe = /<(\d+),(\d+),(\d+)>([^<]*)/g;
+    WORD_RE.lastIndex = 0;
     let wm;
-    while ((wm = wordRe.exec(lineMatch[3])) !== null) {
+    while ((wm = WORD_RE.exec(lm[3])) !== null) {
       if (!wm[4]) continue;
       words.push({
         text: decodeEntities(wm[4]),
@@ -112,7 +133,7 @@ function parseKrcXml(xml) {
         durMs: Number(wm[2]),
       });
     }
-    if (words.length) lines.push({ startMs, durMs: Number(lineMatch[2]), words });
+    if (words.length) lines.push({ startMs, durMs: Number(lm[2]), words });
   }
   // P2-11：行按时间戳升序排一次。旧实现完全依赖「源文件本来就是有序的」这个
   // 假设，一旦行序错乱（部分导出工具会把翻译块、附赠行插在中间），输出的 .lrc
@@ -122,17 +143,24 @@ function parseKrcXml(xml) {
   // 未必严格递增（拖腔、叠音时后一个词的绝对时间可能更早）。按绝对时间重排词
   // 会把「句中尾」显示成「中尾句」—— 歌词读起来是错的。
   // 行内顺序一律以源文件为准。
-  lines.sort((a, b) => a.startMs - b.startMs);
+  let needsSort = false;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].startMs < lines[i - 1].startMs) { needsSort = true; break; }
+  }
+  if (needsSort) lines.sort((a, b) => a.startMs - b.startMs);
   return { meta, lines };
 }
 
 /** 毫秒 → [mm:ss.SSS] */
 function formatLrcTime(ms) {
-  const total = Math.max(0, Math.round(ms));
-  const m = String(Math.floor(total / 60000)).padStart(2, '0');
-  const s = String(Math.floor(total / 1000) % 60).padStart(2, '0');
-  const sss = String(total % 1000).padStart(3, '0');
-  return `[${m}:${s}.${sss}]`;
+  let total = Math.round(ms);
+  if (!Number.isFinite(total) || total < 0) total = 0;
+  const mm = Math.floor(total / 60000);
+  const ss = Math.floor(total / 1000) % 60;
+  const sss = total % 1000;
+  return '[' + (mm < 10 ? '0' + mm : mm) + ':'
+    + (ss < 10 ? '0' + ss : ss) + '.'
+    + (sss < 10 ? '00' + sss : sss < 100 ? '0' + sss : sss) + ']';
 }
 
 /**
@@ -143,9 +171,15 @@ function formatLrcTime(ms) {
 function krcToLrc(parsedOrXml) {
   const parsed = typeof parsedOrXml === 'string' ? parseKrcXml(parsedOrXml) : parsedOrXml;
   if (!parsed || !Array.isArray(parsed.lines)) return '';
-  return parsed.lines
-    .map(l => `${formatLrcTime(l.startMs)}${l.words.map(w => w.text).join('')}`)
-    .join('\n');
+  let out = '';
+  for (let i = 0; i < parsed.lines.length; i++) {
+    const l = parsed.lines[i];
+    if (i > 0) out += '\n';
+    out += formatLrcTime(l.startMs);
+    const words = l.words || [];
+    for (let j = 0; j < words.length; j++) out += words[j].text;
+  }
+  return out;
 }
 
 /**
