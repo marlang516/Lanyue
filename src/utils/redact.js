@@ -52,8 +52,8 @@ function isSensitiveQueryKey(key) {
 const RE_QUERY_PAIR = /([?&]([A-Za-z_][A-Za-z0-9_.-]*)=)([^&\s"'`]*)/g;
 
 function redactQuery(s) {
-  return s.replace(RE_QUERY_PAIR, (m, prefix, key) => (
-    isSensitiveQueryKey(key) ? `${prefix}${REDACTED}` : m
+  return s.replace(RE_QUERY_PAIR, (m, prefix, key, value) => (
+    isSensitiveQueryKey(key) ? `${prefix}${REDACTED}` : `${prefix}${redactQuery(value)}`
   ));
 }
 

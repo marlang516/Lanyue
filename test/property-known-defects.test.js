@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { redactText } = require('../src/utils/redact');
+const { redactText, redactUrl } = require('../src/utils/redact');
 const { renderFileName, renderPathSegments } = require('../src/utils/naming');
 const { sanitizeFilename } = require('../src/main/downloadQueue/naming');
 
@@ -13,6 +13,14 @@ test('redactText 键值形态幂等（重复脱敏不再累积 ]）', () => {
   const once = redactText('token=abc');
   const twice = redactText(once);
   assert.equal(twice, once, `once=${JSON.stringify(once)} twice=${JSON.stringify(twice)}`);
+});
+
+test('嵌套 URL 查询串里的敏感参数同样脱敏', () => {
+  const url = 'https://proxy.example/?url=https://cdn.example/file?token=SECRET&br=128';
+  for (const out of [redactText(url), redactUrl(url)]) {
+    assert.ok(!out.includes('SECRET'), `嵌套查询未脱敏: ${out}`);
+    assert.ok(out.includes('br=128'), `无害参数丢失: ${out}`);
+  }
 });
 
 test('URL 查询串里的 pass / webdavPass / mcpToken 必须脱敏', () => {
