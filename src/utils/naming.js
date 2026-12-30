@@ -35,6 +35,9 @@ const WIN_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 function avoidReservedName(name) {
   const s = String(name || '');
+  // 保留名只以 c/p/a/n/l 开头，先按首字母短路，避免每次渲染都跑正则
+  const first = s.length ? (s.charCodeAt(0) | 32) : 0;
+  if (first !== 99 && first !== 112 && first !== 97 && first !== 110 && first !== 108) return s;
   const m = WIN_RESERVED_RE.exec(s);
   if (!m) return s;
   return m[1] + '_' + s.slice(m[1].length);
@@ -62,14 +65,112 @@ const TEMPLATE_VARS = [
   { key: 'date', desc: '下载日期 YYYYMMDD' },
 ];
 
+const KNOWN_FIELDS = new Set(TEMPLATE_VARS.map((v) => v.key));
+
+// 模板编译缓存：同一模板（默认模板几乎永远是同一个串）只解析一次。
+// 编译产物把模板切成「字面量 / 字段引用」两种片段，并记录需要计算哪些字段，
+// 渲染时不再为没用到的变量（bitrate/year/date…）做清洗与日期构造。
+const TEMPLATE_CACHE_MAX = 64;
+const FILE_TEMPLATE_CACHE = new Map();
+const PATH_TEMPLATE_CACHE = new Map();
+const TEMPLATE_SEP_RE = /[\u002f\u005c]+/g;
+const SPACES_RE = /[\t ]{2,}/g;
+const EMPTY_BRACKET_RE = /(\[\s*\]|\(\s*\)|（\s*）|【\s*】)/g;
+
+// 哨兵正则只编译一次（旧实现每次渲染 new RegExp 两次）
+const HOLE_DASH_RE = new RegExp(
+  '([\\t ]*[\\u002D\\u2013\\u2014\\u00B7]+[\\t ]*)' + HOLE +
+  '([\\t ]*[\\u002D\\u2013\\u2014\\u00B7]+[\\t ]*)',
+  'g',
+);
+const HOLE_SEP_RE = new RegExp('(' + HOLE + '(SEP)+|(SEP)+HOLE)', 'g');
+
+function cachePut(cache, key, value) {
+  if (cache.size >= TEMPLATE_CACHE_MAX) cache.clear();
+  cache.set(key, value);
+}
+
+/** 编译文件名模板：把占位符替换成字段引用，字面量原样保留 */
+function compileFileTemplate(rawTemplate) {
+  const template = rawTemplate || DEFAULT_TEMPLATE;
+  const cached = FILE_TEMPLATE_CACHE.get(template);
+  if (cached) return cached;
+
+  const parts = [];
+  const needed = new Set();
+  let literalHasSep = false;
+  let cursor = 0;
+  let m;
+  PLACEHOLDER_RE.lastIndex = 0;
+  while ((m = PLACEHOLDER_RE.exec(template)) !== null) {
+    if (m.index > cursor) {
+      const lit = template.slice(cursor, m.index);
+      if (lit.indexOf('/') !== -1 || lit.indexOf('\\') !== -1) literalHasSep = true;
+      parts.push(lit);
+    }
+    const name = m[1];
+    const key = ALIASES[name] || name;
+    if (KNOWN_FIELDS.has(key)) {
+      parts.push({ key });
+      needed.add(key);
+    } else {
+      // 未知变量原样保留，方便用户看出拼错
+      parts.push('{' + name + '}');
+    }
+    cursor = PLACEHOLDER_RE.lastIndex;
+  }
+  if (cursor < template.length) {
+    const lit = template.slice(cursor);
+    if (lit.indexOf('/') !== -1 || lit.indexOf('\\') !== -1) literalHasSep = true;
+    parts.push(lit);
+  }
+
+  const plan = { parts, needed: Array.from(needed), literalHasSep };
+  cachePut(FILE_TEMPLATE_CACHE, template, plan);
+  return plan;
+}
+
+/** 只计算模板真正引用到的字段 */
+function computeField(key, s, now, baseMissing) {
+  switch (key) {
+    case 'title': return fieldValue(s.title, baseMissing);
+    case 'artist': return fieldValue(s.artist, baseMissing);
+    case 'album': return fieldValue(s.album, baseMissing);
+    case 'source': return fieldValue(s.source, baseMissing);
+    case 'id': return fieldValue(s.id, baseMissing);
+    case 'quality': return optional(s.quality);
+    case 'bitrate': return bitrateField(s);
+    case 'trackNo': return trackNoField(s);
+    case 'playlist': return optional(s.playlistName);
+    case 'year': return yearField(s);
+    case 'date': return dateField(now);
+    default: return baseMissing;
+  }
+}
+
 /**
  * 单个变量值：清洗 + 缺值回退
  * @param {*} v
  * @param {string} missingAs 缺值时填的东西（文件名用「未知」，目录段用空洞哨兵）
  */
+function needsClean(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return true;
+    if (c === 60 || c === 62 || c === 58 || c === 34 || c === 47
+      || c === 92 || c === 124 || c === 63 || c === 42) return true;
+  }
+  return false;
+}
+
 function fieldValue(v, missingAs) {
-  const s = (v == null || v === '') ? '' : String(v)
-    .replace(CONTROL_RE, ' ').replace(ILLEGAL_RE, '_').trim();
+  if (v == null || v === '') return missingAs;
+  const raw = typeof v === 'string' ? v : String(v);
+  // 常见歌名/歌手不含控制字符与非法字符：直接 trim，跳过两次全串替换
+  if (!needsClean(raw)) {
+    return raw.trim() || missingAs;
+  }
+  const s = raw.replace(CONTROL_RE, ' ').replace(ILLEGAL_RE, '_').trim();
   return s || missingAs;
 }
 
@@ -118,29 +219,6 @@ function dateField(now) {
 }
 
 /**
- * 变量表：文件名模板与目录路径模板共用这一份，两处各写一份必然漂移
- * @param {object} s 歌曲信息
- * @param {Date} now
- * @param {string} baseMissing 基础五项缺值时填的东西
- */
-function buildFields(s, now, baseMissing) {
-  const base = (v) => fieldValue(v, baseMissing);
-  return {
-    title: base(s.title),
-    artist: base(s.artist),
-    album: base(s.album),
-    source: base(s.source),
-    id: base(s.id),
-    quality: optional(s.quality),
-    bitrate: bitrateField(s),
-    trackNo: trackNoField(s),
-    playlist: optional(s.playlistName),
-    year: yearField(s),
-    date: dateField(now),
-  };
-}
-
-/**
  * 根据模板生成文件名
  * @param {string} template - 模板字符串
  * @param {object} song - 歌曲信息（title/artist/album/source/id + quality/
@@ -149,41 +227,50 @@ function buildFields(s, now, baseMissing) {
  * @param {object} [opts] - { now: Date } 固定渲染时间，供测试用
  * @returns {string} 完整文件名（含扩展名，不含目录）
  */
+const _extCache = new Map();
+function cleanExt(ext) {
+  const key = String(ext || 'mp3');
+  const cached = _extCache.get(key);
+  if (cached !== undefined) return cached;
+  const out = key.replace(/[^a-zA-Z0-9]/g, '').substring(0, 10);
+  if (_extCache.size >= 32) _extCache.clear();
+  _extCache.set(key, out);
+  return out;
+}
+
 function renderFileName(template, song, ext, opts) {
   const s = song || {};
-  const now = (opts && opts.now instanceof Date) ? opts.now : new Date();
+  const plan = compileFileTemplate(template);
 
-  const fields = buildFields(s, now, '未知');
+  const fields = Object.create(null);
+  let now = (opts && opts.now instanceof Date) ? opts.now : null;
+  for (const key of plan.needed) {
+    if (key === 'date' && now === null) now = new Date();
+    fields[key] = computeField(key, s, now, '未知');
+  }
 
-  // 用函数替换：避免歌名里的 $& / $' 被当作替换模式解释；
-  // 未识别的变量原样保留，方便用户看出拼错
-  let result = (template || DEFAULT_TEMPLATE).replace(PLACEHOLDER_RE, (_, name) => {
-    const key = ALIASES[name] || name;
-    return Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : '{' + name + '}';
-  });
+  let result = '';
+  for (let i = 0; i < plan.parts.length; i++) {
+    const p = plan.parts[i];
+    result += typeof p === 'string' ? p : fields[p.key];
+  }
 
   // ① 模板字面量里的路径分隔符先换成哨兵（值已在上面被清洗，此时剩下的都是模板写的）
-  result = result.replace(/[\u002f\u005c]+/g, SEP);
-  // ② 洞两侧都有破折号时保留一个，否则连同破折号整段吃掉
-  //
-  // 注意：HOLE 里含 U+0002 控制字符，写成正则字面量会触发
-  // eslint no-control-regex；故与 ③ 一致，用 new RegExp 由常量拼出来，
-  // 既避免裸控制字符，也保证哨兵定义只有 HOLE 一个来源。
-  result = result.replace(
-    new RegExp(
-      '([\\t ]*[\\u002D\\u2013\\u2014\\u00B7]+[\\t ]*)' + HOLE +
-      '([\\t ]*[\\u002D\\u2013\\u2014\\u00B7]+[\\t ]*)',
-      'g'
-    ),
-    (m, left, right) => (left.trim() && right.trim()) ? ' - ' : ''
-  );
-  // ③ 洞与路径分隔符相邻：两侧都丢（否则留下「- _」或结尾的 _）
-  result = result.replace(new RegExp('(' + HOLE + '(SEP)+|(SEP)+HOLE)', 'g'), '');
-  // ④ 抹掉剩下的洞、把分隔符哨兵变成下划线、合并多余空白、清掉变空的括号壳
-  result = result.split(HOLE).join('')
-    .split(SEP).join('_')
-    .replace(/[\t ]{2,}/g, ' ')
-    .replace(/(\[\s*\]|\(\s*\)|（\s*）|【\s*】)/g, '');
+  if (plan.literalHasSep) result = result.replace(TEMPLATE_SEP_RE, SEP);
+  if (result.indexOf(HOLE) !== -1) {
+    // ② 洞两侧都有破折号时保留一个，否则连同破折号整段吃掉
+    result = result.replace(
+      HOLE_DASH_RE,
+      (m, left, right) => (left.trim() && right.trim()) ? ' - ' : ''
+    );
+    // ③ 洞与路径分隔符相邻：两侧都丢（否则留下「- _」或结尾的 _）
+    result = result.replace(HOLE_SEP_RE, '');
+    // ④ 抹掉剩下的洞
+    result = result.split(HOLE).join('');
+  }
+  // 把分隔符哨兵变成下划线、合并多余空白、清掉变空的括号壳
+  if (result.indexOf(SEP) !== -1) result = result.split(SEP).join('_');
+  result = result.replace(SPACES_RE, ' ').replace(EMPTY_BRACKET_RE, '');
 
   // 清理可能残留的路径痕迹（.. 是穿越，首尾残留的分隔符没有意义）
   const base = avoidReservedName(result
@@ -193,7 +280,7 @@ function renderFileName(template, song, ext, opts) {
     .trim() || '未知');
 
   // 确保有扩展名
-  return (base || '未知') + '.' + (ext || 'mp3').replace(/[^a-zA-Z0-9]/g, '').substring(0, 10);
+  return (base || '未知') + '.' + cleanExt(ext);
 }
 
 /**
@@ -231,7 +318,7 @@ const DIR_SEG_MAX = 100;
 /**
  * 按目录模板渲染出「相对下载根目录」的层级
  *
- * 与文件名模板同一张变量表（buildFields），但对「没有值」的处置正好相反：
+ * 与文件名模板同一张变量表（computeField），但对「没有值」的处置正好相反：
  * 文件名缺值补「未知」（总得有个名字），目录缺值整段丢掉 —— 一首没有专辑的
  * 歌不该凭空多出一层 未知/，拼错的变量名（{fo}）更不配生成一个叫 {fo} 的目录。
  *
@@ -246,6 +333,39 @@ function renderPathSegments(pattern, song, opts) {
   return renderPathDetailed(pattern, song, opts).segments;
 }
 
+/** 编译目录模板：按分隔符切段，每段拆成字面量与字段引用；未知变量整段作废 */
+function compilePathTemplate(raw) {
+  const cached = PATH_TEMPLATE_CACHE.get(raw);
+  if (cached) return cached;
+  const pieces = [];
+  const needed = new Set();
+  for (const piece of raw.split(DIR_SEP_RE)) {
+    const parts = [];
+    let alwaysDrop = false;
+    let cursor = 0;
+    let m;
+    PLACEHOLDER_RE.lastIndex = 0;
+    while ((m = PLACEHOLDER_RE.exec(piece)) !== null) {
+      if (m.index > cursor) parts.push(piece.slice(cursor, m.index));
+      const name = m[1];
+      const key = ALIASES[name] || name;
+      if (KNOWN_FIELDS.has(key)) {
+        parts.push({ key });
+        needed.add(key);
+      } else {
+        // 未知变量：整段作废（与缺值同样处理）
+        alwaysDrop = true;
+      }
+      cursor = PLACEHOLDER_RE.lastIndex;
+    }
+    if (cursor < piece.length) parts.push(piece.slice(cursor));
+    pieces.push({ raw: piece, parts, alwaysDrop });
+  }
+  const plan = { pieces, needed: Array.from(needed) };
+  cachePut(PATH_TEMPLATE_CACHE, raw, plan);
+  return plan;
+}
+
 /**
  * renderPathSegments 的带真相版本：除了留下的段，还回哪些原文段被丢弃
  *
@@ -258,19 +378,34 @@ function renderPathDetailed(pattern, song, opts) {
   const raw = (pattern == null ? '' : String(pattern)).trim();
   const result = { segments: [], dropped: [] };
   if (!raw) return result;
-  const now = (opts && opts.now instanceof Date) ? opts.now : new Date();
-  const fields = buildFields(song || {}, now, HOLE);
+  const s = song || {};
+  const plan = compilePathTemplate(raw);
+  const fields = Object.create(null);
+  let now = (opts && opts.now instanceof Date) ? opts.now : null;
+  for (const key of plan.needed) {
+    if (key === 'date' && now === null) now = new Date();
+    fields[key] = computeField(key, s, now, HOLE);
+  }
 
-  for (const piece of raw.split(DIR_SEP_RE)) {
+  for (const piece of plan.pieces) {
+    if (piece.alwaysDrop) {
+      result.dropped.push(piece.raw);
+      continue;
+    }
+    let rendered = '';
     let drop = false;
-    const rendered = piece.replace(PLACEHOLDER_RE, (_, name) => {
-      const key = ALIASES[name] || name;
-      const v = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : HOLE;
-      if (v === HOLE) drop = true; // 缺值或未知变量：整段作废
-      return v;
-    });
+    for (let i = 0; i < piece.parts.length; i++) {
+      const p = piece.parts[i];
+      if (typeof p === 'string') {
+        rendered += p;
+      } else {
+        const v = fields[p.key];
+        if (v === HOLE) { drop = true; break; } // 缺值：整段作废
+        rendered += v;
+      }
+    }
     if (drop) {
-      result.dropped.push(piece);
+      result.dropped.push(piece.raw);
       continue;
     }
     const seg = avoidReservedName(rendered

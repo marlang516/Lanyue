@@ -89,22 +89,40 @@ function splitBiliTitle(song) {
 
 // ── 名称规范化 ────────────────────────────────────────
 
+// 换源匹配时同一首原曲会与几十上百条候选逐一比对，歌名/歌手的归一化（Unicode
+// 属性正则）会被重复计算上百次。归一化是纯函数，按原串做有界记忆化。
+const NORM_CACHE_MAX = 4000;
+const _nameCache = new Map();
+const _artistCache = new Map();
+
 function normalizeName(s) {
-  return String(s || '')
+  const key = String(s || '');
+  const cached = _nameCache.get(key);
+  if (cached !== undefined) return cached;
+  const out = key
     .toLowerCase()
     // 全角 ASCII 区 → 半角
     .replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     // 只留字母数字（含 CJK），去掉 (Live)、【伴奏】、空格、标点
     .replace(/[^\p{L}\p{N}]/gu, '');
+  if (_nameCache.size >= NORM_CACHE_MAX) _nameCache.clear();
+  _nameCache.set(key, out);
+  return out;
 }
 
 function normalizeArtists(s) {
-  return String(s || '')
+  const key = String(s || '');
+  const cached = _artistCache.get(key);
+  if (cached !== undefined) return cached;
+  const out = key
     .split(/[/\\,&;、，；]\s*/)
     .map(normalizeName)
     .filter(Boolean)
     .sort()
     .join(',');
+  if (_artistCache.size >= NORM_CACHE_MAX) _artistCache.clear();
+  _artistCache.set(key, out);
+  return out;
 }
 
 // 版本装饰词：只认分隔符或括号后面的整段标记，不在归一后按后缀硬剥。
@@ -117,14 +135,20 @@ const VERSION_TAILS = [
 const VERSION_MODIFIERS = ['版本', '版'];
 const MIN_VERSION_CORE = 2;
 
+const DEFAULT_VERSION_TAIL_SET = new Set(VERSION_TAILS);
+const DEFAULT_VERSION_MODS = VERSION_MODIFIERS
+  .slice()
+  .sort((a, b) => b.length - a.length);
+
 function phraseIsVersion(phrase, tails, modifiers) {
   const n = normalizeName(phrase);
   if (!n) return false;
-  const set = new Set(tails || []);
+  const set = !tails ? new Set()
+    : (tails === VERSION_TAILS ? DEFAULT_VERSION_TAIL_SET : new Set(tails));
   if (set.has(n)) return true;
-  const mods = (modifiers && modifiers.length ? modifiers : VERSION_MODIFIERS)
-    .slice()
-    .sort((a, b) => b.length - a.length);
+  const mods = (modifiers && modifiers.length)
+    ? modifiers.slice().sort((a, b) => b.length - a.length)
+    : DEFAULT_VERSION_MODS;
   for (const mod of mods) {
     if (n.endsWith(mod) && n.length > mod.length && set.has(n.slice(0, -mod.length))) return true;
   }
@@ -164,15 +188,26 @@ function peelVersionMarks(raw, tails, modifiers) {
  * 比较用的歌名核。剥离只发生在分隔符/括号之后；剥完过短（不足 2 个字符）
  * 不采纳，退回未剥离的归一串，避免「A (Live)」被收成单字母后误配。
  */
+const _coreCache = new Map();
+
 function normalizedVersionCore(raw, tails, modifiers) {
   const original = String(raw || '').trim();
+  const isDefault = !tails && !modifiers;
+  if (isDefault) {
+    const cached = _coreCache.get(original);
+    if (cached !== undefined) return cached;
+  }
   const list = tails || VERSION_TAILS;
   const mods = modifiers || VERSION_MODIFIERS;
   const peeled = peelVersionMarks(original, list, mods);
   const normRaw = normalizeName(original);
   const normPeeled = normalizeName(peeled);
-  if (peeled !== original && normPeeled.length < MIN_VERSION_CORE) return normRaw;
-  return normPeeled || normRaw;
+  const out = (peeled !== original && normPeeled.length < MIN_VERSION_CORE) ? normRaw : (normPeeled || normRaw);
+  if (isDefault) {
+    if (_coreCache.size >= NORM_CACHE_MAX) _coreCache.clear();
+    _coreCache.set(original, out);
+  }
+  return out;
 }
 
 /**
