@@ -96,18 +96,19 @@ test('增强包真实导出：10 个被消费方法全部存在且为函数（�
 //     加载**的 express 4 链：qq-music-api 声明的 4.16.4（入口 node/index.js
 //     插桩零命中）与 unblockmusic-utils 的 4.22.3（只在增强包 server.js 的
 //     路由回调里 require，server 从未启动）—— 分组保留，理由按新事实重写；
-//   - node-forge 1.4.0 → override 升 1.4.4（2026-12-12 复核：1.4.3 仍在
-//     <=1.4.3 的告警区间内，必须再升一个 patch 才真正出清）；
-//   - 剩 4 项 high：增强包根 + basic-ftp/get-uri/pac-proxy-agent 链（PAC 分支
-//     仅在用户配置 PAC 代理时实例化，本项目未走）。
+//   - node-forge 1.4.0 → override 升 1.4.4 → 2026-12-30 再升 1.5.0（新披露
+//     一组 advisory 覆盖 <=1.4.6，1.5.0 起修复）；
+//   - 2026-12-30 basic-ftp/get-uri/pac-proxy-agent 链用 override 出清：
+//     get-uri ^6.0.6 拉入 basic-ftp 6.2.8（修复版），audit 不再报这三项；
+//   - 剩 1 项 high：增强包根包，其 via 只有 jsdom（^24.1.3 → parse5 7.x），
+//     属继承条目，归入 upstream_locked_parser_unused 由 HTML 解析链判据复核。
 
-test('豁免清单：五个分组保留，server_never_launched 组理由换成换装后的新事实', () => {
+test('豁免清单：四个分组保留（upstream_locked 出清后移除），server_never_launched 组理由换成换装后的新事实', () => {
   const raw = JSON.parse(read('scripts/audit-allowlist.json'));
   const groups = Object.keys(raw).filter((k) => !k.startsWith('_')).sort();
   assert.deepStrictEqual(groups, [
     'unreachable_but_packaged',
     'unreachable_excluded',
-    'upstream_locked',
     'upstream_locked_parser_unused',
     'upstream_locked_server_never_launched',
   ]);
@@ -118,22 +119,22 @@ test('豁免清单：五个分组保留，server_never_launched 组理由换成�
   assert.match(g._why, /机器判据|audit-attack-surface/, '机器复核挂钩不得丢');
 });
 
-test('豁免清单：upstream_locked 换成增强包根 + PAC 代理链，老包名零残留', () => {
+test('豁免清单：PAC 代理链出清后 upstream_locked 组移除，增强包根包归 parser_unused，老包名零残留', () => {
   const raw = JSON.parse(read('scripts/audit-allowlist.json'));
-  const locked = raw.upstream_locked.packages;
-  for (const p of [NEW_SDK, 'basic-ftp', 'get-uri', 'pac-proxy-agent']) {
-    assert.ok(locked.includes(p), `upstream_locked 缺 ${p}（换装后实测仍 high）`);
+  assert.ok(!raw.upstream_locked, 'upstream_locked 已无条目（get-uri/basic-ftp 由 overrides 升级出清），留着会掩盖未来新豁免');
+  const parser = raw.upstream_locked_parser_unused;
+  assert.ok(parser.packages.includes(NEW_SDK), '增强包根包（via: jsdom）应归入 parser_unused 组');
+  assert.equal(parser.ranges[NEW_SDK], '>=4.40.0', '继承豁免必须绑定复核时的 advisory 区间');
+  for (const p of ['basic-ftp', 'get-uri', 'pac-proxy-agent', 'node-forge']) {
+    assert.ok(!JSON.stringify(raw).includes('"' + p + '"'), p + ' 已升级出清，不应再出现在豁免清单');
   }
-  assert.ok(!locked.includes(OLD_SDK), '老包名仍在豁免清单');
-  assert.ok(!locked.includes('node-forge'), 'node-forge 已 override 到 1.4.4，留着会被 stale 判据红');
-  const all = JSON.stringify(raw);
-  assert.ok(!all.includes(OLD_SDK), '清单任何角落都不许再出现老包名');
+  assert.ok(!JSON.stringify(raw).includes(OLD_SDK), '清单任何角落都不许再出现老包名');
 });
 
-test('node-forge override：升到 1.4.4（<=1.4.3 仍在 advisory 区间内）', () => {
+test('override：node-forge ^1.5.0（<=1.4.6 仍在 advisory 区间内），get-uri ^6.0.6 拉入修复版 basic-ftp', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.match(pkg.overrides['node-forge'] || '', /1\.4\.4/,
-    'node-forge 的 advisory 区间是 <=1.4.3（GHSA-w73w-hhm4-q25p），1.4.3 不等于修好 —— 必须 1.4.4');
+  assert.match(pkg.overrides['node-forge'] || '', /\^1\.5\./, 'node-forge 新 advisory 覆盖 <=1.4.6 —— 必须 1.5.0 起');
+  assert.match(pkg.overrides['get-uri'] || '', /\^6\.0\.6/, 'get-uri 6.0.6 是拉入 basic-ftp ^6.2.8（修复版）的最低版本');
 });
 
 // ── 活跃度门禁（ADR 方案 C 核实清单第 3 条）───────────────────

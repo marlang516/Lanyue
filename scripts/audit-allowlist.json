@@ -1,5 +1,5 @@
 {
-  "_comment": "npm audit 豁免清单。每条都必须写清「为什么豁免」并由机器判据挂钩复核，否则 scripts/audit-gate.cjs 拒绝放行 —— 豁免必须是可复核的判断，不是黑名单。分组依据与机器判据见 SECURITY.md 与 scripts/audit-gate.cjs 头注。五个分组的攻击面层级：unreachable_excluded（不在产物）< unreachable_but_packaged（在产物但模块不被加载）< upstream_locked_parser_unused（模块被 require 加载，但 HTML 解析入口函数从未被调用）< upstream_locked_server_never_launched（被加载且 HTTP 监听分支不可达）< upstream_locked（可达且攻击面在运行路径）。2026-12-24 新增 upstream_locked_parser_unused 承接新披露的 cheerio/jsdom 解析链 DoS advisory（解析入口不可达，由 test/html-parser-reachability.test.js 每次 CI 离线复核）。",
+  "_comment": "npm audit 豁免清单。每条都必须写清「为什么豁免」并由机器判据挂钩复核，否则 scripts/audit-gate.cjs 拒绝放行 —— 豁免必须是可复核的判断，不是黑名单。分组依据与机器判据见 SECURITY.md 与 scripts/audit-gate.cjs 头注。四个分组的攻击面层级：unreachable_excluded（不在产物）< unreachable_but_packaged（在产物但模块不被加载）< upstream_locked_parser_unused（模块被 require 加载，但 HTML 解析入口函数从未被调用）< upstream_locked_server_never_launched（被加载且 HTTP 监听分支不可达）。2026-12-30 复评：原第五组 upstream_locked（PAC 代理链 basic-ftp/get-uri/pac-proxy-agent）已由 overrides 升级（get-uri@^6.0.6 → basic-ftp@6.2.8 修复版）出清，node-forge 由 overrides 升到 ^1.5.0 出清，该组因无条目而移除；增强包根包改归 parser_unused（其 high 仅继承自 jsdom）。2026-12-24 新增 upstream_locked_parser_unused 承接新披露的 cheerio/jsdom 解析链 DoS advisory（解析入口不可达，由 test/html-parser-reachability.test.js 每次 CI 离线复核）。",
   "unreachable_excluded": {
     "_why": "运行时插桩 + 源码静态引用（scripts/check-dead-deps.cjs 的判据）均未命中，且 build/config.cjs 已把它们排除出 asar —— 这些代码根本不在发布产物里，漏洞不可达。",
     "_verified": "2026-12-12",
@@ -31,11 +31,12 @@
     }
   },
   "upstream_locked_parser_unused": {
-    "_why": "本轮新披露的 HTML 解析器 DoS advisory（domutils 深嵌套二次复杂度/栈溢出、parse5 低代理对错误配对等）全部作用于解析函数被调用时。模块虽随上游 SDK 启动被 require，但解析入口在运行路径上不可达：① cheerio 解析链（cheerio-select/css-select/domutils/htmlparser2/parse5/parse5-htmlparser2-tree-adapter）：qq-music-api 仅 album/desc 之外的 / 根路径、recommend 的 /daily /banner、singer 的 /desc 调用 cheerio.load，本项目 safeQQApi 只调 JSON 路由（album/songs、recommend/playlist/u、singer/songs|album|list 等），无动态路由参数；② jsdom 的 parse5：仅 SDK register_checktoken_v2.js 引用 JSDOM，输入为硬编码常量 HTML，且本项目从未调用该方法。不可强行 overrides 跨大版本（parse5@8 / domutils@4 / css-what@8 均为纯 ESM，强塞进 CJS 链会双类型树/加载崩）。机器判据：test/html-parser-reachability.test.js 每次 CI 离线扫描 src 全部 safeQQApi/qqMusic.api 调用路由并直接断言其目标函数 fn.toString() 不含 cheerio.load，同时钉死 ncm.* 调用方法集不含 register_checktoken_v2、全仓无 checktoken 调用、JSDOM 输入仍为常量 HTML；漂移即红、当轮重评。",
-    "_verified": "2026-12-24",
+    "_why": "2026-12-24 披露、2026-12-30 复评的 HTML 解析器 DoS advisory（domutils 深嵌套二次复杂度/栈溢出、parse5 低代理对错误配对等）全部作用于解析函数被调用时。模块虽随上游 SDK 启动被 require，但解析入口在运行路径上不可达：① cheerio 解析链（cheerio-select/css-select/domutils/htmlparser2/parse5/parse5-htmlparser2-tree-adapter）：qq-music-api 仅 album/desc 之外的 / 根路径、recommend 的 /daily /banner、singer 的 /desc 调用 cheerio.load，本项目 safeQQApi 只调 JSON 路由（album/songs、recommend/playlist/u、singer/songs|album|list 等），无动态路由参数；② jsdom 的 parse5：仅 SDK register_checktoken_v2.js 引用 JSDOM，输入为硬编码常量 HTML，且本项目从未调用该方法。不可强行 overrides 跨大版本（parse5@8 / domutils@4 / css-what@8 均为纯 ESM，强塞进 CJS 链会双类型树/加载崩）。机器判据：test/html-parser-reachability.test.js 每次 CI 离线扫描 src 全部 safeQQApi/qqMusic.api 调用路由并直接断言其目标函数 fn.toString() 不含 cheerio.load，同时钉死 ncm.* 调用方法集不含 register_checktoken_v2、全仓无 checktoken 调用、JSDOM 输入仍为常量 HTML；漂移即红、当轮重评。 ③ 增强包根包 @neteasecloudmusicapienhanced/api 的 high 为纯继承条目（audit.via 只有 jsdom），其自身无独立 advisory：它在 lock 里对 jsdom 的声明是 ^24.1.3（即 parse5 7.x 链，见 test/html-parser-reachability.test.js 对 lock 的断言），唯一触达 jsdom 的入口仍是未被调用的 register_checktoken_v2。",
+    "_verified": "2026-12-30",
     "_expires": "2027-06-30",
     "_revisit": "本项目新增任何含 cheerio.load 分支的 QQ 路由、新增 ncm 调用方法或 checktoken 调用、qq-music-api / @neteasecloudmusicapienhanced/api 升级改变路由实现或 JSDOM 用法时立即重评；上游发布同大版本修复版（或 CJS 兼容修复）时优先改 overrides 升级并移出本组",
     "packages": [
+      "@neteasecloudmusicapienhanced/api",
       "cheerio",
       "cheerio-select",
       "css-select",
@@ -53,7 +54,8 @@
       "htmlparser2": "3.4.0 - 10.1.0",
       "jsdom": "20.0.0 - 27.0.0",
       "parse5": "7.0.0 - 8.1.0",
-      "parse5-htmlparser2-tree-adapter": "7.0.0 - 7.1.0"
+      "parse5-htmlparser2-tree-adapter": "7.0.0 - 7.1.0",
+      "@neteasecloudmusicapienhanced/api": ">=4.40.0"
     }
   },
   "upstream_locked_server_never_launched": {
@@ -70,24 +72,6 @@
       "express": "<=4.21.2 || 5.0.0-alpha.1 - 5.0.0",
       "body-parser": "<=1.20.8",
       "path-to-regexp": "<=0.1.12"
-    }
-  },
-  "upstream_locked": {
-    "_why": "可达，根因是 @neteasecloudmusicapienhanced/api@4.41.1（活跃维护的网易云 API fork，ADR-20261017-01 方案 C，2026-11-12 换装）自身仍依赖 pac-proxy-agent@7.2.0 → get-uri → basic-ftp 代理链，advisory 无修复版。该链仅在 SDK util/request.js:459 的 PAC 代理分支被实例化（用户配置了 PAC 代理才走），本项目从未使用该配置分支，属配置门分支不可达。node-forge 已用 overrides 升到 1.4.4（修复 GHSA-w73w-hhm4-q25p 的版本；2026-12-12 复核：1.4.3 仍在 <=1.4.3 告警区间内，故从 1.4.3 提高到 1.4.4）移出本组。被替换的老包上游 2024-01-24 因网易法务函删库停更，整棵移出依赖树（换装始末见 ADR）。风险与缓解见 SECURITY.md；处置路线见 docs/adr/ADR-20261017-01。",
-    "_verified": "2026-12-12",
-    "_expires": "2027-06-30",
-    "_revisit": "增强包发布新版本时重新评估；npm run check:sdk-activity 对停更超过 180 天的情况发 warn",
-    "packages": [
-      "@neteasecloudmusicapienhanced/api",
-      "basic-ftp",
-      "get-uri",
-      "pac-proxy-agent"
-    ],
-    "ranges": {
-      "@neteasecloudmusicapienhanced/api": "*",
-      "basic-ftp": "<=6.2.3",
-      "get-uri": "5.0.0 - 8.0.1",
-      "pac-proxy-agent": "6.0.0 - 9.1.0"
     }
   }
 }
