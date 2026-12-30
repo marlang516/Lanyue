@@ -43,6 +43,8 @@ const QUERY_KEY_LOWER = new Set(SENSITIVE_QUERY_KEYS.map((k) => k.toLowerCase())
  * URL 查询串里的敏感参数判定：平台签名白名单（data/key/uid 等在 URL 语境里
  * 必须抹掉）与 isSensitiveKey（pass/webdavPass/mcpToken 等）取并集。
  * 两处判定共用同一份 isSensitiveKey，避免查询白名单与键值规则漂移。
+ * @param {unknown} key
+ * @returns {boolean}
  */
 function isSensitiveQueryKey(key) {
   return QUERY_KEY_LOWER.has(String(key).toLowerCase()) || isSensitiveKey(key);
@@ -51,8 +53,17 @@ function isSensitiveQueryKey(key) {
 /** URL 查询串形态：`?sign=xxx&a=1` → `?sign=[redacted]&a=1` */
 const RE_QUERY_PAIR = /([?&]([A-Za-z_][A-Za-z0-9_.-]*)=)([^&\s"'`]*)/g;
 
+/**
+ * @param {string} s
+ * @returns {string}
+ */
 function redactQuery(s) {
-  return s.replace(RE_QUERY_PAIR, (m, prefix, key, value) => (
+  return s.replace(RE_QUERY_PAIR, (
+    /** @type {string} */ m,
+    /** @type {string} */ prefix,
+    /** @type {string} */ key,
+    /** @type {string} */ value
+  ) => (
     isSensitiveQueryKey(key) ? `${prefix}${REDACTED}` : `${prefix}${redactQuery(value)}`
   ));
 }

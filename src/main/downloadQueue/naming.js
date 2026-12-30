@@ -6,13 +6,13 @@
  * 主文件保留同名 re-export（`module.exports.sanitizeFilename`），导出面不变。
  */
 
+const CONTROL_RE = /[^\u0020-\u007E\u0080-\uFFFF]/g;
+
 /**
  * 清洗文件名（去掉路径分隔符与非法字符，限长 200）
  * @param {string} name
  * @returns {string}
  */
-const CONTROL_RE = /[^\u0020-\u007E\u0080-\uFFFF]/g;
-
 function sanitizeFilename(name) {
   const cleaned = String(name ?? '')
     .replace(CONTROL_RE, '_')
