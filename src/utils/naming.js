@@ -148,11 +148,6 @@ function computeField(key, s, now, baseMissing) {
   }
 }
 
-/**
- * 单个变量值：清洗 + 缺值回退
- * @param {*} v
- * @param {string} missingAs 缺值时填的东西（文件名用「未知」，目录段用空洞哨兵）
- */
 function needsClean(s) {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -163,6 +158,11 @@ function needsClean(s) {
   return false;
 }
 
+/**
+ * 单个变量值：清洗 + 缺值回退
+ * @param {*} v
+ * @param {string} missingAs 缺值时填的东西（文件名用「未知」，目录段用空洞哨兵）
+ */
 function fieldValue(v, missingAs) {
   if (v == null || v === '') return missingAs;
   const raw = typeof v === 'string' ? v : String(v);
