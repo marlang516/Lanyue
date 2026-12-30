@@ -11,6 +11,10 @@
  *   - 用户层写入时防抖持久化
  *   - 会话层优先级最高（覆盖用户层）
  *   - 敏感字段（cookie/token）自动加密
+ *
+ * 同步 IO 说明：当前主进程生产代码没有任何 require('./config') 的调用方，
+ * 本模块只被 test/config-manager.test.js 覆盖；保留同步接口兼容旧单测，
+ * 不属于主进程运行期路径（P3 同步 fs 守卫将其登记为 test-only 豁免）。
  */
 
 const fs = require('fs');

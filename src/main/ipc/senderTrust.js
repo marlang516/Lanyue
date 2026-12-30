@@ -49,10 +49,22 @@ let appPath = null;
 let devOrigin = null;
 
 /**
+ * realpath 结果缓存（路径 → 真实路径）。
+ *
+ * 来源闸是同步安全判定（必须在 IPC 分发前给出放行/拒绝，send 通道尤其不能
+ * await），所以 realpath 只能同步调；但每个窗口的 frame.url 在生命周期内不变，
+ * 按路径缓存后稳态零磁盘访问，只有首次见到某路径时触盘一次。
+ * configure（启动期）清空，避免跨 appPath 复用陈旧结果。
+ */
+const realCache = new Map();
+const REAL_CACHE_MAX = 64;
+
+/**
  * @param {{appPath?: string, devOrigin?: string}} [opts]
  */
 function configure({ appPath: ap, devOrigin: origin } = {}) {
   appPath = ap ? path.resolve(ap) : null;
+  realCache.clear();
   try {
     devOrigin = origin ? new URL(String(origin)).origin : null;
   } catch (_) {
@@ -105,8 +117,13 @@ function _isAsarPath(p) {
  */
 function _realpathForTrust(p) {
   const resolved = path.resolve(p);
+  const cached = realCache.get(resolved);
+  if (cached !== undefined) return cached;
   try {
-    return fs.realpathSync(resolved);
+    const real = fs.realpathSync(resolved);
+    if (realCache.size >= REAL_CACHE_MAX) realCache.clear();
+    realCache.set(resolved, real);
+    return real;
   } catch (e) {
     // asar 归档内 realpath 在非 Electron 的 fs 上会失败；打包运行不能因此把
     // 包内页面全部拒掉。归档不是可被符号链接穿越的目录，失败时保留词法路径。

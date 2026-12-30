@@ -30,7 +30,7 @@ function register() {
   handle('save-cookie', async (_, platform, cookie) => {
     // 审计 P1：安全存储不可用时 cookieStore.set 返回 false（拒绝明文落盘）。
     // 必须如实回错，不能回 saved:true —— 那会让用户以为登录态已保存。
-    if (cookie.trim() && !cookieStore.set(platform, cookie.trim())) {
+    if (cookie.trim() && !(await cookieStore.set(platform, cookie.trim()))) {
       return { saved: false, error: SECRET_STORAGE_UNAVAILABLE };
     }
     api.updateCookie(platform, cookie.trim());
@@ -39,7 +39,7 @@ function register() {
       if (platform === 'qq' && result?.valid && result?.freshMusickey) {
         const refreshed = refreshQQMusickey(cookie.trim(), result.freshMusickey);
         if (refreshed && refreshed !== cookie.trim()) {
-          cookieStore.set('qq', refreshed);
+          await cookieStore.set('qq', refreshed);
           api.updateCookie('qq', refreshed);
           return { saved: true, verify: result, cookieRefreshed: true };
         }
@@ -50,8 +50,8 @@ function register() {
   });
 
   // 删除 Cookie
-  handle('clear-cookie', (_, platform) => {
-    cookieStore.clear(platform);
+  handle('clear-cookie', async (_, platform) => {
+    await cookieStore.clear(platform);
     api.updateCookie(platform, '');
     return { cleared: true };
   });
@@ -81,7 +81,7 @@ function register() {
     try {
       const result = await openLoginWindow(platform, getMainWindow());
       if (result.success && result.cookie) {
-        if (!cookieStore.set(platform, result.cookie)) {
+        if (!(await cookieStore.set(platform, result.cookie))) {
           return { ...publicLoginResult(result), saved: false, error: SECRET_STORAGE_UNAVAILABLE };
         }
         api.updateCookie(platform, result.cookie);
@@ -90,7 +90,7 @@ function register() {
         if (platform === 'qq' && verify?.valid && verify?.freshMusickey) {
           const refreshed = refreshQQMusickey(result.cookie, verify.freshMusickey);
           if (refreshed && refreshed !== result.cookie) {
-            cookieStore.set('qq', refreshed);
+            await cookieStore.set('qq', refreshed);
             api.updateCookie('qq', refreshed);
             verify.cookieRefreshed = true;
           }

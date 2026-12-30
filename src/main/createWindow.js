@@ -67,6 +67,8 @@ function isStrictlyInside(root, target) {
  * @returns {string|null} 可交给 loadFile 的绝对路径；null 表示不可加载 */
 function resolveRendererEntry({ logger }) {
   try {
+    // 启动期一次性入口校验：这组同步 exists/realpath/stat 发生在创建窗口之前，
+    // 属 CONTRIBUTING 启动早期例外；运行期不得复用此处同步探测。
     if (!fs.existsSync(RENDERER_ENTRY)) return RENDERER_ENTRY; // 开发态：交给 dev server 回退
     const realRoot = fs.realpathSync(DIST_ROOT);
     const realEntry = fs.realpathSync(RENDERER_ENTRY);
@@ -89,6 +91,10 @@ function _isAsarPath(p) {
   return /(?:^|[\\/])[^\\/]+\.asar(?:[\\/]|$)/i.test(String(p || ''));
 }
 
+/**
+ * 同步安全闸：will-navigate 回调必须在同一轮事件里用 preventDefault 给出放行/拒绝，
+ * 不能先放行再异步复核；这里只解析真实路径用于比对入口，不读写文件内容。
+ */
 function _realpathForNav(p) {
   const resolved = path.resolve(p);
   try {

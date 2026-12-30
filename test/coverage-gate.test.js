@@ -25,6 +25,7 @@ const {
   parseCoverageReport,
   readBaseline,
   evaluateCoverage,
+  resolveCoverageCwd,
 } = require('../scripts/check-coverage-gate.cjs');
 
 const SAMPLE = `
@@ -62,6 +63,40 @@ test('parseCoverageReport：解析 all files 与各文件行覆盖率（忽略�
   assert.equal(r.files['crossSourceAggregate.js'], 100);
   assert.equal(r.files['ipcContract.js'], 99.31);
   assert.ok(!('src' in r.files) && !('utils' in r.files), '目录辅助行不许当成文件覆盖率');
+});
+
+// Node v24.15.0 真实 reporter 输出形态（行首为 "ℹ "；目录树为逐级缩进的绝对路径）
+const SAMPLE_NODE24 = `
+ℹ start of coverage report
+ℹ ------------------------------------------------------------------------------------------------
+ℹ file                                            | line % | branch % | funcs % | uncovered lines
+ℹ ------------------------------------------------------------------------------------------------
+ℹ D:                                              |
+ℹ  Moved                                          |
+ℹ   DevData                                       |
+ℹ    .minimax                                     |
+ℹ     sessions                                    |
+ℹ      mvs_6da4510061304d639ee723ac4dac09a5       |
+ℹ       workspace                                 |
+ℹ        lanyue-src                               |
+ℹ         Lanyue-main                             |
+ℹ          src                                    |
+ℹ           utils                                 |
+ℹ            naming.js                            |  98.25 |    79.07 |   95.24 | 273-275 319-321
+ℹ          test                                   |
+ℹ           naming.test.js                        | 100.00 |   100.00 |  100.00 |
+ℹ ------------------------------------------------------------------------------------------------
+ℹ all files                                       |  99.00 |    84.62 |   97.96 |
+ℹ ------------------------------------------------------------------------------------------------
+ℹ end of coverage report
+`;
+
+test('parseCoverageReport：解析 Node 24 真实 ℹ 前缀报告（目录树行忽略、文件与汇总准确）', () => {
+  const r = parseCoverageReport(SAMPLE_NODE24);
+  assert.equal(r.overall, 99);
+  assert.equal(r.files['naming.js'], 98.25);
+  assert.equal(r.files['naming.test.js'], 100);
+  assert.ok(!('D:' in r.files) && !('src' in r.files) && !('utils' in r.files), '目录辅助行不许当成文件覆盖率');
 });
 
 test('parseCoverageReport：没有报告表的输出解析为空（不是假绿）', () => {
@@ -106,16 +141,23 @@ test('evaluateCoverage：核心文件从报告消失 / 缺 all files 行 → 一
   const noSummary = parseCoverageReport(SAMPLE.replace(/# all files.*\n/, ''));
   const v2 = evaluateCoverage(noSummary, BASELINE);
   assert.equal(v2.ok, false);
-  assert.ok(v2.errors.some((e) => /缺少 "# all files" 汇总行/.test(e)));
+  assert.ok(v2.errors.some((e) => /缺少 "all files" 汇总行/.test(e)));
 });
 
 test('基线配置与实际仓库对齐：核心模块在 src 下唯一落点、门槛=90、基线不高于实测值', () => {
   const b = readBaseline();
   assert.equal(b.coreLineMin, 90, 'FR-A3 要求核心纯逻辑模块行覆盖率 ≥90%');
+  const prdFive = ['crossSourceAggregate.js', 'dataMigration.js', 'ipcContract.js', 'urlGuard.js', 'webdavGrants.js'];
+  for (const name of prdFive) {
+    assert.ok(b.coreFiles.includes(name), `核心清单不得移除 PRD FR-A3 点名的 ${name}`);
+  }
   assert.deepEqual(
     [...b.coreFiles].sort(),
-    ['crossSourceAggregate.js', 'dataMigration.js', 'ipcContract.js', 'urlGuard.js', 'webdavGrants.js'],
-    '核心模块清单必须与 PRD FR-A3 点名的五个模块一致',
+    [
+      'crossSourceAggregate.js', 'dataMigration.js', 'ipcContract.js', 'krcCodec.js',
+      'queueNav.ts', 'realpathContain.js', 'syncMerge.js', 'urlGuard.js', 'webdavGrants.js',
+    ],
+    '核心清单 = PRD FR-A3 五个模块 + P2-3 实测扩容的四个纯逻辑模块（实测均 ≥99%）',
   );
   const allSrcFiles = [];
   (function walk(dir) {
@@ -135,6 +177,27 @@ test('基线配置与实际仓库对齐：核心模块在 src 下唯一落点、
     '门槛不得高于首测实测值（否则首跑必红，等于假配置）');
   assert.ok(raw.measuredOverallLine - b.overallLineMin <= 3,
     '门槛离实测值太远会放过真实倒退，基线须邻近首测值');
+});
+
+test('真实 reporter 输出：当前 Node 的报告能被解析，且真实路径 cwd 下 include=src/** 生效', () => {
+  const { spawnSync } = require('node:child_process');
+  const cwd = resolveCoverageCwd();
+  assert.equal(cwd, fs.realpathSync.native(ROOT), 'resolveCoverageCwd 必须返回项目根真实路径');
+  // 父级 node --test 会给测试文件注入 NODE_TEST_CONTEXT=child-v8；若子进程继承它，
+  // Node 24 会把嵌套的 --test 判成递归调用并跳过所有测试文件（只打印 Warning）。
+  // 这里要独立跑一次真实 reporter，必须还原成干净的运行环境。
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [
+    '--test', '--test-concurrency=2', '--experimental-test-coverage',
+    '--test-coverage-include=src/**', 'test/naming.test.js',
+  ], { cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 32 * 1024 * 1024 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `子进程失败：${out.slice(-500)}`);
+  const report = parseCoverageReport(out);
+  assert.ok(Number.isFinite(report.overall), `真实报告未解析出 all files 汇总行：${out.slice(-500)}`);
+  assert.ok(typeof report.files['naming.js'] === 'number', '真实报告未解析出 naming.js（include 在当前 Node/路径下可能失效）');
+  assert.equal(typeof report.files['naming.test.js'], 'undefined', 'include=src/** 时不应统计测试文件');
 });
 
 test('接线守卫：CI 独立 job 跑覆盖率门禁，且不拖慢离线 verify 链', () => {

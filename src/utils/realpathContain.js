@@ -27,16 +27,29 @@
  * 残留风险：校验与使用之间仍存在 TOCTOU 窗口（校验后把目录换成链接）。
  * 要彻底关闭需要在打开文件时用句柄校验，属另一量级改造；本层已把
  * 「静态链接即绕过」这条最省力的路径封死。
+ *
+ * 同步 IO 说明：本模块的 realpathSync/readlinkSync 是同步安全判据——调用方需要在
+ * 落盘/放行前同步拿到「在不在批准目录内」的结论，不能先放行再异步复核；失败一律
+ * fail-closed。只做路径解析、不读写文件内容，且不得放进批量循环（见守卫测试）。
  */
 const path = require('path');
 const fs = require('fs');
 
+/**
+ * @param {unknown} p
+ * @returns {string|null}
+ */
 function normalize(p) {
   if (!p || typeof p !== 'string') return null;
   try { return path.resolve(p); } catch (_e) { return null; }
 }
 
-/** base 是否包含 target（相等算包含）；path.relative 判定，防前缀碰撞 */
+/**
+ * base 是否包含 target（相等算包含）；path.relative 判定，防前缀碰撞
+ * @param {string} base
+ * @param {string} target
+ * @returns {boolean}
+ */
 function isInside(base, target) {
   try {
     const rel = path.relative(base, target);
@@ -57,8 +70,17 @@ function isInside(base, target) {
  * 所以：ENOENT / ENOTDIR 之外的错误一律向上抛，由 isInsideReal /
  * isInsideRealAny 的 catch 转成「判否」（fail-closed）。
  */
+/** @param {unknown} e @returns {string|undefined} */
+function _codeOf(e) {
+  if (!e || typeof e !== 'object') return undefined;
+  const code = /** @type {{ code?: unknown }} */ (e).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/** @param {unknown} e @returns {boolean} */
 function _isMissing(e) {
-  return !!e && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
+  const code = _codeOf(e);
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**
@@ -73,6 +95,9 @@ function _isMissing(e) {
  * 再从真实目标继续解析剩余段，避免漏掉后续嵌套链接。解析不出
  * （目标同样不可验证 / 链接环）返回 null，
  * 调用方据此判否。
+ *
+ * @param {string} p
+ * @returns {string|null}
  */
 function _realpathViaLink(p) {
   const root = path.parse(p).root;
@@ -86,7 +111,7 @@ function _realpathViaLink(p) {
     try {
       target = fs.readlinkSync(cur);
     } catch (e) {
-      if (e && (e.code === 'EINVAL' || _isMissing(e))) continue;
+      if (_codeOf(e) === 'EINVAL' || _isMissing(e)) continue;
       return null;                    // 非 benign 错误 ⇒ 无法验证后续路径
     }
     try {
@@ -106,6 +131,7 @@ function _realpathViaLink(p) {
  * **最近的已存在祖先**取其 realpath，再把剩余段拼回去 —— 这样
  * `D:\Music\link\new.mp3`（new.mp3 还不存在）也能算出真实父目录。
  *
+ * @param {string} p
  * @returns {string|null} 连根都不存在时返回 null
  * @throws 失败原因不是「不存在」时抛出原错误（无法验证 ≠ 安全）
  */
@@ -142,6 +168,10 @@ function realpathDeep(p) {
 /**
  * 真实路径层面的包含判定（防符号链接绕过）。
  * 任一环节解析不出真实路径即判否 —— 安全判定上宁可拒绝。
+ *
+ * @param {string} base
+ * @param {string} target
+ * @returns {boolean}
  */
 function isInsideReal(base, target) {
   try {
@@ -160,6 +190,10 @@ function isInsideReal(base, target) {
  * realpathDeep 对「无法验证」的错误会抛出（见其注释），这里统一转成
  * **判否**：调用方都是安全判定，宁可拒绝一次合法路径，也不能把一次
  * 无法验证的路径判成沙箱内。
+ *
+ * @param {Iterable<string>} bases
+ * @param {string} target
+ * @returns {boolean}
  */
 function isInsideRealAny(bases, target) {
   let realTarget;

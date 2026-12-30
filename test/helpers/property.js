@@ -271,8 +271,48 @@ function property(name, gen, check, opts = {}) {
   }
 }
 
+/** 对象式 PRNG 兼容层：供既有 property-invariants.test.js 使用。 */
+function makeRng(seed) {
+  const next = createRng(seed);
+  return {
+    next,
+    int(min, max) {
+      return min + Math.floor(next() * (max - min + 1));
+    },
+    pick(arr) {
+      return arr[Math.floor(next() * arr.length)];
+    },
+    bool() {
+      return next() < 0.5;
+    },
+  };
+}
+
+/** 固定种子列表逐条运行；失败时在消息里附上 seed 便于重放。 */
+function forAll(name, seeds, gen, check) {
+  for (const seed of seeds) {
+    const rng = makeRng(seed);
+    const sample = gen(rng, seed);
+    try {
+      check(sample, rng, seed);
+    } catch (e) {
+      if (e && typeof e === 'object') {
+        e.message = `[property ${name}] seed=${seed}: ${e.message}`;
+      }
+      throw e;
+    }
+  }
+}
+
+function seedList(n, base = 1) {
+  return Array.from({ length: n }, (_, i) => base + i);
+}
+
 module.exports = {
   createRng,
+  makeRng,
+  forAll,
+  seedList,
   DEFAULT_SEED,
   DEFAULT_RUNS,
   integer,

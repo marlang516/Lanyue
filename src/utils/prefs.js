@@ -13,22 +13,28 @@
  * 它只描述这份文件被升到哪一版，不是用户设置，故不进任何白名单。
  *
  * 关于同步 IO（有意保留的例外，勿当作遗漏）：
- *   prefs 极小且全程内存缓存，只有首次加载读一次盘。关键在于 flush()——
- *   它要在进程退出路径上「立即写完」，此时事件循环可能已不再推进，
- *   await 永远等不到回调。所以这里必须同步。其余主进程 IO 请走 utils/fsAsync。
+ *   prefs 极小且全程内存缓存，同步 IO 只剩两类允许场景：
+ *   - 首次加载与 schema 迁移发生在 app.whenReady 启动早期（main/index.js
+ *     读取目录偏好即触发），属「启动早期」例外；
+ *   - flush() 只在退出路径立即同步写完（main/index.js flushBeforeExit），
+ *     此时事件循环可能已不再推进，await 等不到回调；
+ *   运行期写盘（set 防抖、flushAsync）一律走 atomicWriteJsonAsync 串行写链。
  */
 
 const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
 const secret = require('./secretStore');
-const { atomicWriteJson, safeReadJson, cleanupOrphanTemps, prunePreUpgradeBackups } = require('./atomicFile');
+const { atomicWriteJson, atomicWriteJsonAsync, safeReadJson, cleanupOrphanTemps, prunePreUpgradeBackups } = require('./atomicFile');
 const { migratePrefs } = require('./dataMigration');
 
 // M4: 这些键是凭证级数据，落盘必须走 safeStorage 加密；
 // get 时透明解回明文，解密不可用（换机导入的备份）按未配置处理。
 // AI 音乐与大模型厂商被删后已无凭证键（凭证改由 cookieStore / cloudSync / MCP
 // 各自的 secretStore 通道保管），故此表为空 —— 机制留着，将来新增凭证键时直接登记。
+// 空 Set 会被推成 Set<never>，`has(String(key))` 在 strict 下报 TS2345；
+// @type 让类型即文档，新增凭证键时也拦不住非 string 键。
+/** @type {Set<string>} */
 const SECRET_KEYS = new Set([]);
 
 /**
@@ -84,16 +90,41 @@ function hasSecret(key) {
   try {
     plain = secret.decrypt(stored);
   } catch (e) {
-    logger.warn('prefs: 凭证键解密失败:', e.message);
+    logger.warn('prefs: 凭证键解密失败:', _errMsg(e));
     return false;
   }
   return _secretHasValue(plain);
 }
 
+/** @type {string|null} */
 let _userDataPath = null;
-let _cache = null;        // 内存缓存，避免每次都读盘
-let _writeTimer = null;   // 防抖写入
+/** @type {Record<string, any>|null} 内存缓存，避免每次都读盘 */
+let _cache = null;
+/** @type {NodeJS.Timeout|null} 防抖写入 */
+let _writeTimer = null;
+/** 运行期异步写串行链（避免 set 防抖与 flushAsync 并发写同一个 .tmp） */
+let _writeChain = Promise.resolve();
 
+/** @param {unknown} e @returns {string} */
+function _errMsg(e) {
+  return e && typeof e === 'object' && 'message' in e ? String(/** @type {{message: unknown}} */ (e).message) : String(e);
+}
+
+/** 运行期异步落盘：串行执行，真正写时再取 _cache，后完成的写永远反映最新偏好 */
+function _writeAsync() {
+  _writeChain = _writeChain
+    .then(() => {
+      const fp = _getFilePath();
+      if (!fp) return;
+      return atomicWriteJsonAsync(fp, _cache || {});
+    })
+    .catch((e) => {
+      logger.warn('prefs: 写入失败:', _errMsg(e));
+    });
+  return _writeChain;
+}
+
+/** @param {string} userDataPath */
 function init(userDataPath) {
   _userDataPath = userDataPath;
   _cache = null;
@@ -119,7 +150,7 @@ function _readFromDisk() {
     const parsed = res.data;
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
   } catch (e) {
-    logger.warn('prefs: 加载失败，使用空对象:', e.message);
+    logger.warn('prefs: 加载失败，使用空对象:', _errMsg(e));
     return {};
   }
 }
@@ -131,17 +162,18 @@ function _readFromDisk() {
  * 调用方自己判断版本，就等着有人漏判。升级结果必须**立即落盘**（不走 set 的
  * 300ms 防抖）：只升内存的话，用户重启读到的还是老文件，迁移等于白做；而下次
  * 启动又会再迁一次，永远迁不完。落盘失败只告警 —— 读路径不能因为写不进去而挂。
+ * @returns {Record<string, any>}
  */
 function _load() {
   if (_cache !== null) return _cache;
-  _cache = _readFromDisk();
-  const migrated = migratePrefs(_cache);
+  const fresh = _readFromDisk();
+  _cache = fresh;
+  const migrated = migratePrefs(fresh);
   // 高版本快照：不降级、不清空、不写盘覆盖原文件（FR-D1 第 4 条）
-  if (migrated.skipped) {
-    logger.warn('prefs: 检测到高于当前版本的 prefs.json，已安全忽略且未改写原文件');
-    return _cache;
+  if (migrated.applied.length === 0) {
+    if (migrated.skipped) logger.warn('prefs: 检测到高于当前版本的 prefs.json，已安全忽略且未改写原文件');
+    return fresh;
   }
-  if (migrated.applied.length === 0) return _cache;
   _cache = migrated.data;
   const fp = _getFilePath();
   // 未 init（fp 为 null）时只升内存：此时没有可信的落盘位置
@@ -162,11 +194,15 @@ function _load() {
   try {
     atomicWriteJson(fp, _cache);
   } catch (e) {
-    logger.warn('prefs: 迁移结果落盘失败（本次运行仍按新 schema）:', e.message);
+    logger.warn('prefs: 迁移结果落盘失败（本次运行仍按新 schema）:', _errMsg(e));
   }
   return _cache;
 }
 
+/**
+ * @param {string} key
+ * @param {any} [defaultValue]
+ */
 function get(key, defaultValue) {
   const data = _load();
   const v = data[key] !== undefined ? data[key] : defaultValue;
@@ -180,10 +216,17 @@ function get(key, defaultValue) {
  * @returns {boolean} 是否真的写入（凭证键在安全存储不可用时会被拒绝并返回 false，
  *   调用方据此给用户可操作提示；普通键恒为 true）。
  */
+/**
+ * @param {string} key
+ * @param {any} value
+ * @returns {boolean}
+ */
 function set(key, value) {
   _load();  // 确保 _cache 已初始化
+  /** @type {Record<string, any>} */
+  const cache = /** @type {Record<string, any>} */ (_cache);
   if (value === undefined || value === null) {
-    delete _cache[key];
+    delete cache[key];
   } else if (SECRET_KEYS.has(key) && typeof value === 'string') {
     // 审计 P1：加密不可用/失败时**拒绝写入**，绝不把计费密钥明文落进 prefs.json。
     // 旧实现在这里直接透传明文，用户既看不到告警、文件里也是明文。
@@ -191,30 +234,24 @@ function set(key, value) {
     try {
       encrypted = secret.encrypt(value);
     } catch (e) {
-      logger.warn(`prefs: 拒绝保存凭证键 ${key}：`, e.message);
+      logger.warn(`prefs: 拒绝保存凭证键 ${key}：`, _errMsg(e));
       return false;
     }
-    _cache[key] = encrypted;
+    cache[key] = encrypted;
   } else {
-    _cache[key] = value;
+    cache[key] = value;
   }
   // 防抖 300ms 写盘（避免短时间内多次改）
   if (_writeTimer) clearTimeout(_writeTimer);
   _writeTimer = setTimeout(() => {
     _writeTimer = null;
-    try {
-      const fp = _getFilePath();
-      if (!fp) return;
-      atomicWriteJson(fp, _cache || {});
-    } catch (e) {
-      logger.warn('prefs: 写入失败:', e.message);
-    }
+    void _writeAsync();
   }, 300);
   return true;
 }
 
+/** 退出路径专用同步写（见文件头）：运行期调用方请改用并 await flushAsync() */
 function flush() {
-  // 立即同步写盘（退出时调用）
   if (_writeTimer) {
     clearTimeout(_writeTimer);
     _writeTimer = null;
@@ -224,8 +261,17 @@ function flush() {
     if (!fp) return;
     atomicWriteJson(fp, _cache || {});
   } catch (e) {
-    logger.warn('prefs: flush 失败:', e.message);
+    logger.warn('prefs: flush 失败:', _errMsg(e));
   }
+}
+
+/** 运行期立即落盘（异步）：取消防抖，经串行写链写入最新缓存 */
+async function flushAsync() {
+  if (_writeTimer) {
+    clearTimeout(_writeTimer);
+    _writeTimer = null;
+  }
+  await _writeAsync();
 }
 
 /**
@@ -241,4 +287,4 @@ function destroy() {
   _userDataPath = null;
 }
 
-module.exports = { init, get, set, getAll: _load, flush, destroy, SECRET_KEYS, isSecretKey, hasSecret };
+module.exports = { init, get, set, getAll: _load, flush, flushAsync, destroy, SECRET_KEYS, isSecretKey, hasSecret };

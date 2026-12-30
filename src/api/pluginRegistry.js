@@ -63,6 +63,8 @@ const POLICY_DEFAULTS = Object.freeze({
  * @param {string} [dir]
  * @returns {string}
  */
+// 模块加载期（require 时，早于 app ready）一次性探测平台目录：
+// 同步 exists/stat 属 CONTRIBUTING 启动早期例外，运行期不再触盘。
 function resolvePlatformsDir(dir = __dirname) {
   const candidates = [
     path.join(dir, 'platforms'),
@@ -359,7 +361,8 @@ let _loaded = false;
 /**
  * 幂等加载 platforms/ 目录下的全部平台 manifest。
  *
- * 同步实现：CommonJS 模块顶层无法 await，且 readdirSync / require 本就是同步的。
+ * 同步实现：本函数在模块装配期（app ready 之前）执行一次，CommonJS 顶层无法
+ * await，且 readdirSync / require 本就是同步的——属启动早期例外，运行期不再触盘。
  * 顺序显式取自 policies.order —— 它影响聚合权重与 UI 排序，
  * 不能依赖 readdir 的返回顺序（文件系统相关，不可移植）。
  *

@@ -9,6 +9,10 @@
     "webdavGrants.js",
     "dataMigration.js",
     "crossSourceAggregate.js",
-    "ipcContract.js"
+    "ipcContract.js",
+    "realpathContain.js",
+    "krcCodec.js",
+    "syncMerge.js",
+    "queueNav.ts"
   ]
 }

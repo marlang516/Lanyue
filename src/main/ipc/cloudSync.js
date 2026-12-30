@@ -253,7 +253,8 @@ function register(options = {}) {
       }
 
       // set 是 300ms 防抖。成功返回之后立刻退出会把这次导入留在内存里。
-      prefs.flush();
+      // 运行期立即落盘走异步串行写链（prefs.flush 仅保留给退出路径）。
+      await prefs.flushAsync();
       return {
         success: true,
         message,
@@ -362,7 +363,7 @@ function register(options = {}) {
       prefs.set('webdavLastSyncAt', Date.now());
       // lastSyncAt 也走防抖。flush 必须在它之后，否则同步成功的歌单先落盘、
       // 这个时间戳仍可能停在内存里。
-      prefs.flush();
+      await prefs.flushAsync();
     }
     return result;
   });

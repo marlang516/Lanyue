@@ -19,7 +19,6 @@
 
 'use strict';
 
-const fs = require('fs');
 const fsp = require('fs/promises');
 
 const AUDIT_FILE_NAME = 'mcp-audit.json';
@@ -60,7 +59,7 @@ function createAuditStore({ filePath, maxEntries = 200 }) {
 
   async function _readRaw() {
     try {
-      if (!fs.existsSync(filePath)) return [];
+      // 不先 existsSync：文件不存在由 readFile 的 ENOENT 走同一个 catch（主进程 UI 线程不同步触盘）
       const data = JSON.parse(await fsp.readFile(filePath, 'utf8'));
       return Array.isArray(data) ? data : [];
     } catch (_e) {

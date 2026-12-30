@@ -42,6 +42,7 @@ const { isInside, isInsideReal, isInsideRealAny, realpathDeep, normalize } = req
 /** 目录型偏好键：值必须通过 isApprovedDir 校验后才允许写入 */
 const DIR_PREF_KEYS = new Set(['saveDir', 'localDirPath']);
 
+/** @type {Set<string>} */
 const _approved = new Set();
 
 /**
@@ -57,6 +58,10 @@ const _approved = new Set();
  */
 const MAX_APPROVED_DIRS = 64;
 
+/**
+ * @param {unknown} p
+ * @returns {string|null}
+ */
 function approve(p) {
   const r = normalize(p);
   if (!r) return r;
@@ -65,13 +70,17 @@ function approve(p) {
   _approved.add(r);
   while (_approved.size > MAX_APPROVED_DIRS) {
     const oldest = _approved.values().next().value;
-    if (oldest === r) break; // 防御：不应发生，避免把自己踢掉
+    if (oldest === undefined || oldest === r) break; // 防御：不应发生，避免把自己踢掉
     _approved.delete(oldest);
   }
   return r;
 }
 
-/** p 等于某批准目录或其子目录（词法快筛 + 真实路径复核） */
+/**
+ * p 等于某批准目录或其子目录（词法快筛 + 真实路径复核）
+ * @param {unknown} p
+ * @returns {boolean}
+ */
 function isApprovedDir(p) {
   const r = normalize(p);
   if (!r) return false;

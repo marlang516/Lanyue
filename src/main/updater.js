@@ -13,7 +13,7 @@ const { handle } = require('./ipc/register');
 const logger = require('../utils/logger');
 const prefs = require('../utils/prefs');
 const { withRetry } = require('../utils/retry');
-const { getMirrorFeeds, useMirrorFeed, getReleasesPageUrl } = require('./updateMirror');
+const { getMirrorFeeds, useMirrorFeed, getReleasesPageUrl, setAppUpdateYml } = require('./updateMirror');
 const { describeUpdateError, shouldReportEventError, isNetworkFailure } = require('./updateError');
 const { BETA_PREF_KEY, resolveUpdateChannel, applyUpdateChannel } = require('./updateChannel');
 
@@ -422,6 +422,13 @@ function initUpdater() {
   if (!fs.existsSync(feedConfig)) {
     logger.log('[Updater] app-update.yml 缺失（开发/冒烟包），跳过自动更新检查');
     return;
+  }
+  // 启动期一次性读入内存：运行期的镜像兜底 / 手动下载入口不再同步读盘
+  // （启动期小文件读取属 CONTRIBUTING 允许的例外；见 updateMirror.setAppUpdateYml）
+  try {
+    setAppUpdateYml(fs.readFileSync(feedConfig, 'utf8'));
+  } catch (_e) {
+    setAppUpdateYml(null);
   }
   // 启动静默自检前先把用户选的通道落定（默认稳定通道 allowPrerelease=false）
   applyChannelFromPrefs();

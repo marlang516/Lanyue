@@ -28,13 +28,16 @@ function register(deps) {
     // 极端大库守护：候选文件哈希量封顶（分桶后仍是同大小者才进候选）
     const hashed = [];
     let budget = 5000;
+    outer:
     for (const bucket of bucketBySize(sized)) {
+      if (!bucket || !bucket.length) continue;
       for (const f of bucket) {
-        if (budget-- <= 0) break;
+        if (budget-- <= 0) break outer;
         const hash = await _hashFileSlices(f.filePath, f.fileSize);
         if (!hash) continue;
         hashed.push({ ...f, hash });
       }
+      if (budget <= 0) break;
       await new Promise(r => setImmediate(r));
     }
 
@@ -60,7 +63,12 @@ function register(deps) {
       h.update(String(size));
       for (const r of slicePlan(size)) {
         const buf = Buffer.alloc(r.end - r.start);
-        await fh.read(buf, 0, buf.length, r.start);
+        let off = 0;
+        while (off < buf.length) {
+          const { bytesRead } = await fh.read(buf, off, buf.length - off, r.start + off);
+          if (!bytesRead) return null; // 实际字节不足（截断/读失败）不能补零参与哈希
+          off += bytesRead;
+        }
         h.update(buf);
       }
       return h.digest('hex');

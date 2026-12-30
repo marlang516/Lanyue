@@ -77,14 +77,14 @@ const agg = invoke('aggregate-cross-source');
 
 /** 每例前换干净的 userData + 干净的登录态，避免用例间泄漏 */
 let dirSeq = 0;
-function fresh(cookies = {}) {
+async function fresh(cookies = {}) {
   // prefs 与 cookieStore 必须指向**同一个** userData：登录态单独放一个目录，
   // handler 读到的就会是另一份空 cookieStore，测出来的是"没登录"而非接线缺陷。
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `musictest-aggp-${dirSeq++}-`));
   prefs.init(dir);
   cookieStore.init(dir);
   for (const k of Object.keys(cookies)) {
-    assert.equal(cookieStore.set(k, cookies[k]), true, `登录态写入失败: ${k}`);
+    assert.equal(await cookieStore.set(k, cookies[k]), true, `登录态写入失败: ${k}`);
   }
 }
 
@@ -103,7 +103,7 @@ const QQ = { id: '9', source: 'qq', title: '晴天', artist: '周杰伦', durati
 // ── 1. 登录态真的参与了代表条目挑选 ───────────────────
 
 test('已登录的源排在前面（登录态漏传时本用例会失败）', async () => {
-  fresh({ qq: 'qq-cookie' });
+  await fresh({ qq: 'qq-cookie' });
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 
@@ -116,7 +116,7 @@ test('已登录的源排在前面（登录态漏传时本用例会失败）', as
 });
 
 test('换登录态则代表条目跟着换（证明确实读了真实登录态）', async () => {
-  fresh({ netease: 'ne-cookie' });
+  await fresh({ netease: 'ne-cookie' });
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 
@@ -126,7 +126,7 @@ test('换登录态则代表条目跟着换（证明确实读了真实登录态�
 });
 
 test('两个源都登录 ⇒ 回落到时长已知优先，两边时长都有则取原顺序首条', async () => {
-  fresh({ netease: 'a', qq: 'b' });
+  await fresh({ netease: 'a', qq: 'b' });
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 
@@ -137,7 +137,7 @@ test('两个源都登录 ⇒ 回落到时长已知优先，两边时长都有则
 });
 
 test('两个源都没登录 ⇒ 仍应产出恰好一个代表条目（不得全为 false）', async () => {
-  fresh({});
+  await fresh({});
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 
@@ -150,7 +150,7 @@ test('两个源都没登录 ⇒ 仍应产出恰好一个代表条目（不得全
 
 test('代表条目的 key 两侧算法一致：簇内恰好一个 true，其余 false', async () => {
   // 用两套 songKey 格式互不相等的历史 bug 会让这里 primaries.length === 0
-  fresh({ qq: 'qq-cookie' });
+  await fresh({ qq: 'qq-cookie' });
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 
@@ -164,7 +164,7 @@ test('代表条目的 key 两侧算法一致：簇内恰好一个 true，其余 
 });
 
 test('非跨源条目不带 _primary（渲染层据此判断是否提示）', async () => {
-  fresh({});
+  await fresh({});
   await addFavorite({ id: 'x', source: 'kugou', title: '稻香', artist: '周杰伦', duration: 223000 });
 
   const r = await agg({});
@@ -184,7 +184,7 @@ test('否定对照：模块 songKey 与旧局部格式永不相等（守卫前�
 });
 
 test('否定对照：把登录态参数拿掉，代表条目的选择确实会变（证明该参数有意义）', async () => {
-  fresh({ qq: 'qq-cookie' });
+  await fresh({ qq: 'qq-cookie' });
   await addFavorite({ ...NETEASE });
   await addFavorite({ ...QQ });
 

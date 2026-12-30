@@ -143,3 +143,30 @@ test('getAllowedTransitions: 未知状态返回空数组', () => {
   const allowed = getAllowedTransitions('unknown');
   assert.deepStrictEqual(allowed, []);
 });
+
+// ── 取消语义（特征测试：把「cancelled 是静默终态」这个决定钉死）────────
+
+test('取消语义：cancelled 无出边，error 可重试，两者不是同一终态', () => {
+  assert.deepStrictEqual(getAllowedTransitions(STATES.CANCELLED), []);
+  assert.ok(getAllowedTransitions(STATES.ERROR).includes('pending'));
+  assert.strictEqual(canTransition('error', 'pending'), true);
+  assert.strictEqual(canTransition('error', 'cancelled'), true);
+});
+
+test('取消语义：QUEUE_STATUSES 是四态闭合集，排除静默终态 cancelled', () => {
+  const { QUEUE_STATUSES, sanitizeRestoredTask } = require('../src/main/downloadQueue');
+  assert.deepStrictEqual([...QUEUE_STATUSES].sort(), ['done', 'downloading', 'error', 'pending'].sort());
+  assert.strictEqual(sanitizeRestoredTask({ id: 'a', status: 'error' }).status, 'error',
+    '在队列内收尾的取消（error 终态）可恢复');
+  assert.strictEqual(sanitizeRestoredTask({ id: 'a', status: 'cancelled' }), null,
+    '静默终态 cancelled 不得写入 queue.json 后被恢复');
+});
+
+test('取消语义：isTerminalAbsent 就是该判据的唯一来源', () => {
+  const { isTerminalAbsent } = require('../src/main/downloadQueue/statemachine');
+  assert.strictEqual(isTerminalAbsent('cancelled'), true);
+  for (const s of ['pending', 'downloading', 'done', 'error']) {
+    assert.strictEqual(isTerminalAbsent(s), false, s + ' 不应是静默终态');
+  }
+  assert.strictEqual(isTerminalAbsent('unknown'), false, '未知状态不应被当作静默终态');
+});

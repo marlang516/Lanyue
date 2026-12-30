@@ -205,93 +205,122 @@ async function openLoginWindow(platform, parentWindow) {
     }
   }
 
-  // 加载登录页
-  await loginWin.loadURL(config.loginUrl);
+  // 生命周期先于 loadURL 建立：closed 监听、轮询、5 分钟超时都在 loadURL 之前挂好。
+  // 这样加载失败、loadURL 尚未 resolve 时用户提前关窗、加载期间超时都能 settle 并清理定时器。
+  let resolveOutcome;
+  const outcomePromise = new Promise((resolve) => { resolveOutcome = resolve; });
+  let settled = false;
+  let checkCount = 0;
+  let identityAt = 0;
+  let timeoutId = null;
+  let checkInterval = null;
 
-  return new Promise((resolve) => {
-    let resolved = false;
-    let checkCount = 0;
-    let identityAt = 0;
-    let timeoutId = null;
-    const checkInterval = setInterval(async () => {
-      if (loginWin.isDestroyed()) {
-        clearInterval(checkInterval);
-        return;
-      }
-      checkCount++;
+  // 统一出口：只 settle 一次，总是清理 interval + timeout；
+  // 成功/失败/超时由这里关窗，用户取消来自 closed（窗口已销毁）不重复关。
+  const finish = (result) => {
+    if (settled) return;
+    settled = true;
+    if (checkInterval) {
+      clearInterval(checkInterval);
+      checkInterval = null;
+    }
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    if (!result || !result.cancelled) {
       try {
-        const allCookies = [];
-        for (const domain of config.cookieDomains) {
-          const cookies = await ses.cookies.get({ domain });
-          allCookies.push(...cookies);
-        }
+        if (!loginWin.isDestroyed()) loginWin.close();
+      } catch (_e) { /* 关窗失败不影响回包 */ }
+    }
+    resolveOutcome(result);
+  };
 
-        // 检测是否有关键登录字段
-        const hasLoginField = config.detectFields.some(field =>
-          allCookies.some(c => c.name === field && c.value && c.value.length > 3)
-        );
-
-        let shouldCapture = hasLoginField;
-        let captureReason = 'login-field';
-        if (platform === 'qq') {
-          if (hasLoginField) {
-            if (!identityAt) identityAt = Date.now();
-          } else {
-            identityAt = 0;
-          }
-          const decision = qqLoginCaptureDecision(allCookies, {
-            waitedMs: identityAt ? Date.now() - identityAt : 0,
-            keyWaitMs: config.keyWaitMs,
-          });
-          shouldCapture = decision.capture;
-          captureReason = decision.reason;
-        }
-
-        if (shouldCapture && !resolved) {
-          resolved = true;
-          clearInterval(checkInterval);
-          if (timeoutId) clearTimeout(timeoutId);
-
-          const cookieStr = allCookies
-            .filter(c => c.value)
-            .map(c => `${c.name}=${c.value}`)
-            .join('; ');
-
-          logger.log('[loginWindow] 登录成功，捕获', allCookies.length, '个 Cookie（共检查', checkCount, '次，', captureReason, '）');
-          loginWin.close();
-          resolve({
-            success: true,
-            // Cookie 只在主进程内流转（open-login-window 会立即加密写入
-            // cookieStore 并交给 api），不再附带逐条 value 的 cookies 数组：
-            // 回包会经 contextBridge 进渲染层，渲染层没有任何使用场景。
-            cookie: cookieStr,
-          });
-        }
-      } catch (e) {
-        logger.warn('[loginWindow] check cookies error:', e.message);
+  checkInterval = setInterval(async () => {
+    if (settled) return;
+    if (loginWin.isDestroyed()) {
+      finish({ success: false, cancelled: true });
+      return;
+    }
+    checkCount++;
+    try {
+      const allCookies = [];
+      for (const domain of config.cookieDomains) {
+        const cookies = await ses.cookies.get({ domain });
+        allCookies.push(...cookies);
       }
-    }, 1500);
 
-    // 用户手动关闭窗口 → 取消登录
-    loginWin.on('closed', () => {
-      if (!resolved) {
-        clearInterval(checkInterval);
-        logger.log('[loginWindow] 用户取消登录');
-        resolve({ success: false, cancelled: true });
-      }
-    });
+      // 检测是否有关键登录字段
+      const hasLoginField = config.detectFields.some(field =>
+        allCookies.some(c => c.name === field && c.value && c.value.length > 3)
+      );
 
-    // 超时 5 分钟
-    timeoutId = setTimeout(() => {
-      if (!resolved && !loginWin.isDestroyed()) {
-        resolved = true;
-        clearInterval(checkInterval);
-        loginWin.close();
-        logger.log('[loginWindow] 登录超时');
-        resolve({ success: false, error: '登录超时（5分钟）' });
+      let shouldCapture = hasLoginField;
+      let captureReason = 'login-field';
+      if (platform === 'qq') {
+        if (hasLoginField) {
+          if (!identityAt) identityAt = Date.now();
+        } else {
+          identityAt = 0;
+        }
+        const decision = qqLoginCaptureDecision(allCookies, {
+          waitedMs: identityAt ? Date.now() - identityAt : 0,
+          keyWaitMs: config.keyWaitMs,
+        });
+        shouldCapture = decision.capture;
+        captureReason = decision.reason;
       }
-    }, 5 * 60 * 1000);
+
+      if (shouldCapture && !settled) {
+        const cookieStr = allCookies
+          .filter(c => c.value)
+          .map(c => `${c.name}=${c.value}`)
+          .join('; ');
+
+        logger.log('[loginWindow] 登录成功，捕获', allCookies.length, '个 Cookie（共检查', checkCount, '次，', captureReason, '）');
+        finish({
+          success: true,
+          // Cookie 只在主进程内流转（open-login-window 会立即加密写入
+          // cookieStore 并交给 api），不再附带逐条 value 的 cookies 数组：
+          // 回包会经 contextBridge 进渲染层，渲染层没有任何使用场景。
+          cookie: cookieStr,
+        });
+      }
+    } catch (e) {
+      logger.warn('[loginWindow] check cookies error:', e.message);
+    }
+  }, 1500);
+
+  // 用户手动关闭窗口 → 取消登录
+  loginWin.on('closed', () => {
+    if (settled) return;
+    logger.log('[loginWindow] 用户取消登录');
+    finish({ success: false, cancelled: true });
   });
+
+  // 超时 5 分钟（窗口已销毁但 closed 未触发时同样 resolve，避免 Promise 挂起）
+  timeoutId = setTimeout(() => {
+    timeoutId = null;
+    if (settled) return;
+    logger.log('[loginWindow] 登录超时');
+    finish({ success: false, error: '登录超时（5分钟）' });
+  }, 5 * 60 * 1000);
+
+  // 加载登录页：loadURL 可能 reject（DNS/网络/会话错误），也可能长期 pending。
+  // 用 try/catch + .catch 统一收口到 finish，且不阻塞 outcomePromise：
+  // loadURL 未 resolve 前用户关窗也能立刻 settle，且 async 函数不会直接 reject。
+  try {
+    const loadResult = loginWin.loadURL(config.loginUrl);
+    if (loadResult && typeof loadResult.catch === 'function') {
+      loadResult.catch((e) => {
+        finish({ success: false, error: (e && e.message) ? e.message : String(e) });
+      });
+    }
+  } catch (e) {
+    finish({ success: false, error: (e && e.message) ? e.message : String(e) });
+  }
+
+  return outcomePromise;
 }
 
 module.exports = { openLoginWindow, LOGIN_CONFIGS, hostAllowed, qqLoginCaptureDecision };

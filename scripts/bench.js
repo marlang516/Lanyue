@@ -2,8 +2,9 @@
 /**
  * 性能基准（scripts/bench.js）
  *
- * 为什么需要它：本项目有几处**随数据量增长**的纯计算路径 —— 命名模板渲染、
- * 歌词解析、快照合并、SSRF URL 解析、队列调度扫描。它们在功能上都有单测覆盖，
+ * 为什么需要它：本项目有几处**随数据量增长**的纯计算/落盘路径 —— 命名模板渲染、
+ * 歌词解析、快照合并、SSRF URL 解析、下载路径规划，以及下载历史库（SQLite）的
+ * 写入与查询。它们在功能上都有单测覆盖，
  * 但「单测通过」与「够快」是两件事：某天有人把 `O(n)` 写成 `O(n²)`，测试全绿而
  * 真实曲库（几千首）卡住界面。基准就是为了让这类退化**可被看见**。
  *
@@ -26,8 +27,36 @@
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const ROOT = path.join(__dirname, '..');
+
+// bench 是结果输出而非业务流程：静音项目日志，避免 history.init 首次建库时
+// 异步打印的「迁移快照备份」混进 stdout，破坏 --json 的可机读性。
+{
+  const logger = require(path.join(ROOT, 'src/utils/logger'));
+  const noop = () => {};
+  logger.log = noop;
+  logger.info = noop;
+  logger.warn = noop;
+  logger.error = noop;
+}
+
+// 历史库基准用的临时目录：脚本退出时统一 destroy + 删除，避免留下垃圾
+const historyBenchDirs = [];
+function openHistoryDb(tag) {
+  const history = require(path.join(ROOT, 'src/utils/history'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `lanyue-bench-${tag}-`));
+  historyBenchDirs.push(dir);
+  history.init(dir);
+  return history;
+}
+process.once('exit', () => {
+  try { require(path.join(ROOT, 'src/utils/history')).destroy(); } catch (_e) { /* 未加载或已关闭 */ }
+  for (const dir of historyBenchDirs) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_e) { /* best effort */ }
+  }
+});
 
 const REL_THRESHOLD = 0.30;  // 劣化 30%（--check 阻断阈值）
 const WARN_THRESHOLD = 0.20; // 劣化 20%（--warn 非阻断预警）
@@ -134,6 +163,52 @@ const cases = [
         }
         if (acc < 0) throw new Error('不可达');
       };
+    },
+  },
+  {
+    name: 'history: add 单条写入（100 次）',
+    iterations: 3,
+    setup() {
+      const history = openHistoryDb('add');
+      let seq = 0;
+      return () => {
+        for (let i = 0; i < 100; i++) {
+          seq += 1;
+          history.add({
+            id: 'bench-add-' + seq, source: 'qq', title: '基准 ' + seq,
+            artist: '歌手', album: '专辑', status: 'done', finishedAt: seq,
+          });
+        }
+      };
+    },
+  },
+  {
+    name: 'history: importEntries 批量导入（500 条）',
+    iterations: 2,
+    setup() {
+      const history = openHistoryDb('import');
+      let batch = 0;
+      return () => {
+        batch += 1;
+        const entries = Array.from({ length: 500 }, (_, i) => ({
+          id: `bench-imp-${batch}-${i}`, source: 'netease',
+          title: `导入 ${i}`, artist: '歌手', album: '专辑', status: 'done', finishedAt: batch * 1000 + i,
+        }));
+        history.importEntries(entries);
+      };
+    },
+  },
+  {
+    name: 'history: query 分页关键词查询（1k 条库 × 1 次）',
+    iterations: 5,
+    setup() {
+      const history = openHistoryDb('query');
+      const entries = Array.from({ length: 1000 }, (_, i) => ({
+        id: 'bench-q-' + i, source: 'qq', title: `查询基准 ${i}`,
+        artist: `歌手 ${i % 20}`, album: '专辑', status: 'done', finishedAt: i,
+      }));
+      history.importEntries(entries);
+      return () => history.query({ limit: 50, offset: 100, keyword: '基准 5' });
     },
   },
   {

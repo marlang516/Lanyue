@@ -91,3 +91,44 @@ test('prefs: 损坏文件 → 备份 .bak + 空对象起步，新写入可恢复
   p2.destroy();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('prefs: set 防抖回调异步落盘（不阻塞事件循环，过期防抖不会留下旧快照）', async () => {
+  const dir = makeTempDir();
+  const p = require('../src/utils/prefs');
+  p.init(dir);
+  try {
+    p.set('saveDir', '/debounced');
+    const fp = path.join(dir, 'prefs.json');
+    let raw = null;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+        if (parsed.saveDir === '/debounced') { raw = parsed; break; }
+      } catch (_e) { /* 防抖窗口内文件可能尚未生成 */ }
+    }
+    assert.ok(raw, '超过 300ms 防抖窗口后应已异步落盘');
+    p.set('saveDir', '/latest');
+    await p.flushAsync();
+    assert.strictEqual(JSON.parse(fs.readFileSync(fp, 'utf8')).saveDir, '/latest');
+  } finally {
+    p.destroy();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prefs: flushAsync 清掉挂起防抖并立即异步写完当前缓存', async () => {
+  const dir = makeTempDir();
+  const p = require('../src/utils/prefs');
+  p.init(dir);
+  try {
+    p.set('saveDir', '/async-now');
+    await p.flushAsync();
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'prefs.json'), 'utf8'));
+    assert.strictEqual(raw.saveDir, '/async-now');
+  } finally {
+    p.destroy();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

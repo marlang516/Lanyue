@@ -96,15 +96,16 @@ function registerAllIpcHandlers(deps = {}) {
     getAppVersion: () => app.getVersion(),
     // FR-E2：崩溃/异常退出摘要。只读 session-state.json 与 CrashDumps 目录名，
     // 不把任何绝对路径交给渲染层与诊断包。
-    getCrashInfo: () => {
-      const fsSync = require('fs');
+    getCrashInfo: async () => {
+      // 诊断包导出是运行期 IPC：主进程即 UI 线程，读状态/遍历转储必须走异步 fs
+      const fsPromises = require('fs').promises;
       const pathMod = require('path');
       const sessionMarker = require('../sessionMarker');
       const userData = app.getPath('userData');
-      const summary = sessionMarker.readSummary(fsSync, pathMod.join(userData, 'session-state.json'));
+      const summary = await sessionMarker.readSummaryAsync(fsPromises, pathMod.join(userData, 'session-state.json'));
       let dumps = { total: 0, dumps: [] };
       try {
-        dumps = sessionMarker.listCrashDumps(fsSync, pathMod.join(userData, 'CrashDumps'));
+        dumps = await sessionMarker.listCrashDumpsAsync(fsPromises, pathMod.join(userData, 'CrashDumps'));
       } catch (_e) { /* 目录不存在或不可读：按 0 报 */ }
       return { ...summary, dumpCount: dumps.total, dumps: dumps.dumps };
     },

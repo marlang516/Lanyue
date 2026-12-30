@@ -69,6 +69,9 @@ jobs:
       - name: Typecheck (Strict batch 2)
         run: npm run typecheck:strict-batch2
 
+      - name: Typecheck (Strict batch 3)
+        run: npm run typecheck:strict-batch3
+
       # 依赖漏洞：走 scripts/audit-gate.cjs —— 它读 audit-allowlist.json 的显式豁免，
       # **剩余的 high/critical 仍然阻断**。直接用 `npm audit --audit-level=high`
       # 会把「不可达且已排除出包的 jade 依赖链」也算成失败，于是发版被永久堵死

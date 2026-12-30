@@ -77,28 +77,37 @@ test('脏值收敛：负数/字符串计数归零，非法时间归 null', () =>
   assert.equal(s.open, false);
 });
 
-test('readSummary：只暴露计数与时间，不含任何路径字段', () => {
+test('readSummaryAsync：只暴露计数与时间，不含任何路径字段', async () => {
   const fs = memFs();
   marker.beginSession(fs, '/u/s.json', '2026-12-25T10:00:00Z');
-  const sum = marker.readSummary(fs, '/u/s.json');
+  // 运行期诊断包走异步端口：只实现 readFile（Promise），不得触碰 *Sync
+  const asyncPort = { readFile: async (p) => fs.readFileSync(p) };
+  const sum = await marker.readSummaryAsync(asyncPort, '/u/s.json');
   assert.deepEqual(Object.keys(sum).sort(), ['bootCount', 'lastCleanExitAt', 'lastUncleanAt', 'unexpectedExits']);
   assert.equal(JSON.stringify(sum).includes('/u/'), false);
 });
 
-test('listCrashDumps：递归 Crashpad 的 reports 子目录，只收 .dmp/.meta，默认最多 10 条', () => {
+test('readSummaryAsync：文件缺失/损坏按空摘要返回，不抛', async () => {
+  const asyncPort = { readFile: async () => { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; } };
+  const sum = await marker.readSummaryAsync(asyncPort, '/u/nope.json');
+  assert.equal(sum.bootCount, 0);
+  assert.equal(sum.unexpectedExits, 0);
+});
+
+test('listCrashDumpsAsync：递归 Crashpad 的 reports 子目录，只收 .dmp/.meta，默认最多 10 条', async () => {
   const dirent = (name, dir = false) => ({ name, isDirectory: () => dir, isFile: () => !dir });
   const top = [dirent('metadata'), dirent('settings.dat'), dirent('attachments', true), dirent('reports', true)];
   const reports = [];
   for (let i = 0; i < 14; i++) reports.push(dirent(`r${i}.dmp`));
-  const fs = {
-    readdirSync: (dir) => {
+  const asyncPort = {
+    readdir: async (dir) => {
       if (String(dir).endsWith('reports')) return reports;
       if (String(dir).endsWith('attachments')) return [];
       return top;
     },
-    statSync: (p) => ({ size: 100, mtime: new Date(`2026-12-25T10:${String(p.match(/r(\d+)/)[1] % 60).padStart(2, '0')}:00Z`) }),
+    stat: async (p) => ({ size: 100, mtime: new Date(`2026-12-25T10:${String(p.match(/r(\d+)/)[1] % 60).padStart(2, '0')}:00Z`) }),
   };
-  const r = marker.listCrashDumps(fs, 'C:/u/CrashDumps');
+  const r = await marker.listCrashDumpsAsync(asyncPort, 'C:/u/CrashDumps');
   assert.equal(r.total, 14);
   assert.equal(r.dumps.length, 10);
   assert.ok(r.dumps.every((d) => d.name.endsWith('.dmp')));
@@ -106,9 +115,9 @@ test('listCrashDumps：递归 Crashpad 的 reports 子目录，只收 .dmp/.meta
   assert.ok(r.dumps.every((d) => !d.name.includes('C:/')), '不得出现绝对路径');
 });
 
-test('listCrashDumps：目录不存在时按 0 条报，不抛', () => {
-  const fs = { readdirSync: () => { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }, statSync: () => ({}) };
-  assert.deepEqual(marker.listCrashDumps(fs, 'C:/nope'), { total: 0, dumps: [] });
+test('listCrashDumpsAsync：目录不存在时按 0 条报，不抛', async () => {
+  const asyncPort = { readdir: async () => { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }, stat: async () => ({}) };
+  assert.deepEqual(await marker.listCrashDumpsAsync(asyncPort, 'C:/nope'), { total: 0, dumps: [] });
 });
 
 test('isPersistableDir：拒绝空/相对/cwd 路径，避免把观测文件写进仓库', () => {

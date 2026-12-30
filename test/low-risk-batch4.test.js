@@ -22,10 +22,10 @@ test('checkLocal: catch 内 items 必须先验数组（非数组入参时 catch 
     'catch 里的兜底返回本身要先防 items 非数组');
 });
 
-test('cookieStore: 写盘必须 tmp+rename 原子化（崩溃留半截 JSON 丢全部登录态）', () => {
+test('cookieStore: 写盘必须走单一原子写助手（崩溃留半截 JSON 丢全部登录态）', () => {
   const src = read('utils', 'cookieStore.js');
-  assert.match(src, /\.tmp/, '先写临时文件');
-  assert.match(src, /renameSync/, '再原子改名');
+  assert.match(src, /atomicWriteJsonAsync\s*\(/, '经 utils/atomicFile 的异步原子写（tmp+rename）');
+  assert.doesNotMatch(src, /writeFileSync|renameSync/, '运行期不得回退同步写盘');
 });
 
 test('history: 损坏重建必须处置 -shm（旧 WAL/SHM 与新库错配）', () => {

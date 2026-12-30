@@ -16,10 +16,12 @@
  *     再返回 null 由调用方走默认值，避免「损坏即清空」。
  *
  * 同步与异步两套并存的原因：
- *   主进程 UI 线程上的文件 IO 必须是异步的（见 utils/fsAsync.js），
- *   但 utils/prefs.js 的 flush() 需要在进程退出路径上做同步落盘
- *   ——那时事件循环可能已经不再推进，await 永远不会回来。
- *   因此同步版仅保留给这类必须「立即写完」的场景，其余一律用异步版。
+ *   主进程 UI 线程上的文件 IO 必须是异步的（见 utils/fsAsync.js）。
+ *   同步版只保留给 CONTRIBUTING 允许的启动/退出例外：
+ *   - 启动早期：prefs 首次加载的 schema 迁移落盘、history 旧 JSON 迁移；
+ *   - 退出路径：prefs.flush、队列/播放队列退出 flush；
+ *   其余运行期路径一律用 atomicWriteJsonAsync / safeReadJsonAsync。
+ *   防新增守卫 test/sync-fs-policy.test.js 钉死同步助手不得出现在其他运行期文件。
  */
 
 const fs = require('fs');
@@ -28,7 +30,16 @@ const RETRYABLE_CODES = new Set(['EPERM', 'EBUSY']);
 /** 有上限的退避重试（200/500/1000ms，总等待 ≤1.7s）；设为 [] 可关闭重试 */
 const DEFAULT_RETRY_DELAYS = [200, 500, 1000];
 
-/** 同步等待（prefs.flush 在进程退出路径上必须同步，不能 await） */
+/** 取错误码（unknown 安全的窄化入口；错误对象未带 code 时返回空串）
+ * @param {unknown} e @returns {string}
+ */
+function _codeOf(e) {
+  return e && typeof e === 'object' && 'code' in e ? String(/** @type {{code: unknown}} */ (e).code) : '';
+}
+
+/** 同步等待（prefs.flush 在进程退出路径上必须同步，不能 await）
+ * @param {number} ms
+ */
 function waitSync(ms) {
   try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -60,7 +71,7 @@ function atomicWriteJson(file, data, space = 2, opts = {}) {
       lastErr = e;
       // 无论 ENOSPC/EPERM/EBUSY 还是 rename 前被强杀，都不能留下半截 .tmp
       try { io.unlinkSync(tmp); } catch (_e) { void _e; }
-      if (!RETRYABLE_CODES.has(e && e.code) || attempt >= delays.length) break;
+      if (!RETRYABLE_CODES.has(_codeOf(e)) || attempt >= delays.length) break;
       wait(delays[attempt]);
     }
   }
@@ -76,10 +87,12 @@ function atomicWriteJson(file, data, space = 2, opts = {}) {
  */
 function cleanupOrphanTemps(dir, opts = {}) {
   const io = opts.fs || fs;
+  /** @type {string[]} */
   const removed = [];
+  /** @type {string[]} */
   let entries;
   try { entries = io.readdirSync(dir); } catch (_e) { return removed; }
-  for (const name of entries) {
+  for (const name of /** @type {string[]} */ (entries)) {
     if (!name.endsWith('.tmp')) continue;
     try {
       io.unlinkSync(require('path').join(dir, name));
@@ -98,7 +111,7 @@ function cleanupOrphanTemps(dir, opts = {}) {
  */
 function prunePreUpgradeBackups(file, opts = {}) {
   const io = opts.fs || fs;
-  const keep = Number.isInteger(opts.keep) && opts.keep >= 1 ? opts.keep : 2;
+  const keep = Number.isInteger(opts.keep) && /** @type {number} */ (opts.keep) >= 1 ? /** @type {number} */ (opts.keep) : 2;
   const dir = require('path').dirname(file);
   const base = require('path').basename(file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const patterns = opts.patterns || [
@@ -107,7 +120,7 @@ function prunePreUpgradeBackups(file, opts = {}) {
   ];
   let entries;
   try { entries = io.readdirSync(dir); } catch (_e) { return []; }
-  const matches = entries.filter((name) => patterns.some((p) => p.test(name))).sort();
+  const matches = /** @type {string[]} */ (entries).filter((name) => patterns.some((p) => p.test(name))).sort();
   const toRemove = matches.slice(0, Math.max(0, matches.length - keep));
   for (const name of toRemove) {
     try { io.unlinkSync(require('path').join(dir, name)); } catch (_e) { void _e; }
@@ -128,7 +141,7 @@ function safeReadJson(file, opts = {}) {
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return { ok: true, empty: true };
+    if (_codeOf(e) === 'ENOENT') return { ok: true, empty: true };
     throw e;
   }
   if (!raw.trim()) return { ok: true, empty: true };
@@ -152,22 +165,39 @@ module.exports = {
 };
 
 /**
- * 原子写 JSON（异步版）：tmp + rename
- * 主进程 UI 线程的默认选择，语义与 atomicWriteJson 完全一致。
+ * 原子写 JSON（异步版）：tmp + rename，语义与 atomicWriteJson 完全一致
+ * （同步与异步共用同一份退避重试策略：EPERM/EBUSY 有上限重试，其余错误首轮即抛）。
+ *
+ * 主进程 UI 线程的默认选择。曾经这条路径只有一次尝试，而同步路径有 3 档退避：
+ * 同一个「原子写」保证在两处实现里漂成两种行为，Windows 上被 AV/索引器短暂占用
+ * 时异步路径直接报错、同步路径却能过 —— 调用方以为两者等价。现在两条路径共用
+ * 同一份 RETRYABLE_CODES 与 DEFAULT_RETRY_DELAYS，并有一条对照测试逐项比对等待序列。
  * @param {string} file
  * @param {*} data
  * @param {number} [space=2]
+ * @param {{fs?: any, wait?: (ms:number)=>void|Promise<void>, retryDelays?: number[]}} [opts]
  */
-async function atomicWriteJsonAsync(file, data, space = 2) {
-  const fsp = require('fs').promises;
+async function atomicWriteJsonAsync(file, data, space = 2, opts = {}) {
+  const fsp = opts.fs || require('fs').promises;
+  const wait = opts.wait || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const delays = Array.isArray(opts.retryDelays) ? opts.retryDelays : DEFAULT_RETRY_DELAYS;
   const tmp = file + '.tmp';
-  try {
-    await fsp.writeFile(tmp, JSON.stringify(data, null, space), 'utf8');
-    await fsp.rename(tmp, file);
-  } catch (e) {
-    try { await fsp.unlink(tmp); } catch (_e) { void _e; }
-    throw e;
+  const content = JSON.stringify(data, null, space);
+  let lastErr = null;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      await fsp.writeFile(tmp, content, 'utf8');
+      await fsp.rename(tmp, file);
+      return;
+    } catch (e) {
+      lastErr = e;
+      // 与同步版同一口径：无论 ENOSPC/EPERM/EBUSY 还是 rename 前被强杀，都不留半截 .tmp
+      try { await fsp.unlink(tmp); } catch (_e) { void _e; }
+      if (!RETRYABLE_CODES.has(_codeOf(e)) || attempt >= delays.length) break;
+      try { await wait(delays[attempt]); } catch (_e) { void _e; }
+    }
   }
+  throw lastErr;
 }
 
 /**
@@ -184,7 +214,7 @@ async function safeReadJsonAsync(file, opts = {}) {
   try {
     raw = await fsp.readFile(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return { ok: true, empty: true };
+    if (_codeOf(e) === 'ENOENT') return { ok: true, empty: true };
     throw e;
   }
   if (!raw.trim()) return { ok: true, empty: true };

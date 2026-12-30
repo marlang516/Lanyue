@@ -5,8 +5,9 @@
  *
  * 规则（PRD FR-A3）：
  *   1. 全仓 `src/**` 行覆盖率不得低于首测基线（基线实测后写入 coverage-baseline.json）；
- *   2. 核心纯逻辑模块（urlGuard / webdavGrants / dataMigration / crossSourceAggregate /
- *      ipcContract）行覆盖率 ≥ 90%；
+ *   2. 核心纯逻辑模块行覆盖率 ≥ 90%：PRD FR-A3 点名的 urlGuard / webdavGrants /
+ *      dataMigration / crossSourceAggregate / ipcContract，以及 P2-3 实测扩容的
+ *      realpathContain / krcCodec / syncMerge / queueNav（均要求基名在 src 下唯一）；
  *   3. 任一阈值不达标 → 退出码非 0，并逐条列出低于阈值的文件。
  *
  * 为什么用内置 --experimental-test-coverage 而不是 c8/nyc：
@@ -42,8 +43,9 @@ const TEST_ARGS = [
 ];
 
 /**
- * 解析 Node 内置覆盖率报告表（形如 `#   urlGuard.js  | 96.99 | 84.40 | 97.50 | ...`）。
- * 只认带数值覆盖率的数据行与 `# all files` 汇总行；目录树辅助行忽略。
+ * 解析 Node 内置覆盖率报告表（Node 22 行首为 `#`，Node 24 TAP 输出为 `ℹ`，
+ * 形如 `ℹ   urlGuard.js  | 96.99 | 84.40 | 97.50 | ...`）。
+ * 只认带数值覆盖率的数据行与 `all files` 汇总行；目录树辅助行忽略。
  * @param {string} text
  * @returns {{ overall: number|null, files: Record<string, number> }}
  */
@@ -52,8 +54,10 @@ function parseCoverageReport(text) {
   const files = {};
   let overall = null;
   for (const rawLine of src.split(/\r?\n/)) {
-    if (!rawLine.startsWith('#')) continue;
-    const line = rawLine.slice(1).trim();
+    // 真实 reporter 前缀：Node 22 = "# "，Node 24 = "ℹ "（统一剥掉一个前缀再 trim）
+    const pref = /^(?:#|ℹ)\s?/.exec(rawLine);
+    if (!pref) continue;
+    const line = rawLine.slice(pref[0].length).trim();
     const all = /^all files\s*\|\s*([\d.]+)\s*\|/.exec(line);
     if (all) {
       overall = Number(all[1]);
@@ -97,7 +101,7 @@ function evaluateCoverage(report, baseline) {
   const errors = [];
   const overall = report && Number.isFinite(report.overall) ? report.overall : null;
   if (overall === null) {
-    errors.push('覆盖率输出里缺少 "# all files" 汇总行（覆盖率报告未生成？）');
+    errors.push('覆盖率输出里缺少 "all files" 汇总行（覆盖率报告未生成？）');
   } else if (overall < baseline.overallLineMin) {
     errors.push(`全仓 src 行覆盖率 ${overall}% 低于基线 ${baseline.overallLineMin}%（基线防倒退：疑有未覆盖新增代码或删了测试）`);
   }
@@ -121,12 +125,24 @@ function evaluateCoverage(report, baseline) {
 }
 
 /**
+ * 覆盖率子进程的 cwd：取项目根的真实路径。
+ *
+ * 实测 Node v24.15.0 + Windows：`--test-coverage-include` 的 glob 是对**真实路径**匹配的；
+ * 当项目目录经过 junction/符号链接（例如 ~/.minimax → D:\Moved\...）时，以链接路径作
+ * cwd 会让 `src/**` 匹配不到任何文件，报告退化成只有 `all files | 100.00` 的空表；
+ * 解析成真实路径后再启动，Node 22/24 都能得到与基线同口径的结果。
+ */
+function resolveCoverageCwd() {
+  try { return fs.realpathSync.native(ROOT); } catch (_e) { return ROOT; }
+}
+
+/**
  * 跑一遍全量单测并产出覆盖率文本（同步，输出可能很大，buffer 给到 64MiB）。
  * @returns {{ status: number|null, output: string }}
  */
 function runCoverage() {
   const r = spawnSync(process.execPath, TEST_ARGS, {
-    cwd: ROOT,
+    cwd: resolveCoverageCwd(),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -195,6 +211,7 @@ module.exports = {
   parseCoverageReport,
   readBaseline,
   evaluateCoverage,
+  resolveCoverageCwd,
   runCoverage,
   main,
 };

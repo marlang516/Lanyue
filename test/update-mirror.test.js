@@ -132,6 +132,24 @@ test('isMirrorFeedTrusted: 有 publisherName 才算可信（fail-closed）', () 
   assert.strictEqual(m.isMirrorFeedTrusted(''), false);
 });
 
+test('setAppUpdateYml: 启动期注入后 getMirrorFeeds / getReleasesPageUrl 全从内存派生（运行期不触盘）', () => {
+  const prev = m.readAppUpdateYml();
+  try {
+    m.setAppUpdateYml('provider: github\nowner: o\nrepo: r\n');
+    const feeds = m.getMirrorFeeds();
+    assert.strictEqual(feeds.length, m.MIRROR_PREFIXES.length);
+    assert.ok(feeds.every((f) => f.url.includes('https://github.com/o/r/releases/latest/download/')),
+      '镜像 feed 必须派生自注入的 owner/repo');
+    assert.strictEqual(m.getReleasesPageUrl(), 'https://github.com/o/r/releases/latest');
+    // 未注入（开发/冒烟包形态）视为没有 yml ⇒ 自然降级
+    m.setAppUpdateYml(null);
+    assert.deepStrictEqual(m.getMirrorFeeds(), []);
+    assert.strictEqual(m.getReleasesPageUrl(), null);
+  } finally {
+    m.setAppUpdateYml(prev);
+  }
+});
+
 test('信任闸门：无 publisherName 时 useMirrorFeed 抛错，且不碰 autoUpdater', () => {
   const calls = [];
   const fake = { channel: null, disableDifferentialDownload: false, setFeedURL: (f) => calls.push(f) };

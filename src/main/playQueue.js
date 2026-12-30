@@ -6,11 +6,12 @@
  * atomicWriteJson / safeReadJson / logger），不碰窗口、托盘与 IPC 注册，
  * 因此可脱离 Electron 主入口单独阅读。
  *
- * 落盘走 500ms 防抖；退出路径必须调 flushPlayQueueNow() 立即冲刷，
- * 否则防抖窗口内的最后一次变更会丢（见 index.js 的 window-all-closed）。
+ * 落盘走 500ms 防抖；运行期防抖写入走异步原子写（主进程即 UI 线程），
+ * 退出路径必须调 flushPlayQueueNow() 同步立即冲刷（app 退出后异步写可能来不及
+ * 落盘），否则防抖窗口内的最后一次变更会丢（见 index.js 的 flushBeforeExit）。
  */
 const path = require('path');
-const { atomicWriteJson, safeReadJson } = require('../utils/atomicFile');
+const { atomicWriteJson, atomicWriteJsonAsync, safeReadJsonAsync } = require('../utils/atomicFile');
 const logger = require('../utils/logger');
 
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
@@ -35,38 +36,58 @@ let _pendingPlayQueueData = null;
 function persistPlayQueue(data) {
   _pendingPlayQueueData = data;
   if (playQueuePersistTimer) return;
-  playQueuePersistTimer = setTimeout(flushPlayQueueNow, 500);
+  playQueuePersistTimer = setTimeout(flushPlayQueueAsync, 500);
 }
 
-/** 立即落盘挂起的播放队列（退出时防抖窗口内的变更不能丢）。函数内会清掉防抖定时器。 */
+/** 把挂起数据整理成落盘 payload（去除超大 data: cover，收窄字段） */
+function _buildPayload(latest) {
+  // latest = { queue: [...], playIdx: number }
+  const queue = Array.isArray(latest?.queue) ? latest.queue.slice(0, MAX_PERSISTED_QUEUE) : [];
+  // 剔除 data: 协议的 cover（base64 数据极大，恢复后 player loadAndPlay 会重新获取）
+  const clean = queue.map(song => {
+    if (!song) return song;
+    const s = { ...song };
+    if (typeof s.cover === 'string' && s.cover.startsWith('data:')) {
+      delete s.cover;
+    }
+    return s;
+  });
+  return {
+    queue: clean,
+    playIdx: typeof latest?.playIdx === 'number' ? latest.playIdx : -1,
+    progressSec: Number.isFinite(Number(latest?.progressSec)) && Number(latest.progressSec) > 0
+      ? Number(latest.progressSec)
+      : 0,
+    loopMode: typeof latest?.loopMode === 'number' ? latest.loopMode : 0,
+    isShuffled: !!latest?.isShuffled,
+    updatedAt: Date.now(),
+  };
+}
+
+/** 运行期防抖落盘：异步原子写（主进程即 UI 线程，不得同步触盘） */
+async function flushPlayQueueAsync() {
+  if (playQueuePersistTimer) { clearTimeout(playQueuePersistTimer); playQueuePersistTimer = null; }
+  const latest = _pendingPlayQueueData;
+  _pendingPlayQueueData = null;
+  if (!latest) return;
+  try {
+    await atomicWriteJsonAsync(PLAY_QUEUE_FILE(), _buildPayload(latest));
+  } catch (e) {
+    logger.warn('播放队列持久化失败:', e.message);
+  }
+}
+
+/**
+ * 退出路径专用：同步立即落盘挂起的播放队列（app 退出后异步写可能来不及落盘）。
+ * 运行期定时落盘走 flushPlayQueueAsync，不要从这里绕回同步写。
+ */
 function flushPlayQueueNow() {
   if (playQueuePersistTimer) { clearTimeout(playQueuePersistTimer); playQueuePersistTimer = null; }
   const latest = _pendingPlayQueueData;
   _pendingPlayQueueData = null;
   if (!latest) return;
   try {
-    // latest = { queue: [...], playIdx: number }
-    const queue = Array.isArray(latest?.queue) ? latest.queue.slice(0, MAX_PERSISTED_QUEUE) : [];
-    // 剔除 data: 协议的 cover（base64 数据极大，恢复后 player loadAndPlay 会重新获取）
-    const clean = queue.map(song => {
-      if (!song) return song;
-      const s = { ...song };
-      if (typeof s.cover === 'string' && s.cover.startsWith('data:')) {
-        delete s.cover;
-      }
-      return s;
-    });
-    const payload = {
-      queue: clean,
-      playIdx: typeof latest?.playIdx === 'number' ? latest.playIdx : -1,
-      progressSec: Number.isFinite(Number(latest?.progressSec)) && Number(latest.progressSec) > 0
-        ? Number(latest.progressSec)
-        : 0,
-      loopMode: typeof latest?.loopMode === 'number' ? latest.loopMode : 0,
-      isShuffled: !!latest?.isShuffled,
-      updatedAt: Date.now(),
-    };
-    atomicWriteJson(PLAY_QUEUE_FILE(), payload);
+    atomicWriteJson(PLAY_QUEUE_FILE(), _buildPayload(latest));
   } catch (e) {
     logger.warn('播放队列持久化失败:', e.message);
   }
@@ -75,7 +96,7 @@ function flushPlayQueueNow() {
 async function loadPersistedPlayQueue() {
   try {
     const fp = PLAY_QUEUE_FILE();
-    const res = safeReadJson(fp);
+    const res = await safeReadJsonAsync(fp);
     if (!res.ok) {
       logger.warn('播放队列文件损坏，已备份为 play-queue.json.bak，忽略恢复');
       return null;

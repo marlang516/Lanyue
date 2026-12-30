@@ -8,6 +8,7 @@
  *   downloading — 正在下载（含重试退避窗口）
  *   done        — 下载完成（或被策略跳过）
  *   error       — 下载失败（含取消、超时、版权限制）
+ *   cancelled   — 取消终态：用户移除 / 取消，条目已从队列摘除
  *
  * 转换规则：
  *   pending → downloading    开始下载
@@ -17,7 +18,15 @@
  *   downloading → pending     可重试错误，等待下一轮
  *   done → pending           用户重试
  *   error → pending          用户重试
- *   error → cancelled        用户移除（终态）
+ *   error → cancelled        用户移除（终态，不落盘）
+ *
+ * 取消语义（一条）：
+ *   - 用户取消在**下载协程内部**收尾时（songTask.finalizeFailure）落 error，
+ *     错误带 cancelled 标（消息「下载已取消」）。这条路径保留在队列里，UI 可见可重试。
+ *   - 取消 / 移除后条目**被摘出队列**时落 cancelled，是终端的静默终态：
+ *     它不会出现在 queue.json 里（persist.queueStatuses 刻意排除），
+ *     cancelled 也没有任何出边 —— 谁都不该从它再迁走。
+ *   - 两者都合法，但用途不同；不要把 cancelled 当成「下载失败」的别名。
  *
  * 设计约束：
  *   - 本模块是纯函数，不依赖 Electron / 文件系统 / 网络
@@ -54,6 +63,21 @@ const TRANSITIONS = Object.freeze({
   error: ['pending', 'cancelled'],
   cancelled: [],
 });
+
+/**
+ * 取消/移除后被摘出队列的终态集合（与「在队列里可见的 error 终态」互补）。
+ * @type {ReadonlySet<string>}
+ */
+const TERMINAL_ABSENT = new Set([STATES.CANCELLED]);
+
+/**
+ * 取消类终态是否属于「已从队列摘除、不参与持久化」的静默终态。
+ * @param {string} status
+ * @returns {boolean}
+ */
+function isTerminalAbsent(status) {
+  return TERMINAL_ABSENT.has(status);
+}
 
 /**
  * 检查转换是否合法（不抛错）
@@ -140,6 +164,7 @@ function getAllowedTransitions(from) {
 module.exports = {
   STATES,
   TRANSITIONS,
+  isTerminalAbsent,
   canTransition,
   transition,
   transitionWithHistory,

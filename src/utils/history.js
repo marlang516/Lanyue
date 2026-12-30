@@ -13,13 +13,21 @@
  *     由 findDownloaded 顺手回收该行。
  *
  * 设计要点（相对旧 JSON 整写后端的改变，均有对应测试钉住）：
- *   - 每次 add 即时落盘（WAL），消灭旧版 2s 防抖窗口的丢数据可能；
+ *   - 每次 add 在事务内写入 WAL（synchronous=NORMAL：进程崩溃不丢已提交事务；
+ *     掉电极端窗口由 flush/checkpoint 收敛），消灭旧版 2s 防抖窗口的丢数据可能；
+ *   - 显式关闭 wal_autocheckpoint（默认阈值每 ~140 次 add 触发 270–290ms 主线程
+ *     checkpoint 尖峰），退出/导入后由 flush() TRUNCATE 收敛，打开时清理残留 WAL；
  *   - 旧 history.json 在 init 时一次性迁移并改名 .imported（损坏则 .bak + 空起步）；
  *   - db 文件损坏/打不开：备份 .bak 重建，绝不拖死主进程。
  *
  * ⚠️ 行为契约：公开 API 与旧版逐字一致（init/add/query/stats/flush/clear/
  *   destroy/importEntries/findDownloaded/MAX_ENTRIES），五个消费方
  *   （downloadQueue、ipc/{download,history,cloudSync}、main）零改动。
+ *
+ * 同步 fs 说明：_importLegacy/损坏库重建里的 existsSync/safeReadJson/renameSync
+ * 只在 history.init（app.whenReady 启动早期）执行一次，属启动期例外；
+ * 运行期判活一律 findDownloadedAsync（P2-9 守卫钉死，findDownloaded 同步版
+ * 仅保留给旧公开契约与单测语义基准，主进程生产调用方不得使用）。
  */
 
 const fs = require('fs');
@@ -69,10 +77,81 @@ let _db = null;
 let _userDataPath = null;
 let _count = 0; // history 行数缓存（避免每次 add 都全表 count）
 let _volatile = false; // 当前句柄是内存库（本次会话不落盘），见 _openDb
+let _txDepth = 0; // 事务嵌套深度（0 = 不在事务内，>0 用 SAVEPOINT）
+/** 按连接缓存的预编译语句：同一 SQL 不重复 prepare，换连接时整体清空 */
+const _stmts = new Map();
 
 /** 主键归一：数字/字符串 id 视为同一条（B 站 id 可能是数字） */
 function _keyId(id) {
   return id == null ? '' : String(id);
+}
+
+/** 取当前连接上缓存的预编译语句（首次出现时 prepare） */
+function _stmt(sql) {
+  let s = _stmts.get(sql);
+  if (!s) {
+    s = _db.prepare(sql);
+    _stmts.set(sql, s);
+  }
+  return s;
+}
+
+/**
+ * 在单个 SQLite 事务内执行写操作；嵌套调用降级为 SAVEPOINT。
+ *
+ * 默认 synchronous=FULL 且逐语句 autocommit 时，每条写语句都会同步 fsync；
+ * add()/importEntries() 一次要执行多条语句，不包事务就会在主进程 UI 线程上
+ * 阻塞数十到数百毫秒（批量导入可达数十秒）。统一走这里后一次事务只提交一次。
+ */
+function _tx(fn) {
+  const db = _db;
+  const depth = _txDepth;
+  const sp = `hist_sp_${depth}`;
+  if (depth === 0) db.exec('BEGIN IMMEDIATE');
+  else db.exec(`SAVEPOINT ${sp}`);
+  _txDepth = depth + 1;
+  let ok = false;
+  try {
+    const result = fn();
+    ok = true;
+    return result;
+  } finally {
+    _txDepth = depth;
+    if (ok) {
+      if (depth === 0) db.exec('COMMIT');
+      else db.exec(`RELEASE SAVEPOINT ${sp}`);
+    } else {
+      try {
+        if (depth === 0) db.exec('ROLLBACK');
+        else {
+          db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+          db.exec(`RELEASE SAVEPOINT ${sp}`);
+        }
+      } catch (_e) { /* 回滚失败保留原始异常 */ }
+    }
+  }
+}
+
+/** 写事务包装：回滚后把 _count 与库内实际行数重新对齐，再抛出原始错误 */
+function _writeTx(fn) {
+  try {
+    return _tx(fn);
+  } catch (e) {
+    if (_db) {
+      try { _count = Number(_stmt('SELECT count(*) AS c FROM history').get().c); } catch (_e) { /* best effort */ }
+    }
+    throw e;
+  }
+}
+
+/** 关闭当前连接并清空依赖它的缓存（语句句柄与事务深度都绑定连接） */
+function _closeDb() {
+  _stmts.clear();
+  _txDepth = 0;
+  if (_db) {
+    try { _db.close(); } catch (_e) { /* 已关闭 */ }
+    _db = null;
+  }
 }
 
 function _migrate(db) {
@@ -96,12 +175,29 @@ function _openDb(file) {
   _volatile = (file === ':memory:');
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL');
+  // WAL 模式官方推荐 synchronous=NORMAL：提交不再逐条 fsync（进程崩溃不丢已提交
+  // 事务；掉电极端情况最多回退到上一个 checkpoint，退出路径 flush() 会做收敛）。
+  // 默认 FULL + 每条语句 autocommit 会让一次 add 在主进程 UI 线程上阻塞上百毫秒。
+  db.exec('PRAGMA synchronous = NORMAL');
   db.exec('PRAGMA busy_timeout = 2000');
-  // 读取当前 schema 版本，若需要迁移则先做 WAL checkpoint + 升级前备份
+  // 关闭 SQLite 的自动 checkpoint（默认 1000 页 ≈ 4MB）。
+  //
+  // 实测：默认阈值下每 ~140 次 add 会在 COMMIT 时同步做一次 checkpoint，
+  // WAL 回写 + fsync 在主进程 UI 线程上造成 270–290ms 的周期尖峰
+  // （400 次 add 总耗时 639ms，其中 3 次尖峰占 560ms）。阈值调小只会让尖峰
+  // 更频繁（100 页时 400 次 add 56 次 ≥100ms 尖峰），调大则单次尖峰更长。
+  // 关闭后 400 次 add 只需 27ms、无尖峰；代价是 WAL 在会话内累积（约 30KB/条），
+  // 由退出路径 flush()（main/index.js）与云同步导入后的 flush() 做 TRUNCATE 收敛，
+  // 异常退出残留的 WAL 在下次打开时于此处一次清掉（SQLite 自愈读取，不丢数据）。
+  if (!_volatile) db.exec('PRAGMA wal_autocheckpoint = 0');
+  // 打开时收敛上次异常退出残留的 WAL；正常退出已由 flush() TRUNCATE，这里几乎零成本。
+  if (!_volatile) {
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_e) { void _e; /* best effort */ }
+  }
+  // 读取当前 schema 版本，若需要迁移则先做升级前备份
   const row = db.prepare('PRAGMA user_version').get();
   const currentVersion = Number(row && row.user_version) || 0;
   if (currentVersion < SCHEMA_VERSION) {
-    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_e) { void _e; /* best effort */ }
     _migrate(db);
     // 迁移完成后异步备份，避免在扫描等 UI 线程路径中出现同步 fs 调用
     setImmediate(() => _backupHistoryDb(db, file));
@@ -136,12 +232,12 @@ function _rowOf(entry) {
   ];
 }
 
-function _syncAsset(db, kid, ks, entry) {
+function _syncAsset(kid, ks, entry) {
   if (entry.status === 'done' && entry.savePath) {
-    db.prepare('INSERT OR REPLACE INTO assets(key_id, key_source, save_path, finished_at) VALUES (?, ?, ?, ?)')
+    _stmt('INSERT OR REPLACE INTO assets(key_id, key_source, save_path, finished_at) VALUES (?, ?, ?, ?)')
       .run(kid, ks, String(entry.savePath), Number(entry.finishedAt) || 0);
   } else {
-    db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(kid, ks);
+    _stmt('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(kid, ks);
   }
 }
 
@@ -192,7 +288,7 @@ function _importLegacy(db, jsonPath) {
         seq -= 1;
         const row = _rowOf(entry);
         ins.run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], seq, row[8]);
-        _syncAsset(db, row[0], row[1], entry);
+        _syncAsset(row[0], row[1], entry);
       }
       db.exec('COMMIT');
     } catch (e) {
@@ -245,14 +341,11 @@ function _ensure() {
   } else {
     _importLegacy(_db, path.join(_userDataPath, 'history.json'));
   }
-  _count = Number(_db.prepare('SELECT count(*) AS c FROM history').get().c);
+  _count = Number(_stmt('SELECT count(*) AS c FROM history').get().c);
 }
 
 function init(userDataPath) {
-  if (_db) {
-    try { _db.close(); } catch (_e) { /* 已关闭 */ }
-    _db = null;
-  }
+  _closeDb();
   _userDataPath = userDataPath;
   _ensure();
 }
@@ -260,9 +353,9 @@ function init(userDataPath) {
 /** 淘汰超出上限的最旧展示记录（assets 去重索引不淘汰） */
 function _trim() {
   if (_count <= MAX_ENTRIES) return;
-  const cutoff = _db.prepare('SELECT seq FROM history ORDER BY seq DESC LIMIT 1 OFFSET ?').get(MAX_ENTRIES - 1);
+  const cutoff = _stmt('SELECT seq FROM history ORDER BY seq DESC LIMIT 1 OFFSET ?').get(MAX_ENTRIES - 1);
   if (!cutoff) return;
-  const r = _db.prepare('DELETE FROM history WHERE seq < ?').run(cutoff.seq);
+  const r = _stmt('DELETE FROM history WHERE seq < ?').run(cutoff.seq);
   _count -= r.changes;
 }
 
@@ -296,25 +389,24 @@ function add(entry) {
   const kid = _keyId(entry.id);
   const ks = String(entry.source ?? '');
 
-  const existing = _db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
-  const prev = existing ? _parseEntry(existing.data) : null;
-  // 坏行按「没有旧内容」处理：新写入的数据仍然完整，不因一条旧坏行阻断。
-  const merged = prev ? { ...prev, ...entry } : { ...entry };
-  const row = _rowOf(merged);
+  _writeTx(() => {
+    const existing = _stmt('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
+    const prev = existing ? _parseEntry(existing.data) : null;
+    // 坏行按「没有旧内容」处理：新写入的数据仍然完整，不因一条旧坏行阻断。
+    const merged = prev ? { ...prev, ...entry } : { ...entry };
+    const row = _rowOf(merged);
 
-  if (existing) {
-    _db.prepare(`
-      UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?
-    `).run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
-  } else {
-    _db.prepare(`
-      INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, data)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(...row);
-    _count += 1;
-  }
-  _syncAsset(_db, kid, ks, merged);
-  _trim();
+    if (existing) {
+      _stmt('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?')
+        .run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
+    } else {
+      _stmt('INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(...row);
+      _count += 1;
+    }
+    _syncAsset(kid, ks, merged);
+    _trim();
+  });
 }
 
 /** LIKE 模式串：转义 % _ \，其余按字面（与旧版 JS includes 语义对齐） */
@@ -335,12 +427,12 @@ function _likePattern(keyword) {
 function findDownloaded(id, source) {
   const hit = _findDownloadedRow(id, source);
   if (!hit) return null;
-  // P2-9：这里原本是 fs.existsSync。逐首同步判活放进批量循环（批量入队、订阅轮询）
-  // 后，网络盘/离线 NAS 上一次 stat 可达数十毫秒，几百首批量时窗口直接卡住 ——
-  // 而仓库自己的规矩就写在 src/main/ipc/history.js:14：「主进程即 UI 线程：判活必须
-  // 异步 stat」。批量路径请改用 findDownloadedAsync。
+  // P2-9：这里原本是 fs.existsSync。逐首同步判活放进批量循环后，网络盘/离线 NAS
+  // 上一次 stat 可达数十毫秒，几百首批量时窗口直接卡住。因此本同步版仅保留给
+  // 旧公开契约与单测语义基准；主进程生产调用方一律用 findDownloadedAsync
+  // （test/history-async-and-corrupt.test.js 的守卫钉死入队/取流路径不得调用本函数）。
   if (!hit.asset.save_path || !fs.existsSync(hit.asset.save_path)) {
-    _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
+    _writeTx(() => { _stmt('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks); });
     return null;
   }
   const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
@@ -356,8 +448,9 @@ function findDownloaded(id, source) {
  * 异步版 findDownloaded（批量路径用这个）。
  *
  * 与同步版语义完全一致，只把「文件还在吗」换成 fsa.exists —— 同样的自愈逻辑
- * （文件已不在 ⇒ 回收 assets 行，让徽标与去重随之失效）。SQLite 侧同步查询保留：
- * 那是内存内的库，不占事件循环。
+ * （文件已不在 ⇒ 回收 assets 行，让徽标与去重随之失效）。
+ * SQLite 侧仍是同步单行索引查询（耗时极低，批量路径也不在此放大查询量）；
+ * 磁盘库的同步调用同样占用事件循环，不是"内存库不占事件循环"。
  * @returns {Promise<Object|null>}
  */
 async function findDownloadedAsync(id, source) {
@@ -365,7 +458,7 @@ async function findDownloadedAsync(id, source) {
   if (!hit) return null;
   const fsa = require('./fsAsync');
   if (!hit.asset.save_path || !(await fsa.exists(hit.asset.save_path))) {
-    _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
+    _writeTx(() => { _stmt('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks); });
     return null;
   }
   const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
@@ -376,15 +469,15 @@ async function findDownloadedAsync(id, source) {
   };
 }
 
-/** 两版共用的查库部分（同步 SQLite 查询，不碰事件循环） */
+/** 两版共用的查库部分（同步 SQLite 单行索引查询，耗时极低；不要在此放大批量查询） */
 function _findDownloadedRow(id, source) {
   if (id == null || id === '' || !source) return null;
   _ensure();
   const kid = _keyId(id);
   const ks = String(source);
-  const asset = _db.prepare('SELECT save_path, finished_at FROM assets WHERE key_id = ? AND key_source = ?').get(kid, ks);
+  const asset = _stmt('SELECT save_path, finished_at FROM assets WHERE key_id = ? AND key_source = ?').get(kid, ks);
   if (!asset) return null;
-  const hist = _db.prepare('SELECT data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
+  const hist = _stmt('SELECT data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
   return { kid, ks, asset, hist };
 }
 
@@ -411,9 +504,8 @@ function query(opts = {}) {
   const { limit = 50, offset = 0 } = opts;
   const { ws, params } = _where(opts);
   const orderBy = resolveSortOrder(opts.sort);
-  const total = _db.prepare(`SELECT count(*) AS c FROM history${ws}`).get(...params).c;
-  const rows = _db
-    .prepare(`SELECT data FROM history${ws} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
+  const total = _stmt(`SELECT count(*) AS c FROM history${ws}`).get(...params).c;
+  const rows = _stmt(`SELECT data FROM history${ws} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
     .all(...params, Number(limit) || 50, Number(offset) || 0);
   return { items: rows.map(r => _parseEntry(r.data)).filter(Boolean), total };
 }
@@ -423,13 +515,13 @@ function query(opts = {}) {
  */
 function stats() {
   _ensure();
-  const { total } = _db.prepare('SELECT count(*) AS total FROM history').get();
+  const { total } = _stmt('SELECT count(*) AS total FROM history').get();
   const byStatus = {};
-  for (const r of _db.prepare('SELECT status, count(*) AS c, sum(json_extract(data, \'$.size\')) AS s FROM history GROUP BY status').all()) {
+  for (const r of _stmt('SELECT status, count(*) AS c, sum(json_extract(data, \'$.size\')) AS s FROM history GROUP BY status').all()) {
     byStatus[r.status] = { count: r.c, size: r.s || 0 };
   }
   const bySource = {};
-  for (const r of _db.prepare('SELECT key_source AS source, status, count(*) AS c FROM history GROUP BY key_source, status').all()) {
+  for (const r of _stmt('SELECT key_source AS source, status, count(*) AS c FROM history GROUP BY key_source, status').all()) {
     if (!bySource[r.source]) bySource[r.source] = {};
     bySource[r.source][r.status] = r.c;
   }
@@ -452,7 +544,6 @@ function importEntries(entries) {
   _ensure();
   if (!Array.isArray(entries)) return 0;
   const valid = entries.filter(e => e && typeof e === 'object' && (e.id || e.title));
-  let added = 0;
   // P2-5（2026-10-13 复审）：导入的新条目必须排在**当前最大 seq 之后**。
   //
   // 旧实现取 min(seq) 再往下递减，把导入条目放到最旧的一侧；而 _trim() 按
@@ -462,39 +553,47 @@ function importEntries(entries) {
   //
   // 顺带一个好处：sqlite 的 AUTOINCREMENT 只增不减，显式写入比当前最大值还大
   // 的 seq 之后，后续正常 add() 的自增值仍然稳定大于所有导入条目。
-  const maxRow = _db.prepare('SELECT max(seq) AS m FROM history').get();
-  let above = (maxRow && Number(maxRow.m)) || 0;
-  const sel = _db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?');
-  for (const e of valid) {
-    const kid = _keyId(e.id);
-    const ks = String(e.source ?? '');
-    const existing = sel.get(kid, ks);
-    if (existing) {
-      const prev = _parseEntry(existing.data);
-      const merged = prev ? { ...prev, ...e } : { ...e };
-      const row = _rowOf(merged);
-      _db.prepare('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?')
-        .run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
-      _syncAsset(_db, kid, ks, merged);
-    } else {
-      above += 1;
-      const row = _rowOf(e);
-      _db.prepare(`
-        INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, seq, data)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], above, row[8]);
-      _syncAsset(_db, kid, ks, e);
-      _count += 1;
-      added += 1;
+  if (!valid.length) return 0;
+  // 整批导入放进单个事务：逐条 autocommit 时 300 条就要 38 秒，且中途失败会留下
+  // 半截导入结果；包事务后要么整批成功，要么全部回滚。
+  return _writeTx(() => {
+    let added = 0;
+    const maxRow = _stmt('SELECT max(seq) AS m FROM history').get();
+    let above = (maxRow && Number(maxRow.m)) || 0;
+    const sel = _stmt('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?');
+    const upd = _stmt('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?');
+    const ins = _stmt('INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, seq, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const e of valid) {
+      const kid = _keyId(e.id);
+      const ks = String(e.source ?? '');
+      const existing = sel.get(kid, ks);
+      if (existing) {
+        const prev = _parseEntry(existing.data);
+        const merged = prev ? { ...prev, ...e } : { ...e };
+        const row = _rowOf(merged);
+        upd.run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
+        _syncAsset(kid, ks, merged);
+      } else {
+        above += 1;
+        const row = _rowOf(e);
+        ins.run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], above, row[8]);
+        _syncAsset(kid, ks, e);
+        _count += 1;
+        added += 1;
+      }
     }
-  }
-  // 先裁剪再报数：added 必须等于「导入后真的还在库里」的条数。
-  // 上限淘汰掉的是本机最旧的条目（不是刚导入的），所以这里只可能裁掉旧数据。
-  _trim();
-  return added;
+    // 先裁剪再报数：added 必须等于「导入后真的还在库里」的条数。
+    // 上限淘汰掉的是本机最旧的条目（不是刚导入的），所以这里只可能裁掉旧数据。
+    _trim();
+    return added;
+  });
 }
 
-/** WAL 落盘检查点（SQLite 每条写已即时提交，此处仅收敛 -wal 文件；退出时调用） */
+/**
+ * WAL 落盘检查点（SQLite 每条写已即时提交，此处仅收敛 -wal 文件）。
+ * 自动 checkpoint 已关闭（见 _openDb），退出前必须调用本方法把 WAL 截断；
+ * 云同步导入后也会立即调用。正常会话内 WAL 约 30KB/条，异常退出由下次打开收敛。
+ */
 function flush() {
   if (!_db) return;
   try { _db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (e) { logger.warn('[history] checkpoint 失败:', e.message); }
@@ -503,9 +602,11 @@ function flush() {
 /** 清空历史与去重索引 */
 function clear() {
   _ensure();
-  _db.exec('DELETE FROM history');
-  _db.exec('DELETE FROM assets');
-  _count = 0;
+  _writeTx(() => {
+    _db.exec('DELETE FROM history');
+    _db.exec('DELETE FROM assets');
+    _count = 0;
+  });
 }
 
 /**
@@ -518,16 +619,18 @@ function clear() {
 function remove(entries) {
   _ensure();
   if (!Array.isArray(entries) || !entries.length) return 0;
-  const del = _db.prepare('DELETE FROM history WHERE key_id = ? AND key_source = ?');
-  let removed = 0;
-  for (const e of entries) {
-    if (!e || typeof e !== 'object') continue;
-    const kid = _keyId(e.id);
-    if (!kid) continue;
-    removed += del.run(kid, String(e.source ?? '')).changes;
-  }
-  _count = Math.max(0, _count - removed);
-  return removed;
+  return _writeTx(() => {
+    const del = _stmt('DELETE FROM history WHERE key_id = ? AND key_source = ?');
+    let removed = 0;
+    for (const e of entries) {
+      if (!e || typeof e !== 'object') continue;
+      const kid = _keyId(e.id);
+      if (!kid) continue;
+      removed += del.run(kid, String(e.source ?? '')).changes;
+    }
+    _count = Math.max(0, _count - removed);
+    return removed;
+  });
 }
 
 /**
@@ -548,27 +651,29 @@ function relinkPath(oldPath, newPath) {
   const nocase = process.platform === 'win32' ? ' COLLATE NOCASE' : '';
   const param = process.platform === 'win32' ? like.toLowerCase() : like;
 
-  const rows = _db.prepare(
-    `SELECT seq, key_id, key_source, data FROM history WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`,
-  ).all(param);
-  const upd = _db.prepare('UPDATE history SET save_path=?, data=? WHERE seq=?');
-  let changed = 0;
-  for (const r of rows) {
-    let entry = null;
-    try { entry = JSON.parse(r.data); } catch (_e) { /* 坏 data：只改列，保住徽标 */ }
-    if (entry) {
-      for (const f of ['savePath', 'filePath']) {
-        if (pathsEqual(entry[f], oldPath)) entry[f] = newPath;
+  return _writeTx(() => {
+    const rows = _stmt(
+      `SELECT seq, key_id, key_source, data FROM history WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`,
+    ).all(param);
+    const upd = _stmt('UPDATE history SET save_path=?, data=? WHERE seq=?');
+    let changed = 0;
+    for (const r of rows) {
+      let entry = null;
+      try { entry = JSON.parse(r.data); } catch (_e) { /* 坏 data：只改列，保住徽标 */ }
+      if (entry) {
+        for (const f of ['savePath', 'filePath']) {
+          if (pathsEqual(entry[f], oldPath)) entry[f] = newPath;
+        }
       }
+      upd.run(newPath, entry ? JSON.stringify(entry) : r.data, r.seq);
+      if (entry) _syncAsset(r.key_id, r.key_source, entry);
+      changed += 1;
     }
-    upd.run(newPath, entry ? JSON.stringify(entry) : r.data, r.seq);
-    if (entry) _syncAsset(_db, r.key_id, r.key_source, entry);
-    changed += 1;
-  }
-  // 展示行已被 _trim 淘汰、只剩去重索引的孤儿：单独扫一遍 assets
-  _db.prepare(`UPDATE assets SET save_path=? WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`)
-    .run(newPath, param);
-  return changed;
+    // 展示行已被 _trim 淘汰、只剩去重索引的孤儿：单独扫一遍 assets
+    _stmt(`UPDATE assets SET save_path=? WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`)
+      .run(newPath, param);
+    return changed;
+  });
 }
 
 /**
@@ -582,7 +687,7 @@ function relinkPath(oldPath, newPath) {
  */
 function donePathRefs() {
   _ensure();
-  const rows = _db.prepare(
+  const rows = _stmt(
     "SELECT key_id, key_source, title, artist, save_path FROM history WHERE status = 'done' AND save_path <> ''",
   ).all();
   return rows.map(r => ({
@@ -591,10 +696,7 @@ function donePathRefs() {
 }
 
 function destroy() {
-  if (_db) {
-    try { _db.close(); } catch (_e) { /* 已关闭 */ }
-    _db = null;
-  }
+  _closeDb();
   _userDataPath = null;
   _count = 0;
 }

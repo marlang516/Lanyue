@@ -23,6 +23,9 @@ const EXPECTED = [
   'src/main/downloadQueue/scheduler.js',
   'src/utils/logger.js',
   'src/utils/redact.js',
+  'src/utils/prefs.js',
+  'src/utils/atomicFile.js',
+  'src/utils/secretStore.js',
 ];
 
 test('tsconfig.strict-batch2.json 清单只增不减（且扩展到 batch1 的编译选项）', () => {

@@ -352,6 +352,8 @@ test('persistQueue: 防抖合并写入（500ms 内多次调用只写一次）', 
     engine.persistQueue();
     await new Promise((r) => setTimeout(r, 700));
     const fp = path.join(dir, 'queue.json');
+    // 防抖到点后触发的是异步原子写（主进程即 UI 线程）：等写链落盘再读
+    await waitFor(() => fs.existsSync(fp), { timeout: 5000 });
     assert.ok(fs.existsSync(fp), '应写入 queue.json');
     const data = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.strictEqual(data.length, 1);
@@ -497,7 +499,9 @@ test('淘汰：done 超过 200 时保留最新 200（最旧的被删）', async 
     }
     engine.persistQueue();
     await new Promise((r) => setTimeout(r, 700));
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp), { timeout: 5000 });
+    const saved = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.strictEqual(saved.length, 200, `应淘汰到 200，实际 ${saved.length}`);
     assert.strictEqual(saved[0].id, '5', '应淘汰最旧的 5 条');
     assert.strictEqual(saved[saved.length - 1].id, '204', '应保留最新');
@@ -515,7 +519,9 @@ test('淘汰：不误删 pending/error 任务', async () => {
     q.push({ id: 'e1', source: 'q', title: 'error', taskId: 'e', status: 'error' });
     engine.persistQueue();
     await new Promise((r) => setTimeout(r, 700));
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp), { timeout: 5000 });
+    const saved = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.ok(saved.some(s => s.id === 'p1'), 'pending 不应被淘汰');
     assert.ok(saved.some(s => s.id === 'e1'), 'error 不应被淘汰');
     assert.strictEqual(saved.filter(s => s.status === 'done').length, 200);
@@ -804,7 +810,10 @@ test('done 淘汰：trim 之后必须补推队列快照，UI 与磁盘不得脱�
     const last = snapshots[snapshots.length - 1];
     assert.ok(last, 'trim 发生后必须补推 queue-updated，否则 UI 与磁盘脱节');
     assert.strictEqual(last.length, cap, '补推的快照必须是淘汰后的队列');
-    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    // 运行期落盘是异步原子写（主进程即 UI 线程）：等写链落盘再读
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp));
+    const onDisk = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.strictEqual(onDisk.length, cap, '磁盘与 UI 必须一致');
   } finally { restore(); }
 });
@@ -824,8 +833,11 @@ test('持久化：任务 done 后 queue.json 立即可读（绕过防抖）', as
     engine.getQueue().push(dlItem('1', 'netease'));
     await engine.processQueue();
     await waitFor(() => engine.getQueue()[0].status === 'done');
-    // 不 sleep 500ms、不调 dispose —— 终态必须已经落盘
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    // 不 sleep 500ms、不调 dispose —— 终态应立即触发异步写链；
+    // 450ms 内落盘才算绕过 500ms 防抖（等写链完成，但不等防抖定时器）
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp), { timeout: 450 });
+    const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.strictEqual(raw[0].status, 'done');
     assert.strictEqual(raw[0].taskId, 'task-netease-1');
   } finally { restore(); }
@@ -839,7 +851,10 @@ test('持久化：任务 error 后 queue.json 立即可读', async () => {
     engine.getQueue().push(dlItem('2', 'qq'));
     await engine.processQueue();
     await waitFor(() => engine.getQueue()[0].status === 'error');
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    // 同 done：终态绕过 500ms 防抖，异步写链须在防抖窗口之前落盘
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp), { timeout: 450 });
+    const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.strictEqual(raw[0].status, 'error');
   } finally { restore(); }
 });
@@ -1253,7 +1268,10 @@ test('状态机收敛：迁移审计字段不外溢到队列条目与 queue.json
     // 队列条目会整条落盘并推给渲染层 —— 外溢等于悄悄改持久化/ IPC 负载形态。
     assert.ok(!('_lastTransition' in song), '队列条目不应携带 _lastTransition');
     assert.ok(!('_transitionHistory' in song), '队列条目不应携带 _transitionHistory');
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'));
+    // 运行期落盘是异步原子写：等写链落盘再读
+    const fp = path.join(dir, 'queue.json');
+    await waitFor(() => fs.existsSync(fp));
+    const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
     assert.ok(!('_lastTransition' in raw[0]), 'queue.json 不应出现 _lastTransition');
   } finally { restore(); }
 });

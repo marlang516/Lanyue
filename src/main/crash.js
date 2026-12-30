@@ -36,7 +36,9 @@ function initCrashReporter(app, logger) {
   let dumpsDir = '';
   try {
     dumpsDir = path.join(app.getPath('userData'), 'CrashDumps');
-    // setPath 要求目录已存在，否则抛错；recursive 幂等，已存在时无副作用
+    // setPath 要求目录已存在，否则抛错；recursive 幂等，已存在时无副作用。
+    // 同步建目录属 CONTRIBUTING 启动早期例外：本函数在 app ready 之前调用，
+    // 事件循环尚未运转，且失败会降级到默认转储目录。
     fs.mkdirSync(dumpsDir, { recursive: true });
     // crashDumps 是 Electron 认可的路径名；必须在 crashReporter.start 之前设置
     app.setPath('crashDumps', dumpsDir);

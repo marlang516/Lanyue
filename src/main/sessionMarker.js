@@ -84,6 +84,8 @@ function sanitizeState(raw) {
 
 /**
  * 读取状态文件；不存在 / 损坏 / 不可读都返回空状态（不抛）。
+ * 同步端口只服务启动 beginSession / 退出 markCleanExit（CONTRIBUTING 启动/退出例外）；
+ * 运行期（诊断包 IPC）一律走下方 readStateAsync/readSummaryAsync。
  * @param {{readFileSync: Function}} fsPort
  * @param {string} filePath
  * @returns {SessionState}
@@ -97,7 +99,10 @@ function readState(fsPort, filePath) {
   }
 }
 
-/** 尽力写入（先写 tmp 再 rename，避免半个 JSON）；失败静默 */
+/**
+ * 尽力写入（先写 tmp 再 rename，避免半个 JSON）；失败静默。
+ * 同步端口与 readState 成对，仅启动/退出路径调用。
+ */
 function writeState(fsPort, filePath, state) {
   const tmp = `${filePath}.tmp`;
   try {
@@ -152,12 +157,28 @@ function markCleanExit(fsPort, filePath, nowIso) {
 }
 
 /**
- * 诊断包用的只读摘要：不含路径，只给计数与时间。
- * @param {{readFileSync: Function}} fsPort
+ * 异步读状态：运行期路径（诊断包导出）用这个；同步 `readState` 只服务启动/退出。
+ * 主进程即 UI 线程 —— 诊断包是 IPC 触发的运行期路径，不得同步触盘。
+ * @param {{readFile: Function}} fsPort 异步 fs 端口（如 fs.promises）
+ * @param {string} filePath
+ * @returns {Promise<SessionState>}
+ */
+async function readStateAsync(fsPort, filePath) {
+  try {
+    const text = await fsPort.readFile(filePath, 'utf8');
+    return sanitizeState(JSON.parse(String(text)));
+  } catch (_e) {
+    return emptyState();
+  }
+}
+
+/**
+ * 诊断包用的只读摘要（异步版）：不含路径，只给计数与时间。
+ * @param {{readFile: Function}} fsPort
  * @param {string} filePath
  */
-function readSummary(fsPort, filePath) {
-  const s = readState(fsPort, filePath);
+async function readSummaryAsync(fsPort, filePath) {
+  const s = await readStateAsync(fsPort, filePath);
   // 键名刻意避开 session 字样：diagnosticsBundle 的敏感键正则含 session，
   // 会被整体抹成 [redacted]，而启动次数恰恰是排障需要的非敏感计数。
   return {
@@ -169,38 +190,38 @@ function readSummary(fsPort, filePath) {
 }
 
 /**
- * 列出崩溃转储（只给文件名/大小/时间，不给绝对路径）。
- * @param {{readdirSync: Function, statSync: Function}} fsPort
+ * 列出崩溃转储（异步版；只给文件名/大小/时间，不给绝对路径）。
+ * @param {{readdir: Function, stat: Function}} fsPort
  * @param {string} dumpsDir
  * @param {number} [limit]
- * @returns {{total:number, dumps:Array<{name:string,size:number,mtime:string}>}}
+ * @returns {Promise<{total:number, dumps:Array<{name:string,size:number,mtime:string|null}>}>}
  */
-function listCrashDumps(fsPort, dumpsDir, limit = MAX_DUMPS_IN_SUMMARY) {
+async function listCrashDumpsAsync(fsPort, dumpsDir, limit = MAX_DUMPS_IN_SUMMARY) {
   // Crashpad 不把 .dmp 放在顶层：实际结构是 CrashDumps/reports/<uuid>.dmp，
   // 顶层只有 metadata / settings.dat / attachments。因此必须递归（限深 3 层）。
   /** @type {string[]} */
   const files = [];
-  const walk = (dir, depth) => {
+  const walk = async (dir, depth) => {
     if (depth > 3) return;
     let entries = [];
     try {
-      entries = fsPort.readdirSync(dir, { withFileTypes: true });
+      entries = await fsPort.readdir(dir, { withFileTypes: true });
     } catch (_e) {
       return;
     }
     for (const entry of entries) {
       const abs = `${dir}/${entry.name}`;
       const isDir = typeof entry.isDirectory === 'function' ? entry.isDirectory() : false;
-      if (isDir) walk(abs, depth + 1);
+      if (isDir) await walk(abs, depth + 1);
       else if (/\.(dmp|meta)$/i.test(String(entry.name))) files.push(abs);
     }
   };
-  walk(dumpsDir, 0);
+  await walk(dumpsDir, 0);
 
   const items = [];
   for (const abs of files) {
     try {
-      const st = fsPort.statSync(abs);
+      const st = await fsPort.stat(abs);
       items.push({
         name: abs.slice(dumpsDir.length).replace(/^[\\/]+/, ''),
         size: asCount(st && st.size),
@@ -220,6 +241,6 @@ module.exports = {
   readState,
   beginSession,
   markCleanExit,
-  readSummary,
-  listCrashDumps,
+  readSummaryAsync,
+  listCrashDumpsAsync,
 };

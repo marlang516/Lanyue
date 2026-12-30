@@ -8,20 +8,26 @@
  * - clear() 语义不变；saveAll() 兼容外部直接调用
  *
  * 关于同步 IO（有意保留的例外，勿当作遗漏）：
- *   本模块只在「首次加载」读一次 cookies.json、在 set 时写一次，文件很小，
- *   之后 get() 全程走内存缓存。改成异步会把 get() 变成 Promise，
- *   而 api 层各平台（netease/qq/kugou/kuwo）拼请求头时都要同步取 cookie，
- *   等于要求整个取流链路异步化——收益极小、回归面极大。故保留同步实现。
+ *   - get() 必须同步：api 层各平台拼请求头时都要同步取 cookie，改成异步
+ *     会把整条取流链路变成 Promise；首次加载由 app.whenReady 早期的
+ *     setCookieStore(cookieStore)→store.get('qq') 触发，属启动期例外，
+ *     之后 get() 全程命中内存缓存，不再触盘；
+ *   - 运行期写入（set/clear）走 atomicWriteJsonAsync 串行写链，不再同步写盘。
+ *   因此唯一保留的同步 fs 是启动期首次读取 cookies.json。
  */
 
 const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
 const secret = require('./secretStore');
+const { atomicWriteJsonAsync } = require('./atomicFile');
 
 let _userDataPath = null;
 // 内存缓存：null = 未加载；Object = 已加载
 let _cache = null;
+/** 运行期异步写串行链（避免连续 set 并写同一个 .tmp）
+ * @type {Promise<boolean>} */
+let _writeChain = Promise.resolve(true);
 
 function init(userDataPath) {
   _userDataPath = userDataPath;
@@ -42,10 +48,11 @@ function _ensureLoaded() {
   if (_cache !== null) return;
   try {
     const fp = getFilePath();
-    if (!fp || !fs.existsSync(fp)) {
+    if (!fp) {
       _cache = {};
       return;
     }
+    // 启动期首次读取（见文件头）：ENOENT 走空对象，不告警
     const raw = fs.readFileSync(fp, 'utf8');
     if (!raw.trim()) {
       _cache = {};
@@ -70,27 +77,30 @@ function _ensureLoaded() {
           }
         }
       }
-      if (upgraded) _persist();
+      if (upgraded) void _persist();
     }
   } catch (e) {
-    logger.warn('[cookieStore] 加载失败，使用空对象:', e.message);
+    if (e && e.code !== 'ENOENT') logger.warn('[cookieStore] 加载失败，使用空对象:', e.message);
     _cache = {};
   }
 }
 
-/** 同步写盘（内容已是加密形态）：tmp+rename 原子化，崩溃不留半截 JSON */
+/** 异步原子写盘（内容已是加密形态）：串行写链 + atomicWriteJsonAsync，崩溃不留半截 JSON */
 function _persist() {
-  try {
-    const fp = getFilePath();
-    if (!fp) return false;
-    const tmp = fp + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(_cache, null, 2), 'utf8');
-    fs.renameSync(tmp, fp);
-    return true;
-  } catch (e) {
-    logger.warn('[cookieStore] 写入失败:', e.message);
-    return false;
-  }
+  // 在入队时固定目标路径与快照：后续 set 或 init 改路径不会污染这次写入
+  const fp = getFilePath();
+  const snapshot = { ...(_cache || {}) };
+  _writeChain = _writeChain
+    .then(async () => {
+      if (!fp) return false;
+      await atomicWriteJsonAsync(fp, snapshot);
+      return true;
+    })
+    .catch((e) => {
+      logger.warn('[cookieStore] 写入失败:', e.message);
+      return false;
+    });
+  return _writeChain;
 }
 
 /**
@@ -116,11 +126,11 @@ function get(platform) {
  * 保存单个平台的 Cookie
  * 空字符串视为删除（避免保存空 Cookie 占位）
  *
- * @returns {boolean} 是否真的落盘成功。**false 表示拒绝保存** ——
+ * @returns {Promise<boolean>} 是否真的落盘成功。**false 表示拒绝保存** ——
  *   安全存储不可用时（secretStore 抛 SecretStorageError）宁可不存，
- *   也不把登录态明文写进 cookies.json。调用方必须检查返回值并告知用户。
+ *   也不把登录态明文写进 cookies.json。调用方必须 await 并检查返回值并告知用户。
  */
-function set(platform, cookie) {
+async function set(platform, cookie) {
   _ensureLoaded();
   if (cookie) {
     let encrypted;
@@ -134,7 +144,7 @@ function set(platform, cookie) {
   } else {
     delete _cache[platform];
   }
-  // 同步写盘（M4：落盘形态为 safeStorage 密文）
+  // 异步原子写盘（M4：落盘形态为 safeStorage 密文）；串行链保证先后不互相覆盖
   return _persist();
 }
 

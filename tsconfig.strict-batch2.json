@@ -8,6 +8,9 @@
     "src/main/downloadQueue/naming.js",
     "src/main/downloadQueue/scheduler.js",
     "src/utils/logger.js",
-    "src/utils/redact.js"
+    "src/utils/redact.js",
+    "src/utils/prefs.js",
+    "src/utils/atomicFile.js",
+    "src/utils/secretStore.js"
   ]
 }

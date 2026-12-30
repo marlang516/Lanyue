@@ -24,10 +24,19 @@
 
 const PREFIX = 'enc:v1:';
 
+/** @typedef {{mode: 'ready'|'insecure'|'unavailable', safe: any}} ProbeState */
+/** @typedef {{message: unknown}} ErrLike */
+
+/** @param {unknown} e @returns {string} */
+function _errMsg(e) {
+  return e && typeof e === 'object' && 'message' in e ? String(/** @type {ErrLike} */ (e).message) : String(e);
+}
+
 /** 本机安全存储不可用（真实用户态）时抛出的错误码，供调用方识别并给出可操作提示 */
 const ERR_SECRET_STORAGE_UNAVAILABLE = 'SECRET_STORAGE_UNAVAILABLE';
 
 class SecretStorageError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'SecretStorageError';
@@ -35,7 +44,8 @@ class SecretStorageError extends Error {
   }
 }
 
-let _probe; // undefined=未探测；否则 {mode, safe}
+/** @type {ProbeState|undefined} undefined=未探测；否则 {mode, safe} */
+let _probe;
 
 /**
  * 探测当前运行态。
@@ -80,6 +90,7 @@ function canEncrypt() {
  *   调用方必须处理（拒绝保存 + 提示用户），**不得**回退成明文写入。
  * 非 Electron 运行时（单测 / 脚本）保持明文透传的历史语义。
  */
+/** @param {string} plain @returns {string} */
 function encrypt(plain) {
   if (typeof plain !== 'string' || !plain) return plain;
   if (plain.startsWith(PREFIX)) return plain;
@@ -92,11 +103,12 @@ function encrypt(plain) {
     return PREFIX + st.safe.encryptString(plain).toString('base64');
   } catch (e) {
     // 旧实现此处静默返回明文 —— 审计 P1 的根因之一
-    throw new SecretStorageError(`凭证加密失败，拒绝明文保存: ${e.message}`);
+    throw new SecretStorageError(`凭证加密失败，拒绝明文保存: ${_errMsg(e)}`);
   }
 }
 
 /** 尝试加密；不可用时返回 null 而不是抛错（给「尽力而为」的调用方用） */
+/** @param {string} plain @returns {string|null} */
 function tryEncrypt(plain) {
   try {
     return encrypt(plain);
@@ -106,6 +118,7 @@ function tryEncrypt(plain) {
 }
 
 /** 解密存储值；非密文（历史明文）原样返回；密文解不开返回空串 */
+/** @param {string} stored @returns {string} */
 function decrypt(stored) {
   if (typeof stored !== 'string' || !stored.startsWith(PREFIX)) return stored;
   const st = _probeState();

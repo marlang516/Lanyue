@@ -23,9 +23,6 @@
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-
 // 支持「前缀 + 原始 GitHub URL」形态的镜像，实测均支持 releases 资产的 302→206 断点续传
 const MIRROR_PREFIXES = ['https://ghproxy.net/', 'https://gh.ddlc.top/'];
 
@@ -119,12 +116,24 @@ function buildReleasesPageUrl(feed) {
   return `https://github.com/${feed.owner}/${feed.repo}/releases/latest`;
 }
 
+/**
+ * 启动期注入的 app-update.yml 内容（updater.initUpdater 在启动时读一次）。
+ *
+ * 为什么不在本模块直接读盘：运行期的失败兜底 / 设置页查询手动下载入口
+ * 都可能在 UI 线程上调用，不该同步触盘；启动期读一次缓存下来，派生全走内存。
+ * 未注入（开发/冒烟包/纯单测）时为 null —— 与「读不到 yml」同一语义（fail-closed）。
+ * @type {string|null}
+ */
+let _appUpdateYml = null;
+
+/** 启动期注入 app-update.yml 文本；null/非字符串表示没有（开发/冒烟包） @param {string|null} text */
+function setAppUpdateYml(text) {
+  _appUpdateYml = typeof text === 'string' ? text : null;
+}
+
+/** 当前缓存的 app-update.yml 文本（运行期不触盘） */
 function readAppUpdateYml() {
-  try {
-    return fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
-  } catch (_e) {
-    return null;
-  }
+  return _appUpdateYml;
 }
 
 /** 打包环境返回可用镜像 feed 列表；开发环境（无 app-update.yml）返回 []，自然降级 */
@@ -166,6 +175,7 @@ module.exports = {
   UntrustedMirrorError,
   buildMirrorFeeds,
   buildReleasesPageUrl,
+  setAppUpdateYml,
   readAppUpdateYml,
   getMirrorFeeds,
   getReleasesPageUrl,

@@ -197,7 +197,8 @@ async function exportDiagnosticsFlow(ports = {}) {
     const loggedInSources = typeof p.getLoggedInSources === 'function' ? p.getLoggedInSources() : [];
     const prefsAll = typeof p.getPrefsAll === 'function' ? p.getPrefsAll() : {};
     const historyStats = typeof p.getHistoryStats === 'function' ? p.getHistoryStats() : {};
-    const crashInfo = typeof p.getCrashInfo === 'function' ? p.getCrashInfo() : {};
+    // 端口允许同步返回或 Promise（生产走异步 fs，见 main/ipc/index.js getCrashInfo）
+    const crashInfo = typeof p.getCrashInfo === 'function' ? await p.getCrashInfo() : {};
 
     const text = buildDiagnosticsText({
       generatedAt: now.toISOString(),

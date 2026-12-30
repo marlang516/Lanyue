@@ -181,6 +181,8 @@ jobs:
         run: npm run typecheck:strict-batch1
       - name: Typecheck (Strict batch 2)
         run: npm run typecheck:strict-batch2
+      - name: Typecheck (Strict batch 3)
+        run: npm run typecheck:strict-batch3
       - name: 依赖漏洞审计（显式豁免清单）
         # 与 ci.yml 同名步骤逐行相同（口径必须一致）：registry 不可达时降级为
         # warning 放行，真有漏洞仍按原退出码红灯 —— 否则一次镜像抖动就能把发版堵死。

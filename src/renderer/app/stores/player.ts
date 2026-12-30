@@ -64,6 +64,8 @@ import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick
 import { toast } from '../core/toast';
 import { t } from '../core/translate';
 import { loadFor as loadLyricsFor } from './lyrics';
+import { errorMessage, isBenignPlayError, isPowerSavePause } from '../core/playerErrors';
+import { buildPlayQueuePayload } from '../core/playQueuePayload';
 import { createOutputSync } from '../core/outputSync';
 import type { OutputSyncDeps } from '../core/outputSync';
 import { COVER_PARTICLES_PREF_KEY } from '../core/coverParticles.js';
@@ -1269,32 +1271,6 @@ async function playPreparedOrCold(
   return reqId === _reqSeq;
 }
 
-/** 从 unknown 异常里取可读文案（等价于 `(e && e.message) || 兜底`） */
-function errorMessage(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) {
-    const m = (e as { message?: unknown }).message;
-    if (typeof m === 'string') return m;
-  }
-  return '';
-}
-
-/** Chromium 在后台为省电暂停静音媒体时抛的 AbortError。 */
-function isPowerSavePause(e: unknown): boolean {
-  return /paused to save power/i.test(errorMessage(e));
-}
-
-/**
- * play() 被 pause()/换源打断时 Chromium 抛 AbortError，message 形如
- * "The play() request was interrupted by a call to pause()"。这是取流/缓冲
- * 期间的正常竞态（如加载时按暂停、快速切歌），不是真正的播放失败，
- * 不应写进 player.error 显示给用户。
- */
-function isBenignPlayError(e: unknown): boolean {
-  if (e instanceof DOMException && e.name === 'AbortError') return true;
-  const msg = errorMessage(e);
-  return !!msg && /play\(\) request was interrupted|interrupted by a call to pause|AbortError/i.test(msg);
-}
-
 export function togglePlay(): void {
   const fading = xfade.keepSide();
   if (fading) {
@@ -1857,27 +1833,7 @@ export function appendToQueue(songs: unknown): number {
 
 /** 队列持久化：主进程 save-play-queue / load-play-queue */
 export async function persistQueue(): Promise<void> {
-  await callSafe('savePlayQueue', [{
-    queue: player.queue.map((s) => {
-      const alt = s._altSource;
-      const altOk = alt && typeof alt === 'object'
-        && (alt as { source?: unknown }).source != null
-        && (alt as { id?: unknown }).id != null;
-      return {
-        id: s.id, source: s.source, title: s.title, artist: s.artist,
-        album: s.album, duration: s.duration, cover: s.cover,
-        ...(s.filePath ? { filePath: s.filePath } : {}),
-        ...(altOk ? {
-          _altSource: {
-            source: String((alt as { source?: unknown }).source),
-            id: String((alt as { id?: unknown }).id),
-          },
-        } : {}),
-      };
-    }),
-    playIdx: player.queueIdx,
-    progressSec: clampProgressSec(player.progress),
-  }], null);
+  await callSafe('savePlayQueue', [buildPlayQueuePayload(player.queue, player.queueIdx, player.progress)], null);
 }
 
 /** 启动恢复播放队列（不自动播放，只还原队列与当前项） */

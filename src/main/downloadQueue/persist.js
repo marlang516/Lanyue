@@ -7,7 +7,8 @@
  * 是 §5 步骤 3 的事，本步不动，`getQueue()` 的引用身份必须保持不变。
  *
  * 迁移内容（逐字搬运，无行为变更）：
- *   - 防抖写盘（PERSIST_DEBOUNCE_MS / queuePersistTimer）与原子写（atomicWriteJson）
+ *   - 防抖写盘（PERSIST_DEBOUNCE_MS / queuePersistTimer）与原子写（运行期走异步
+ *     atomicWriteJsonAsync + 串行写链；只有退出路径 flush 保留同步 atomicWriteJson）
  *   - 落盘前调用 queueStore.trimDoneTasks()（done 淘汰策略已随数组迁至 §5 步骤 3）
  *   - 读盘与 JSON 损坏处理（safeReadJson：损坏先备份 .bak，再从空队列恢复）
  *   - 恢复时的逐条校验（sanitizeRestoredTask / QUEUE_STATUSES）与超量截断
@@ -19,7 +20,9 @@
 const path = require('path');
 
 const defaultLogger = require('../../utils/logger');
-const { atomicWriteJson, safeReadJson } = require('../../utils/atomicFile');
+const {
+  atomicWriteJson, atomicWriteJsonAsync, safeReadJsonAsync,
+} = require('../../utils/atomicFile');
 // 队列状态迁移的唯一真相：状态集合与合法迁移表都在 downloadQueue/statemachine.js。
 // 词汇表本身来自 statemachine.STATES，这里不再手抄一遍字面量。
 const statemachine = require('./statemachine');
@@ -35,12 +38,12 @@ const PERSIST_DEBOUNCE_MS = 500;
  * 队列条目合法状态（持久化白名单，与状态机共用同一词汇表）。
  *
  * 词汇表本身来自 statemachine.STATES，本文件不再手抄一遍字面量。
- * 刻意排除 `cancelled`：状态机为「用户移除」定义了这个终态，但运行期的取消
- * 一律落 `error`（带"下载已取消"消息，UI 有对应渲染分支）；接受 `cancelled`
- * 反而会把一条渲染层不认识的条目从 queue.json 恢复出来。
+ * 刻意排除 `cancelled`（判据见 statemachine.isTerminalAbsent）：它是「用户取消 /
+ * 移除后条目被摘出队列」的静默终态，不从 queue.json 恢复；在协程内部收尾的取消
+ * 落 `error`（带「下载已取消」消息，UI 有对应渲染分支），这条留在队列里可见可重试。
  */
 const QUEUE_STATUSES = new Set(Object.values(statemachine.STATES)
-  .filter((s) => s !== statemachine.STATES.CANCELLED));
+  .filter((s) => !statemachine.isTerminalAbsent(s)));
 /**
  * 恢复时的条目数上限。纯粹防「被写坏/被伪造的 queue.json 撑爆内存」——
  * 正常用户量级远低于此值，触顶只会在日志里留一条 warn。
@@ -97,18 +100,42 @@ function createPersistence({
   logger = defaultLogger,
 } = /** @type {any} */ ({})) {
   let queuePersistTimer = null;
+  /** 运行期异步写链：串行化多次落盘，避免并发覆盖同一份 queue.json */
+  let writeChain = Promise.resolve();
 
   const QUEUE_FILE = () => path.join(userDataDir(), 'queue.json');
 
-  /** 立即整写队列文件（trim + 原子写）；异常吞掉并记日志 */
+  /** 淘汰 + 补推（同步，必须发生在 persistQueue 返回前，UI 快照依赖它） */
+  function trimAndNotify() {
+    const before = getQueue().length;
+    trimDone();
+    // 淘汰原地 splice 了活数组：不补推快照，UI 会停在淘汰前的条数，
+    // 与磁盘脱节（重启后任务「凭空消失」）。只在真删了条目时推。
+    if (getQueue().length !== before && typeof onTrim === 'function') onTrim(getQueue());
+  }
+
+  /**
+   * 运行期立即整写队列文件：异步原子写（主进程即 UI 线程，不得同步触盘）。
+   * 队列数组在真正写入时才被序列化，因此后完成的写永远反映最新队列，
+   * 不会把退出时同步 flush 写下的新内容用旧快照盖回去。
+   */
   function writeQueueNow() {
     try {
-      const before = getQueue().length;
-      trimDone();
+      trimAndNotify();
+    } catch (e) {
+      logger.warn('队列持久化失败:', e.message);
+      return;
+    }
+    writeChain = writeChain
+      .then(() => atomicWriteJsonAsync(QUEUE_FILE(), getQueue()))
+      .catch((e) => { logger.warn('队列持久化失败:', e.message); });
+  }
+
+  /** 退出路径专用同步写：app 退出后异步写可能来不及落盘（见 main/index.js flushBeforeExit） */
+  function writeQueueNowSync() {
+    try {
+      trimAndNotify();
       atomicWriteJson(QUEUE_FILE(), getQueue());
-      // 淘汰原地 splice 了活数组：不补推快照，UI 会停在淘汰前的条数，
-      // 与磁盘脱节（重启后任务「凭空消失」）。只在真删了条目时推。
-      if (getQueue().length !== before && typeof onTrim === 'function') onTrim(getQueue());
     } catch (e) {
       logger.warn('队列持久化失败:', e.message);
     }
@@ -139,7 +166,7 @@ function createPersistence({
   async function loadPersistedQueue() {
     try {
       const downloadQueue = getQueue();
-      const res = safeReadJson(QUEUE_FILE());
+      const res = await safeReadJsonAsync(QUEUE_FILE());
       if (!res.ok) {
         logger.warn('队列文件损坏，已备份为 queue.json.bak，从空队列恢复');
         return;
@@ -178,25 +205,30 @@ function createPersistence({
         logger.log(`[Queue] 从磁盘恢复 ${downloadQueue.length} 个任务`);
       }
       // 迁移只改了内存。没有 pending 时没人再触发落盘，下次启动会把
-      // queue.json 里的 downloading 再迁一次。有迁移就立刻写回。
-      if (migrated) persistQueue({ immediate: true });
+      // queue.json 里的 downloading 再迁一次。有迁移就立刻写回（await 完再返回，
+      // 调用方拿到恢复结果时磁盘已是迁移后的状态）。
+      if (migrated) {
+        try {
+          await atomicWriteJsonAsync(QUEUE_FILE(), downloadQueue);
+        } catch (e) {
+          logger.warn('队列持久化失败:', e.message);
+        }
+      }
     } catch (e) {
       logger.warn('队列加载失败:', e.message);
     }
   }
 
   /**
-   * 退出清理：立刻把当前队列落盘（与 prefs.flush 一样，不看防抖定时器还在不在）。
-   *
-   * 防抖回调里的 writeQueueNow 失败时定时器已经清掉。只在「定时器还挂着」
-   * 时才写，退出就会把那次失败的变更留在内存里。
+   * 退出清理：立刻把当前队列**同步**落盘（仅退出路径；与 prefs.flush 同理 ——
+   * app 退出后事件循环里的异步写可能来不及完成）。不看防抖定时器还在不在。
    */
   function flush() {
     if (queuePersistTimer) {
       clearTimeout(queuePersistTimer);
       queuePersistTimer = null;
     }
-    writeQueueNow();
+    writeQueueNowSync();
   }
 
   return {
