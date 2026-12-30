@@ -165,6 +165,11 @@ export function createPlayableResolver({
         return { error: humanPlayFailure(result, ownSource, translate) };
       }
       if (result.degradedLocal) {
+        // 本地同曲回退也要过格式闸门：主进程匹配可能从旧索引/契约外来源带回内核解不了的文件
+        if (isUndecodablePath(result.url)) {
+          const ext = extOf(result.url).replace(/^\./, '').toUpperCase();
+          return { error: t('local.unsupportedFormat', { ext }) };
+        }
         return { fileUrl: result.url, source: 'local', degradedLocal: true };
       }
       const playSource = result.source || ownSource || '';

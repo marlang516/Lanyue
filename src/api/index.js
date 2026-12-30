@@ -22,6 +22,7 @@ const logger = require('../utils/logger');
 const { normalizeQQCookie, detectQQCookieType, extractQQUin, extractQQMusickey } = require('../utils/cookie');
 const sourceHealth = require('../utils/sourceHealth');
 const crossSourceAggregate = require('../utils/crossSourceAggregate');
+const { isUndecodablePath } = require('../shared/audioFormats.mjs');
 
 // ── 注册平台插件（v3：registry 自动发现 platforms/ 目录）──────
 // 平台顺序与各派生清单（探针 / 换源候选 / CORS 白名单 / 链接模式 /
@@ -216,6 +217,9 @@ const resolveTrack = createResolveTrackService({
     } catch (_e) { return null; /* 索引不可读=没有可回退的本地副本 */ }
     for (const f of files) {
       if (!f || !f.filePath || !(Number(f.durationMs) > 0)) continue;
+      // 播放内核解不了的本地格式（APE/AIFF/WMA）不能作为本地回退命中：
+      // 否则既播不出来，还可能把后面真正能播的同曲（如 FLAC）挡掉。
+      if (isUndecodablePath(f.filePath)) continue;
       const hit = crossSourceAggregate.isCrossSourceSameSong(song, {
         title: f.title, artist: f.artist, duration: Number(f.durationMs),
       });

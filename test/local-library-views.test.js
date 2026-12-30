@@ -223,6 +223,25 @@ test('内核解不了的本地格式返回明确提示，可解码格式照常�
     assert.equal(opus.fileUrl, 'file://D:/a/song.opus');
     assert.equal(opus.source, 'local');
     assert.equal(calls.length, 0);
+
+    // 本地同曲回退（degradedLocal）同样过格式闸门，不能绕过上面的判定
+    const fallback = createPlayableResolver({
+      async invoke() {
+        return { url: 'file://D:/a/song.ape', source: 'local', degradedLocal: true };
+      },
+    });
+    const degraded = await fallback({ id: '9', source: 'qq', title: '晴天' }, 'standard');
+    assert.equal(degraded.error, 'T:local.unsupportedFormat:APE');
+    assert.equal(degraded.fileUrl, undefined);
+
+    const fallbackOk = createPlayableResolver({
+      async invoke() {
+        return { url: 'file://D:/a/song.opus', source: 'local', degradedLocal: true };
+      },
+    });
+    const degradedOk = await fallbackOk({ id: '10', source: 'qq', title: '晴天' }, 'standard');
+    assert.equal(degradedOk.fileUrl, 'file://D:/a/song.opus');
+    assert.equal(degradedOk.degradedLocal, true);
   } finally {
     setTranslate((key) => key);
   }
