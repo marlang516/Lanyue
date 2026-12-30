@@ -170,6 +170,10 @@ const CHANNELS = {
   'delete-file':          { invoke: MAIN, args: [['filePath', t.str(1024)]] },
   'rename-file':          { invoke: MAIN, args: [['oldPath', t.str(1024)], ['newPath', t.str(1024)]] },
   'find-content-duplicates': { invoke: MAIN, args: [['dirPath', t.str(1024)]] },
+  // 文件关联 / 拖拽导入：只读解析音频元数据并交给渲染层进队列，不开放目录写权限
+  'import-audio-files': { invoke: MAIN, args: [['paths', t.arr(200)]] },
+  // 渲染层启动时认领冷启动/运行中积压的「用揽乐打开」文件路径
+  'drain-opened-files': { invoke: MAIN },
 
   // ── 文件 / 目录 / 系统（invoke） ──────────────────
   'select-dir':       { invoke: MAIN },
@@ -262,6 +266,7 @@ const CHANNELS = {
   'play-queue-restored':   { receive: MAIN },
   'local-lrc-fetched':     { receive: MAIN },
   'local-library-changed': { receive: MAIN },
+  'open-audio-files':      { receive: MAIN },
   'sync-mini-player':      { receive: MAIN },
   'sync-desktop-lyric':    { receive: MAIN },
   'desktop-lyric-data':    { receive: ['secondary'] },
@@ -339,6 +344,8 @@ const METHODS = {
   deleteFile: 'delete-file',
   renameFile: 'rename-file',
   findContentDuplicates: 'find-content-duplicates',
+  importAudioFiles: 'import-audio-files',
+  drainOpenedFiles: 'drain-opened-files',
   // 文件
   selectDir: 'select-dir',
   getDefaultDir: 'get-default-dir',
@@ -406,6 +413,7 @@ const EVENTS = {
   onPlayQueueRestored: 'play-queue-restored',
   onLocalLrcFetched: 'local-lrc-fetched',
   onLocalLibraryChanged: 'local-library-changed',
+  onOpenAudioFiles: 'open-audio-files',
   onSyncMiniPlayer: 'sync-mini-player',
   onSyncDesktopLyric: 'sync-desktop-lyric',
   onMiniNext: 'mini-next',

@@ -4,6 +4,8 @@ import { ui, bootUi } from './stores/ui';
 import { initDownloads } from './stores/download';
 import { initOutputSync, restorePlaybackPrefs, restoreQueue } from './stores/player';
 import { loadOffset } from './stores/lyrics';
+import { initImportFiles, fileDrop } from './stores/importFiles';
+import { t } from './core/i18n';
 import AppShell from './components/shell/AppShell.vue';
 import DiscoverView from './views/DiscoverView.vue';
 import SearchView from './views/SearchView.vue';
@@ -26,6 +28,8 @@ onMounted(async () => {
   await bootUi();
   await restorePlaybackPrefs();
   await Promise.all([restoreQueue(), loadOffset()]);
+  // 文件关联/拖拽导入要在播放队列恢复完成后再认领，否则恢复会把先导入的队列覆盖掉
+  initImportFiles();
 });
 </script>
 
@@ -49,4 +53,31 @@ onMounted(async () => {
       <PlayerBar />
     </template>
   </AppShell>
+
+  <div v-if="fileDrop.active" class="drop-veil" aria-hidden="true">
+    <div class="ring">
+      <div class="hint">{{ t('drop.hint') }}</div>
+      <div class="sub">{{ t('drop.sub') }}</div>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.drop-veil {
+  position: fixed; inset: 0; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  backdrop-filter: blur(6px);
+}
+.ring {
+  padding: var(--sp-8) var(--sp-10);
+  border: 2px dashed var(--au-1);
+  border-radius: var(--r-xl);
+  background: var(--glass-3);
+  box-shadow: var(--shadow-pop);
+  text-align: center;
+}
+.hint { font-size: var(--fs-2xl); font-weight: 600; color: var(--ink); }
+.sub { margin-top: var(--sp-2); font-size: var(--fs-md); color: var(--ink-2); }
+</style>

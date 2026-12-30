@@ -17,6 +17,7 @@ function registerAllIpcHandlers(deps = {}) {
     ipcHistory, ipcPlaylist,
     ipcDownloadTemplates, ipcCloudSync, ipcMcp,
     ipcHeartbeat,
+    openFiles,
     downloadQueueEngine, libraryWatcher, downloadProgressPort,
     persistPlayQueue, loadPersistedPlayQueue,
     logger, prefs, trayMod, globalShortcuts, taskbarControls,
@@ -64,6 +65,7 @@ function registerAllIpcHandlers(deps = {}) {
   ipcCookie.register();
   // 曲库域：目录监听与投递通道显式注入（M2-T5 起不再经 context 中转）
   ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
+  require('./openFiles')({ openFiles });
   ipcPrefs.register();
   ipcCheckLocal.register();
   ipcHistory.register();

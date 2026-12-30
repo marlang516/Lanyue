@@ -42,6 +42,7 @@ function register(opts = {}) {
     fileRelink: infraRelink,
     logger: require('../../utils/logger'),
     setLibraryWatchDir,
+    importedLibrary: require('../../utils/importedLibrary'),
   });
 
   const domainMetadata = toRegister(require('./library/domain/metadata'))({
@@ -61,6 +62,7 @@ function register(opts = {}) {
     relink: infraRelink,
     logger: require('../../utils/logger'),
     trashItem: _shellTrashItem(),
+    importedLibrary: require('../../utils/importedLibrary'),
   });
 
   const domainDupScan = toRegister(require('./library/domain/dupScan'))({

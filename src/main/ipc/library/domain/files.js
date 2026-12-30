@@ -4,13 +4,20 @@
  */
 
 function register(deps) {
-  const { fs, relink, logger, trashItem } = deps;
+  const { fs, relink, logger, trashItem, importedLibrary } = deps;
 
   async function deleteFile(filePath) {
     if (!await fs.exists(filePath)) {
       return { success: false, error: '文件不存在' };
     }
     await trashItem(filePath);
+    try {
+      if (importedLibrary && typeof importedLibrary.remove === 'function') {
+        await importedLibrary.remove(filePath);
+      }
+    } catch (e) {
+      logger.warn('[delete-file] 清理导入曲库记录失败:', e.message);
+    }
     return { success: true };
   }
 

@@ -8,10 +8,24 @@
  * 4. 自动更新：GitHub Releases
  * 5. Linux/macOS 配置
  */
+const { AUDIO_EXTENSIONS } = require('../src/shared/audioExtensions');
+
 module.exports = {
   appId: 'com.musicdl.app',
   productName: 'Lanyue',
   copyright: 'Copyright © 2026 Lanyue',
+  // ── 音频文件关联：双击音频文件用揽乐打开 ─────────────
+  // Windows/Linux 由安装器写入注册表/.desktop；macOS 由 Info.plist 声明，
+  // 运行期路径经 main/openFiles.js 进入播放队列。
+  fileAssociations: AUDIO_EXTENSIONS.map((ext) => {
+    const label = ext.slice(1).toUpperCase();
+    return {
+      ext: ext.slice(1),
+      name: `Lanyue ${label} Audio`,
+      description: `${label} Audio File`,
+      role: 'Viewer',
+    };
+  }),
   directories: {
     output: 'release',
   },
