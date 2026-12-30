@@ -9,8 +9,8 @@ npm run test:property
 # 或：node --test test/property-redact-invariants.test.js
 ```
 
-范围约定：本轮只新增测试与测试辅助代码，**不修改产品逻辑**；性质测试发现的反例以
-`test.todo` 记录在 `test/property-known-defects.test.js`，并列入下方与 LANY-3 报告。
+性质测试发现的反例记录在 `test/property-known-defects.test.js`；LANY-3 先以 `test.todo`
+留证据，LANY-6 已在产品侧按根因修复并把 6 条 todo 转为通过断言。
 
 ## 1. 历史 bug → 性质测试映射
 
@@ -33,21 +33,21 @@ npm run test:property
 | 废弃偏好键清理 / 高版本快照原文件不变（1.2.0 / FR-D1） | `migratePrefs` / `migrateBackup` 任意脏输入不抛错、幂等、高版本跳过 | `test/property-data-migration.test.js` |
 | 用户可勾选不参与换源的平台 | 归一化只产生非空去空白字符串；过滤保序、不动入参、空集合原引用返回 | `test/property-fallback-policy.test.js` |
 
-## 2. 发现的反例（最小复现，已在 `test/property-known-defects.test.js` 以 todo 钉住）
+## 2. 发现并已修复的反例（最小复现已转正为 `test/property-known-defects.test.js` 回归断言）
 
-1. **`redactText` 键值形态不幂等**（文档明写「幂等」）
+1. **`redactText` 键值形态不幂等**（文档明写「幂等」）—— 已修复：`RE_PAIR` 显式识别已脱敏值 `[redacted]`，二次脱敏保持不变。
    - 最小复现：`redactText('token=abc')` → `token=[redacted]`，再过一次 → `token=[redacted]]`，之后再每次多一个 `]`（`redactValue` 对字符串同样受影响）。
    - 根因判断：`RE_PAIR` 的值字符类排除了 `}`/`]`，第二次匹配只吃到 `[redacted` 的一半，替换后补回一个 `]`。
-2. **URL 查询串里的 `pass` / `webdavPass` / `mcpToken` 泄漏**
+2. **URL 查询串里的 `pass` / `webdavPass` / `mcpToken` 泄漏** —— 已修复：查询键判定改为 `SENSITIVE_QUERY_KEYS ∪ isSensitiveKey`，与键值规则共用唯一判定。
    - 最小复现：`redactText('https://x/y?a=1&pass=SECRET&br=128')` 原样输出（`mcpToken` / `webdavPass` 同）。
    - 根因判断：查询白名单焊死在正则里，与 `isSensitiveKey` 漂移；随后 `RE_PAIR` 先把 `https:` 当作键值对吞掉整条 URL。
-3. **URL 查询串的 `cookie` 参数触发 Cookie 头规则，吞掉后续参数（过度脱敏）**
+3. **URL 查询串的 `cookie` 参数触发 Cookie 头规则，吞掉后续参数（过度脱敏）** —— 已修复：头规则排除紧跟 `?`/`&` 的查询语境。
    - 最小复现：`redactText('https://x/y?a=1&cookie=SECRET&br=128')` → `https://x/y?a=1&cookie: [redacted]`，`br=128` 丢失。
-4. **扩展名清洗后为空产出以点结尾的文件名**
+4. **扩展名清洗后为空产出以点结尾的文件名** —— 已修复：清洗后的空扩展名回落 `mp3`。
    - 最小复现：`renderFileName('{title}', { title: 'x' }, '<')` → `x.`（Windows 非法）。
-5. **目录段在 100 字符边界截断后可能以空格/点结尾**
+5. **目录段在 100 字符边界截断后可能以空格/点结尾** —— 已修复：截断后再执行一次尾随点/空格清理。
    - 最小复现：`renderPathSegments('{title}', { title: 'a'.repeat(99) + ' bbb' })[0]` 以空格结尾；`.repeat(99) + '.bbb'` 以点结尾（Windows 非法）。
-6. **命名模板里的控制字符进入最终文件名**
+6. **命名模板里的控制字符进入最终文件名** —— 已修复：`sanitizeFilename` 将 C0 控制符与 DEL 替换为 `_`。
    - 最小复现：`sanitizeFilename(renderFileName('{title}\nb', { title: 'x' }, 'mp3'))` → `x\nb.mp3`。
 
 ## 3. 未发现反例、已由性质钉住的不变量

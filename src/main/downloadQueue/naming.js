@@ -6,13 +6,17 @@
  * 主文件保留同名 re-export（`module.exports.sanitizeFilename`），导出面不变。
  */
 
+const CONTROL_RE = /[^\u0020-\u007E\u0080-\uFFFF]/g;
+
 /**
  * 清洗文件名（去掉路径分隔符与非法字符，限长 200）
  * @param {string} name
  * @returns {string}
  */
 function sanitizeFilename(name) {
-  const cleaned = String(name ?? '').replace(/[\\/:*?"<>|]/g, '_');
+  const cleaned = String(name ?? '')
+    .replace(CONTROL_RE, '_')
+    .replace(/[\\/:*?"<>|]/g, '_');
   if (cleaned.length <= 200) return cleaned;
   // 截断必须保住扩展名：renderFileName 先拼好 `.mp3` 再交给本函数，
   // 长标题 / 长模板 / 同名后缀叠加后会越过 200，直接 substring 会把扩展名切掉，

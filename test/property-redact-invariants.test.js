@@ -6,9 +6,8 @@
  *   P1 零泄漏：敏感键值 / JSON / Query / Header 形态中的秘密原值不得残留；
  *   P2 不过度：安全查询参数与安全字段必须原样保留；
  *   P3 redactValue：任意嵌套深度敏感键都不透出原值；
- * 注：redactText 在键值形态下不幂等、以及 URL 查询串非白名单键（pass/
- * webdavPass/mcpToken）泄漏两个反例已记录在 test/property-known-defects.test.js
- * （按本轮「不改产品逻辑」范围约束先留证据，不修产品代码）。
+ * 注：redactText 在键值形态下幂等、URL 查询串非白名单键（pass/webdavPass/
+ * mcpToken）脱敏等曾在 test/property-known-defects.test.js 记录的反例已修复并回归。
  */
 
 const test = require('node:test');
@@ -21,8 +20,7 @@ const SENSITIVE_KEYS = [
   'token', 'access_token', 'refreshToken', 'password', 'passwd', 'pwd', 'pass', 'webdavPass',
   'apiKey', 'api_key', 'clientSecret', 'mcpToken', 'sign', 'authst', 'vkey', 'psig', 'cookie',
 ];
-// 注意：cookie 仍会进入下面的「不泄漏」断言，但它命中 Cookie 头规则后会吞掉
-// 同一 URL 后面的参数（已作为反例记录在 property-known-defects.test.js）。
+// cookie 也进入下面的「不泄漏」断言，且查询串形态不会吞掉后面的无害参数。
 const QUERY_KEYS = [
   'data', 'sign', 'vkey', 'authst', 'key', 'token', 'access_token',
   'password', 'wsSecret', 'wssig', 'pkey', 'psig', 'musicid', 'songmid', 'guid',
