@@ -317,6 +317,10 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
     on('onMiniNext', () => deps.next());
     on('onMiniPrev', () => deps.prev());
     on('onMiniTogglePlay', () => deps.togglePlay());
+    // 托盘菜单、全局快捷键（非 Windows）与 Windows 缩略图按钮都走 tray-* 通道
+    on('onTrayNext', () => deps.next());
+    on('onTrayPrev', () => deps.prev());
+    on('onTrayTogglePlay', () => deps.togglePlay());
   }
 
   function installWatches(extra: {

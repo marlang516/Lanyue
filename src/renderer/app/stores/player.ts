@@ -1338,6 +1338,8 @@ export function seekTo(seconds: number): void {
   const s = Math.max(0, Number(seconds) || 0);
   if (a && a.src) a.currentTime = s;
   player.progress = s;
+  // 暂停态连续 seek 会被 300ms 节流吞掉 timeupdate：主动同步，让系统媒体卡进度立即跟上
+  output.forceSyncOutputs();
 }
 
 export function setVolume(v: number, persist = true): void {

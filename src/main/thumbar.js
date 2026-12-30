@@ -8,6 +8,8 @@
  * 图标是运行时内嵌的 32×32 RGBA PNG（2x 密度 → 16 DIP），不依赖打包资源路径。
  * 状态由渲染层每 300ms 推来的 tray-update-play-state 驱动，按 isPlaying 去重。
  */
+const logger = require('../utils/logger');
+
 const LOGGER_PREFIX = '[thumbar]';
 
 /** 32×32 白色图形 + 透明底，2x 密度。 */
@@ -84,7 +86,7 @@ function update(playState = {}) {
     return ok !== false;
   } catch (e) {
     // 某些 Windows 版本（无任务栏/服务会话）会抛错：只影响缩略图按钮，不阻断播放
-    if (typeof console !== 'undefined') console.warn(LOGGER_PREFIX, e && e.message ? e.message : e);
+    try { logger.warn(`${LOGGER_PREFIX} 缩略图按钮设置失败:`, e && e.message ? e.message : e); } catch (_e) { /* 仅日志 */ }
     return false;
   }
 }

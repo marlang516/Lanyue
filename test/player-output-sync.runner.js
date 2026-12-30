@@ -83,6 +83,9 @@ g.window.__LY_MOCK__ = {
   onMiniNext(cb) { handlers.next = cb; },
   onMiniPrev(cb) { handlers.prev = cb; },
   onMiniTogglePlay(cb) { handlers.toggle = cb; },
+  onTrayNext(cb) { handlers.trayNext = cb; },
+  onTrayPrev(cb) { handlers.trayPrev = cb; },
+  onTrayTogglePlay(cb) { handlers.trayToggle = cb; },
   async syncMiniPlayer(payload) { miniPayloads.push(structuredClone(payload)); },
   async syncDesktopLyric(payload) { desktopPayloads.push(structuredClone(payload)); },
   async trayUpdatePlayState() { return null; },
@@ -93,7 +96,7 @@ g.window.__LY_MOCK__ = {
   async getDownloadUrlSmart() { return { error: '测试不取流' }; },
 };
 
-const { player, initOutputSync, forceSyncOutputs } = await import('../src/renderer/app/stores/player.ts');
+const { player, initOutputSync, forceSyncOutputs, seekTo } = await import('../src/renderer/app/stores/player.ts');
 const { lyrics } = await import('../src/renderer/app/stores/lyrics.ts');
 
 initOutputSync();
@@ -103,6 +106,9 @@ assert.equal(typeof handlers.desktop, 'function', '未订阅 onSyncDesktopLyric'
 assert.equal(typeof handlers.next, 'function');
 assert.equal(typeof handlers.prev, 'function');
 assert.equal(typeof handlers.toggle, 'function');
+assert.equal(typeof handlers.trayNext, 'function', '托盘/缩略图下一首未订阅');
+assert.equal(typeof handlers.trayPrev, 'function', '托盘/缩略图上一首未订阅');
+assert.equal(typeof handlers.trayToggle, 'function', '托盘/缩略图播放暂停未订阅');
 
 const song = {
   id: '42',
@@ -197,6 +203,10 @@ handlers.next();
 assert.equal(player.queueIdx, 1, '迷你播放器下一首应走到队列里的下一首');
 handlers.prev();
 assert.equal(player.queueIdx, 0, '迷你播放器上一首应回到上一首');
+handlers.trayNext();
+assert.equal(player.queueIdx, 1, '托盘/Windows 缩略图「下一首」应生效');
+handlers.trayPrev();
+assert.equal(player.queueIdx, 0, '托盘/Windows 缩略图「上一首」应生效');
 
 // ── SMTC / 系统媒体控制 ──────────────────────────────
 assert.equal(mediaSessionLog.metadata?.title, '晴天', '系统媒体卡应显示歌名');
@@ -213,6 +223,8 @@ for (const action of ['play', 'pause', 'stop', 'nexttrack', 'previoustrack', 'se
 }
 // 幂等守卫：暂停态收到 pause/stop 不应被 toggle 回播放，播放态收到 play 也不应反切
 const posBefore = player.queueIdx;
+seekTo(90);
+assert.equal(mediaSessionLog.positions.at(-1).position, 90, '暂停态 seek 后系统媒体卡进度应立即更新');
 mediaSessionLog.handlers.pause();
 mediaSessionLog.handlers.stop();
 assert.equal(player.playing, false, '暂停态收到 pause 不应触发播放');
