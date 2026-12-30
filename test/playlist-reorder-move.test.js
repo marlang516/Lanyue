@@ -249,6 +249,29 @@ test('单选移动（右键菜单）：不弹确认直接迁移；失败提示�
   assert.deepEqual(activeSongs.value.map((s) => s.id), ['1', '3'], '失败后源歌单不变');
 });
 
+test('右键批量移动：成功后同样摘除选择并退出批量模式；失败保留选择', async () => {
+  await reset();
+  state.batchMode = true;
+  toggleSelect(song(1));
+  toggleSelect(song(3));
+
+  moveFail = true;
+  const pFail = moveSongsToPlaylist('pl-a', 'pl-b', [song(1), song(3)]);
+  assert.equal(dialogState.open, true);
+  settleDialog(true);
+  assert.equal(await pFail, false);
+  assert.equal(state.selected.size, 2, '失败时保留选择');
+  assert.equal(state.batchMode, true);
+
+  moveFail = false;
+  const pOk = moveSongsToPlaylist('pl-a', 'pl-b', [song(1), song(3)]);
+  settleDialog(true);
+  assert.equal(await pOk, true);
+  assert.equal(state.selected.size, 0);
+  assert.equal(state.batchMode, false);
+  assert.deepEqual(activeSongs.value.map((s) => s.id), ['2']);
+});
+
 test('新建歌单并移动：命名即确认，不再弹二次确认', async () => {
   await reset();
   const p = moveSongsToNewPlaylist('pl-a', [song(1), song(2)]);

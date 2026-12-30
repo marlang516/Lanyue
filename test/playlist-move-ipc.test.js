@@ -42,7 +42,7 @@ ipcPlaylist.register({
   infra: require('../src/main/ipc/playlist/infra').createInfra(),
 });
 
-const { ENVELOPE_KEY } = require('../src/shared/ipcContract');
+const { ENVELOPE_KEY, normalizeArgs } = require('../src/shared/ipcContract');
 const { event: TEST_EVENT } = require('./helpers/ipcTrust').install();
 const invoke = (channel) => {
   const fn = handlers.get(channel);
@@ -124,6 +124,15 @@ test('moveSongInList: 先删后插语义 + 边界拒绝', () => {
   assert.equal(domain.moveSongInList([1, 2], -1, 1), null);
   assert.equal(domain.moveSongInList([1, 2], 0, 2), null);
   assert.equal(domain.moveSongInList(null, 0, 1), null);
+});
+
+test('move-to-user-playlist 契约不截断大批量选择（>2000 首完整送达）', () => {
+  const entries = Array.from({ length: 2001 }, (_, i) => ({ id: i, source: 'netease' }));
+  const { ok, args } = normalizeArgs('move-to-user-playlist', ['a', 'b', entries]);
+  assert.equal(ok, true);
+  assert.equal(args[0], 'a');
+  assert.equal(args[1], 'b');
+  assert.equal(args[2].length, 2001);
 });
 
 // ── IPC 持久化 ───────────────────────────────────────

@@ -416,6 +416,11 @@ export async function moveSongsToPlaylist(
   const r = await callSafe<MovePlaylistResult | null>('moveToUserPlaylist', [sourceId, targetId, entries], null);
   if (r && r.success) {
     toast.success(t('pl.movedCount', { n: r.moved ?? songs.length, name: target?.name || '' }));
+    // 右键批量移动与批量条移动共用这里：把已移动的歌从选择集合里摘掉，选空了就退出批量模式
+    if (playlists.activeId === sourceId) {
+      for (const s of songs) playlists.selected.delete(songKey(s));
+      if (!playlists.selected.size) playlists.batchMode = false;
+    }
     await loadPlaylists();
     return true;
   }
