@@ -177,6 +177,7 @@ const {
   secondInstanceWasRejected,
   startupLogLooksHealthy,
   shortcutsRegisteredInLog,
+  shortcutsDelegatedToSmtc,
   trayFailureAbsent,
   logIncrementalState,
   rendererLoadedState,
@@ -1520,9 +1521,10 @@ async function main() {
   check('本机 main.log 增量无常见致命错误',
     canAssertLogContent && startupLogLooksHealthy(incremental),
     logDetail(path.relative(os.homedir(), logPath)));
-  check('全局快捷键注册成功（已注册 N/M 且 N≥1）',
-    canAssertLogContent && shortcutsRegisteredInLog(incremental),
-    logDetail(shortcutsRegisteredInLog(incremental) ? '' : '增量日志未出现「[shortcuts] 全局快捷键已注册 N/M」或 N=0'));
+  const shortcutsHealthy = shortcutsRegisteredInLog(incremental) || shortcutsDelegatedToSmtc(incremental);
+  check('全局快捷键注册成功（已注册 N/M 且 N≥1，或 Windows 媒体键已交由 SMTC 接管）',
+    canAssertLogContent && shortcutsHealthy,
+    logDetail(shortcutsHealthy ? '' : '增量日志未出现「[shortcuts] 全局快捷键已注册 N/M」或「Windows 媒体键由系统媒体控制（SMTC）接管」'));
   check('托盘启动无失败记录（日志无 [tray] 告警）',
     canAssertLogContent && trayFailureAbsent(incremental),
     logDetail(trayFailureAbsent(incremental) ? '' : '增量日志包含 [tray] 失败记录'));

@@ -178,3 +178,22 @@ test(' 显示/隐藏窗口是主进程内动作，不借道新 IPC 通道', () =
   assert.deepStrictEqual(before, ['set-global-shortcuts'],
     '快捷键相关通道必须仍只有那一条既有的：' + before.join(', '));
 });
+
+// ── E：Windows 上媒体键让给 SMTC ─────────────────────────
+
+test(' registerableBindings：Windows 跳过媒体键交给 SMTC，其它平台原样保留', () => {
+  const m = acc();
+  const all = m.readBindings(() => undefined);
+  const win = m.registerableBindings(all, 'win32');
+  assert.deepStrictEqual(win, [], 'Windows 上默认三枚媒体键应全部跳过：globalShortcut 会截断 SMTC 原生路由');
+  assert.deepStrictEqual(m.registerableBindings(all, 'linux'), all, '非 Windows 维持原样');
+  assert.deepStrictEqual(m.registerableBindings(all, 'darwin'), all, '非 Windows 维持原样');
+
+  // 用户改绑成 Ctrl+Alt 组合时，Windows 上仍要注册
+  const prefs = m.defaultShortcutPrefs();
+  prefs[m.SHORTCUT_TARGETS[0].prefKey] = 'Ctrl+Alt+Space';
+  const mixed = m.readBindings(prefSource(prefs));
+  const winMixed = m.registerableBindings(mixed, 'win32');
+  assert.deepStrictEqual(winMixed, [{ accelerator: 'Ctrl+Alt+Space', id: 'playPause', channel: 'tray-toggle-play' }],
+    'Windows 只跳过媒体键，Ctrl+Alt 自定义键不受影响');
+});

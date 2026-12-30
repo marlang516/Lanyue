@@ -11,7 +11,7 @@
  * 赋值，回调须惰性取引用，不做构建期快照。
  */
 const { globalShortcut } = require('electron');
-const { readBindings } = require('../shared/accelerators');
+const { readBindings, registerableBindings } = require('../shared/accelerators');
 const prefs = require('../utils/prefs');
 const logger = require('../utils/logger');
 
@@ -37,7 +37,12 @@ function runShortcutAction(binding) {
 
 function registerGlobalShortcuts() {
   if (prefs.get('globalShortcuts') === false) return; // 默认开
-  const bindings = readBindings((key) => prefs.get(key));
+  const allBindings = readBindings((key) => prefs.get(key));
+  // Windows：媒体键交给系统媒体控制（SMTC）原生路由，抢注会截断系统媒体键与任务栏媒体卡
+  const bindings = registerableBindings(allBindings, process.platform);
+  if (bindings.length < allBindings.length) {
+    logger.log('[shortcuts] Windows 媒体键由系统媒体控制（SMTC）接管，跳过全局快捷键注册');
+  }
   let registered = 0;
   for (const binding of bindings) {
     try {
