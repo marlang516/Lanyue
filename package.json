@@ -13,6 +13,7 @@
     "publish": "npm run build && electron-builder --config build/config.cjs --publish never",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test --test-concurrency=4 \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
+    "test:property": "node --test --test-concurrency=4 \"test/property-*.test.js\"",
     "test:e2e": "playwright test --config e2e/playwright.config.cjs",
     "test:coverage": "node --test --test-concurrency=4 --experimental-test-coverage \"test/*.test.js\" \"test/!(quarantine)/**/*.test.js\"",
     "test:stable": "node scripts/test-stable.cjs",
