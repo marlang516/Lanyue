@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // IPC 契约由主进程经 webPreferences.additionalArguments 序列化注入
 // （见 src/shared/ipcContract.js buildContractArg）。sandbox preload 运行时
 // 不能 require 应用相对路径，argv 是保持单一事实源的传递方式。
@@ -71,6 +71,17 @@ const _musicApiBase = {
 for (const [name, channel] of Object.entries(contract.methods)) {
   _musicApiBase[name] = makeApiMethod(channel);
 }
+
+// 拖拽进窗口的 File → 本机绝对路径（Electron 32 起 File.path 被移除，
+// 只能用 preload 里的 webUtils.getPathForFile）。无效对象返回空串。
+_musicApiBase.getPathForFile = (file) => {
+  try {
+    const p = webUtils.getPathForFile(file);
+    return typeof p === 'string' ? p : '';
+  } catch (_e) {
+    return '';
+  }
+};
 
 // 从 EVENTS 批量生成订阅方法。返回值是退订函数：视图/模块销毁时调用它，
 // 避免窗口重建或模块重复执行时监听器线性增长（2026-10-13 复审 P2-16）。

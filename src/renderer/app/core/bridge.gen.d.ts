@@ -23,6 +23,7 @@ export interface BridgeMethods {
   "deleteFile": (filePath?: string) => Promise<unknown>;
   "deleteUserPlaylist": (playlistId?: string) => Promise<unknown>;
   "downloadUpdate": () => Promise<unknown>;
+  "drainOpenedFiles": () => Promise<unknown>;
   "exportAllData": () => Promise<unknown>;
   "exportDiagnostics": () => Promise<unknown>;
   "exportPlaylist": (params?: { "songs"?: unknown[]; "format"?: "m3u" | "pls"; "name"?: string }) => Promise<unknown>;
@@ -52,6 +53,7 @@ export interface BridgeMethods {
   "getUserPlaylists": () => Promise<unknown>;
   "getVersion": () => Promise<unknown>;
   "importAllData": () => Promise<unknown>;
+  "importAudioFiles": (paths?: unknown[]) => Promise<unknown>;
   "loadLibraryIndex": () => Promise<unknown>;
   "loadPlayQueue": () => Promise<unknown>;
   "openDesktopLyric": (mode?: "lyric" | "stage" | "off") => Promise<unknown>;
@@ -111,6 +113,7 @@ export interface BridgeEvents {
   "onMiniNext": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onMiniPrev": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onMiniTogglePlay": (cb: (...args: unknown[]) => void) => (() => void) | void;
+  "onOpenAudioFiles": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onPlayQueueRestored": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onQueuePausedChanged": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onQueueUpdated": (cb: (...args: unknown[]) => void) => (() => void) | void;

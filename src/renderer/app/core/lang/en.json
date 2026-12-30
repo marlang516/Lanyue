@@ -628,5 +628,11 @@
   "toast.themeLight": "Switched to the light theme",
   "toast.updateCheckDone": "Check complete",
   "toast.updateDownloaded": "The update is downloaded — restart to install it",
-  "toast.vipRequired": "VIP-only song — log in and try again"
+  "toast.vipRequired": "VIP-only song — log in and try again",
+  "drop.hint": "Drop to import audio",
+  "drop.sub": "Files will be added to the play queue",
+  "toast.importedAudio": "Added {n} tracks to the play queue",
+  "toast.importedAudioPartial": "Added {n} tracks, ignored {ignored} non-audio files",
+  "toast.importNoAudio": "No audio files to import",
+  "toast.importAudioFailed": "Failed to import audio files"
 }

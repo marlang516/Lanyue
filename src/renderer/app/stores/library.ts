@@ -126,6 +126,13 @@ export const SORT_OPTIONS: ComputedRef<readonly { id: string; label: string }[]>
   { id: 'bitrate', label: t('local.sortBitrate') },
 ]);
 
+/** 外部导入（拖拽 / 文件关联）后即时并入当前曲库列表，无需等下一次扫描 */
+export function addImportedSongs(songs: LocalSong[]): void {
+  const known = new Set(library.songs.map((s) => s.filePath).filter(Boolean));
+  const fresh = songs.filter((s) => s.filePath && !known.has(s.filePath));
+  if (fresh.length) library.songs = [...fresh, ...library.songs];
+}
+
 export async function initLibrary(): Promise<void> {
   library.loading = true;
   library.error = '';

@@ -628,5 +628,11 @@
   "toast.themeLight": "已切换到浅色",
   "toast.updateCheckDone": "检查完成",
   "toast.updateDownloaded": "更新已下载，可重启安装",
-  "toast.vipRequired": "该歌曲为 VIP 专享，请登录后重试"
+  "toast.vipRequired": "该歌曲为 VIP 专享，请登录后重试",
+  "drop.hint": "松开以导入音频",
+  "drop.sub": "文件会加入播放队列",
+  "toast.importedAudio": "已导入 {n} 首到播放队列",
+  "toast.importedAudioPartial": "已导入 {n} 首，忽略 {ignored} 个非音频文件",
+  "toast.importNoAudio": "没有可导入的音频文件",
+  "toast.importAudioFailed": "导入音频失败"
 }

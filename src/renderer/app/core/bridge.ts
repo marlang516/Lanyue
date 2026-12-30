@@ -181,6 +181,22 @@ export function on(event: BridgeEventName, cb: EventListener): () => void {
   return () => {};
 }
 
+/**
+ * 拖放 File 对象 → 本机绝对路径（preload 的 webUtils.getPathForFile）。
+ * 非文件对象或 preload 缺失时返回空串，调用方按「不可导入」处理。
+ */
+export function getPathForFile(file: File): string {
+  try {
+    const a = window.musicAPI;
+    const fn = a && (a as unknown as { getPathForFile?: (f: File) => unknown }).getPathForFile;
+    if (typeof fn !== 'function') return '';
+    const p = fn(file);
+    return typeof p === 'string' ? p : '';
+  } catch (_e) {
+    return '';
+  }
+}
+
 /** 窗口控制（主界面外壳专用，避免组件里散落通道名） */
 export const win = {
   minimize: () => callSafe('windowMinimize'),

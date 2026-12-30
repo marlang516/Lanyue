@@ -42,6 +42,7 @@ function register(opts = {}) {
     fileRelink: infraRelink,
     logger: require('../../utils/logger'),
     setLibraryWatchDir,
+    importedLibrary: require('../../utils/importedLibrary'),
   });
 
   const domainMetadata = toRegister(require('./library/domain/metadata'))({

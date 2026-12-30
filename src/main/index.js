@@ -56,6 +56,14 @@ const sessionMarker = require('./sessionMarker');
 // 修复 B15：使用 context.js 提供的统一 safeSend，避免代码漂移
 const safeSend = ctxSafeSend;
 
+// ─── 系统「用揽乐打开」：argv / second-instance / open-file → 渲染层 ───
+const { createOpenFiles } = require('./openFiles');
+const openFiles = createOpenFiles({
+  app,
+  logger,
+  send: (payload) => safeSend('open-audio-files', payload),
+});
+
 let libraryWatcher = null;
 
 // ─── 崩溃转储（本地，不上传）──────────────────────────
@@ -174,7 +182,9 @@ if (!gotSingleInstanceLock) {
   // 抢写 queue.json / play-queue.json / prefs。exit 不发这些事件。
   app.exit(0);
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine, workingDirectory) => {
+    // 用户在资源管理器里双击了另一个音频文件：新进程把路径放在 commandLine 里交过来
+    openFiles.queueCommandLine(commandLine, workingDirectory);
     if (!mainWindow) return;
     // 主窗口平时「关闭」只是 hide 到托盘，这里要把它捞回来
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -223,6 +233,10 @@ app.whenReady().then(async () => {
   // 必须在创建任何窗口之前装好，否则首个页面就能先申请到权限。
   installPermissionGuards(session.defaultSession, logger);
 
+  // 冷启动时 argv 里带的音频文件（文件关联 / 「用…打开」）先攒起来，
+  // 等渲染层调用 drain-opened-files 认领。
+  openFiles.queueArgv(process.argv);
+
   // 流式播放 scheme 就位（根因 1）。旧路径是把整首落盘再给 file://，
   // 那样整首下完前 audio.duration 恒为 NaN，seek 入口根本不存在。
   registerStreamScheme(protocol, (u) => streamRegistry.resolveStream(u));
@@ -254,6 +268,8 @@ app.whenReady().then(async () => {
 
   // 初始化下载历史持久化
   history.init(app.getPath('userData'));
+  // 外部导入曲库（文件关联 / 拖拽）独立落盘，避免被目录增量扫描清掉
+  require('../utils/importedLibrary').init(app.getPath('userData'));
 
   // ── 装配下载队列引擎（Sprint C：实现见 main/downloadQueue.js）──
   // 必须在 registerAllIpcHandlers 之前：registerAllIpcHandlers 会把引擎能力
@@ -359,6 +375,7 @@ app.whenReady().then(async () => {
     ipcHistory, ipcPlaylist,
     ipcDownloadTemplates, ipcCloudSync, ipcMcp,
     ipcHeartbeat,
+    openFiles,
     downloadQueueEngine, libraryWatcher, downloadProgressPort,
     persistPlayQueue, loadPersistedPlayQueue,
     logger, prefs, trayMod, globalShortcuts,
