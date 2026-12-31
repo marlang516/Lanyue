@@ -11,7 +11,7 @@ import { confirmDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import { ui, applyTheme, setLanguage as setUiLanguage } from './ui';
 import {
-  setCoverParticles, setCrossfadeMs, setQuality, setSingleSourceHandoff, setSpectrumAtmosphere, setVolume,
+  setCoverParticles, setCrossfadeMs, setGaplessEnabled, setQuality, setSingleSourceHandoff, setSpectrumAtmosphere, setVolume,
 } from './player';
 import { lyrics, setOffset } from './lyrics';
 import type {
@@ -331,6 +331,11 @@ export function changeCrossfade(ms: number): void {
 /** 单源交接。与交叉档位并列，打开后这一次切歌不再重叠。 */
 export function changeHandoff(on: boolean): void {
   setSingleSourceHandoff(on);
+}
+
+/** 无缝播放。列表内自动连播在曲末交界点接上下一首，不留静音缝。 */
+export function changeGapless(on: boolean): void {
+  setGaplessEnabled(on);
 }
 
 /** 封面微尘。默认关，只叠在现有封面和桌面舞台上。 */
