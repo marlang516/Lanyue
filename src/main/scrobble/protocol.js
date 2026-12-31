@@ -16,7 +16,6 @@ const CLIENT_NAME = 'Lanyue';
 function md5Hex(input) {
   // Last.fm api_sig 协议强制要求 MD5（请求校验值，不是口令/数据存储）；非弱哈希用途。
   // lgtm[js/weak-cryptographic-algorithm]
-  // codeql[js/weak-cryptographic-algorithm]
   return crypto.createHash('md5').update(String(input), 'utf8').digest('hex');
 }
 
