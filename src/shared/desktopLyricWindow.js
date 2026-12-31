@@ -7,18 +7,23 @@
  */
 
 const DESKTOP_LYRIC_WIDTH = 760;
+/** @type {Readonly<Record<string, number>>} */
 const DESKTOP_LYRIC_HEIGHTS = Object.freeze({ single: 88, double: 116, scroll: 144 });
 const DESKTOP_LYRIC_LAYOUTS = Object.freeze(['single', 'double', 'scroll']);
 const DESKTOP_LYRIC_LAYOUT_DEFAULT = 'scroll';
 
+/** @param {unknown} layout @returns {boolean} */
 function isDesktopLyricLayout(layout) {
   return typeof layout === 'string' && DESKTOP_LYRIC_LAYOUTS.includes(layout);
 }
 
+/** @param {unknown} layout @returns {number} */
 function desktopLyricHeight(layout) {
-  return DESKTOP_LYRIC_HEIGHTS[isDesktopLyricLayout(layout) ? layout : DESKTOP_LYRIC_LAYOUT_DEFAULT];
+  const key = isDesktopLyricLayout(layout) ? String(layout) : DESKTOP_LYRIC_LAYOUT_DEFAULT;
+  return DESKTOP_LYRIC_HEIGHTS[key] || DESKTOP_LYRIC_HEIGHTS[DESKTOP_LYRIC_LAYOUT_DEFAULT];
 }
 
+/** @param {unknown} layout @returns {{ width: number, height: number }} */
 function desktopLyricSize(layout) {
   return { width: DESKTOP_LYRIC_WIDTH, height: desktopLyricHeight(layout) };
 }
