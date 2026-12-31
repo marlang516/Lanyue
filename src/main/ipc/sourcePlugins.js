@@ -81,6 +81,24 @@ function register() {
       return { success: false, errors: [(e && e.message) || '切换失败'] };
     }
   });
+
+  handle('source-plugins-catalog-list', () => {
+    try {
+      return _mgr().catalogList();
+    } catch (e) {
+      logger.warn('[source-plugins] 读取音源目录失败:', (e && e.message) || e);
+      return [];
+    }
+  });
+
+  // 在线目录一键安装：运行时从目录地址拉取脚本，校验通过后才落盘
+  handle('source-plugins-catalog-install', async (_, id) => {
+    try {
+      return await _mgr().installFromCatalog(String(id || ''));
+    } catch (e) {
+      return { success: false, errors: [(e && e.message) || '安装失败'] };
+    }
+  });
 }
 
 module.exports = { register };

@@ -116,6 +116,8 @@ const CHANNELS = {
   'source-plugins-import':       { invoke: MAIN, args: [['script', t.str(200000)]] },
   'source-plugins-remove':       { invoke: MAIN, args: [['id', t.str(64)]] },
   'source-plugins-set-enabled':  { invoke: MAIN, args: [['id', t.str(64)], ['enabled', t.bool()]] },
+  'source-plugins-catalog-list':    { invoke: MAIN },
+  'source-plugins-catalog-install': { invoke: MAIN, args: [['id', t.str(64)]] },
 
   // ── 下载（invoke） ────────────────────────────────
   // id/source 的最终合法性判定仍留在 handler（safeId/safeToken，错误文案是产品约定）
@@ -435,6 +437,8 @@ const METHODS = {
   sourcePluginsImport: 'source-plugins-import',
   sourcePluginsRemove: 'source-plugins-remove',
   sourcePluginsSetEnabled: 'source-plugins-set-enabled',
+  sourcePluginsCatalogList: 'source-plugins-catalog-list',
+  sourcePluginsCatalogInstall: 'source-plugins-catalog-install',
 };
 
 // ── 主窗口订阅事件：方法名 → receive 通道 ────────────────────

@@ -99,6 +99,8 @@ export interface BridgeMethods {
   "setQueuePaused": (paused?: boolean) => Promise<unknown>;
   "setSearchHistory": (history?: unknown[]) => Promise<unknown>;
   "setUpdateChannel": (beta?: boolean) => Promise<unknown>;
+  "sourcePluginsCatalogInstall": (id?: string) => Promise<unknown>;
+  "sourcePluginsCatalogList": () => Promise<unknown>;
   "sourcePluginsImport": (script?: string) => Promise<unknown>;
   "sourcePluginsList": () => Promise<unknown>;
   "sourcePluginsPickFile": () => Promise<unknown>;

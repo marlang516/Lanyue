@@ -1,13 +1,14 @@
 /**
- * 用户音源插件 · 持久化与注册管理
+ * 音源插件 · 持久化与注册管理
  *
- * 职责：
- *   - 保存用户导入的脚本到 userData/user-sources.json（id / 脚本 / 启停 / 时间）
- *   - 启动时把「已启用且校验通过」的脚本注册进 pluginRegistry（与内置源同一条链路）
- *   - 提供 list / install / remove / setEnabled 给 IPC 与测试
+ * 支持两类脚本：
+ *   1. lanyue 自有格式（module.exports = { search, getUrl }）→ 编译成同构 manifest
+ *      注册进 pluginRegistry，与内置源共用搜索/取流/歌词链路
+ *   2. LX Music 自定义源（globalThis.lx）→ 编译成 LX 运行时，作为内置平台取流的
+ *      同平台兜底（见 lxProviders.js）；
  *
- * 注册进 registry 后，用户源与内置源下游完全同构：搜索聚合、取流、
- * 歌词、来源徽标、健康度都自动生效，不需要任何硬编码分支。
+ * 持久化到 userData/user-sources.json（id / kind / 脚本 / 启停 / 时间）。
+ * 同时提供在线 LX 音源目录（lxCatalog.js）的一键安装（运行时拉取，不打包脚本）。
  */
 
 'use strict';
@@ -15,8 +16,15 @@
 const path = require('path');
 const { atomicWriteJson, safeReadJson } = require('../../utils/atomicFile');
 const { buildRuntimePlugin } = require('./runtime');
+const { buildLxRuntime, isLxScript, MAX_SCRIPT_BYTES } = require('./lxCompat');
+const { LX_CATALOG, getCatalogEntry, MAX_CATALOG_SCRIPT_BYTES } = require('./lxCatalog');
+const {
+  registerLxProvider,
+  unregisterLxProvider,
+  clearLxProviders,
+} = require('./lxProviders');
 
-const STORE_VERSION = 1;
+const STORE_VERSION = 2;
 const FILE_NAME = 'user-sources.json';
 
 /** 把 plugin 的能力推导结果压成字符串数组（给 UI 展示） */
@@ -28,6 +36,11 @@ function capabilityList(plugin) {
   if (typeof plugin.getLyrics === 'function') out.push('lyrics');
   if (typeof plugin.getLyricsByTitle === 'function') out.push('lyricsByTitle');
   return out;
+}
+
+function lxPlatformList(runtime) {
+  if (!runtime || !runtime.platforms) return [];
+  return Object.keys(runtime.platforms);
 }
 
 class SourcePluginManager {
@@ -45,9 +58,9 @@ class SourcePluginManager {
     this._request = request;
     this._hostVersion = hostVersion;
     this._logger = logger;
-    /** @type {Array<{id:string,name:string,version:string,script:string,enabled:boolean,installedAt:number,updatedAt:number,lastError:string|null}>} */
+    /** @type {Array<{id:string,kind:string,name:string,version:string,script:string,enabled:boolean,installedAt:number,updatedAt:number,lastError:string|null,catalogId:string|null}>} */
     this._records = [];
-    /** @type {Map<string, {plugin:Object, meta:Object}>} */
+    /** @type {Map<string, {kind:string, plugin?:Object, runtime?:Object, meta:Object}>} */
     this._compiled = new Map();
     this._loaded = false;
   }
@@ -76,6 +89,7 @@ class SourcePluginManager {
       if (typeof raw.script !== 'string' || !raw.script.trim()) continue;
       this._records.push({
         id: String(raw.id || ''),
+        kind: raw.kind === 'lx' || isLxScript(raw.script) ? 'lx' : 'user',
         name: String(raw.name || ''),
         version: String(raw.version || '0.0.0'),
         script: raw.script,
@@ -83,58 +97,86 @@ class SourcePluginManager {
         installedAt: Number(raw.installedAt) || 0,
         updatedAt: Number(raw.updatedAt) || 0,
         lastError: null,
+        catalogId: typeof raw.catalogId === 'string' ? raw.catalogId : null,
       });
     }
     for (const rec of this._records) {
       if (!rec.enabled) continue;
-      const built = this._compile(rec.script);
+      const built = this._compile(rec.script, { id: rec.id });
       if (!built.ok) {
         rec.lastError = built.errors.join('；');
         failed++;
         continue;
       }
+      rec.kind = built.kind;
       if (built.meta.id !== rec.id) {
-        // 脚本里的 id 被改过：以脚本为准，但保持记录同步
+        // 脚本里的 id 被改过：自定义源以脚本为准，但保持记录同步
         rec.id = built.meta.id;
       }
       rec.name = built.meta.name;
       rec.version = built.meta.version;
       rec.lastError = null;
-      this._register(built.plugin, built.meta);
+      try {
+        this._registerBuilt(built, rec);
+      } catch (e) {
+        rec.lastError = (e && e.message) || '注册失败';
+        failed++;
+        continue;
+      }
       loaded++;
     }
     return { loaded, failed };
   }
 
   /**
-   * 编译并校验（不落盘）。
+   * 编译并校验（不落盘）。自动识别 LX 格式。
    * @param {string} script
+   * @param {{id?:string}} [opts]
+   * @returns {{ok:boolean, kind:string, plugin?:Object, runtime?:Object, meta?:Object, errors:string[]}}
    */
-  _compile(script) {
-    return buildRuntimePlugin({
+  _compile(script, opts = {}) {
+    if (isLxScript(script)) {
+      const built = buildLxRuntime({
+        script,
+        id: opts.id,
+        request: this._request,
+        logger: this._logger,
+      });
+      if (!built.ok) return { ok: false, kind: 'lx', errors: built.errors };
+      return { ok: true, kind: 'lx', runtime: built.runtime, meta: built.meta, errors: [] };
+    }
+    const built = buildRuntimePlugin({
       script,
       request: this._request,
       hostVersion: this._hostVersion,
       logger: this._logger,
     });
+    if (!built.ok) return { ok: false, kind: 'user', errors: built.errors };
+    return { ok: true, kind: 'user', plugin: built.plugin, meta: built.meta, errors: [] };
   }
 
-  _register(plugin, meta) {
-    try {
-      if (this._registry.has(plugin.id)) this._registry.unregister(plugin.id);
-      this._registry.register(plugin);
-      this._compiled.set(meta.id, { plugin, meta });
-    } catch (e) {
-      this._warn(`注册用户音源失败 (${meta.id}):`, (e && e.message) || e);
-      throw e;
+  _registerBuilt(built, rec) {
+    if (built.kind === 'lx') {
+      registerLxProvider(built.runtime);
+      this._compiled.set(rec.id, { kind: 'lx', runtime: built.runtime, meta: built.meta });
+      return;
     }
+    const { plugin, meta } = built;
+    if (this._registry.has(plugin.id)) this._registry.unregister(plugin.id);
+    this._registry.register(plugin);
+    this._compiled.set(meta.id, { kind: 'user', plugin, meta });
   }
 
-  _unregister(id) {
-    const fullId = `user:${id}`;
-    if (this._registry.has(fullId)) {
-      try { this._registry.unregister(fullId); } catch (_e) { /* registry 已无该源 */ }
+  _unregister(rec) {
+    const id = typeof rec === 'string' ? rec : rec.id;
+    const kind = typeof rec === 'string' ? null : rec.kind;
+    if (kind !== 'lx') {
+      const fullId = `user:${id}`;
+      if (this._registry.has(fullId)) {
+        try { this._registry.unregister(fullId); } catch (_e) { /* registry 已无该源 */ }
+      }
     }
+    unregisterLxProvider(id);
     this._compiled.delete(id);
   }
 
@@ -145,12 +187,14 @@ class SourcePluginManager {
         updatedAt: Date.now(),
         sources: this._records.map((r) => ({
           id: r.id,
+          kind: r.kind,
           name: r.name,
           version: r.version,
           script: r.script,
           enabled: r.enabled,
           installedAt: r.installedAt,
           updatedAt: r.updatedAt,
+          catalogId: r.catalogId || null,
         })),
       });
       return { ok: true };
@@ -166,17 +210,28 @@ class SourcePluginManager {
 
   _summary(rec) {
     const compiled = this._compiled.get(rec.id);
-    const plugin = compiled ? compiled.plugin : null;
+    const plugin = compiled && compiled.plugin ? compiled.plugin : null;
+    const runtime = compiled && compiled.runtime ? compiled.runtime : null;
+    const isLx = rec.kind === 'lx';
+    const entry = rec.catalogId ? LX_CATALOG.find((e) => e.id === rec.catalogId) : null;
+    const author = runtime && runtime.author ? runtime.author : (entry ? entry.author : '');
+    const homepage = runtime && runtime.homepage ? runtime.homepage : (entry ? entry.homepage : '');
     return {
       id: rec.id,
-      fullId: `user:${rec.id}`,
+      kind: isLx ? 'lx' : 'user',
+      fullId: isLx ? `lx:${rec.id}` : `user:${rec.id}`,
       name: rec.name || rec.id,
       version: rec.version,
       enabled: !!rec.enabled,
-      active: !!plugin,
+      active: !!(plugin || runtime),
       error: rec.lastError || null,
-      caps: capabilityList(plugin),
+      caps: isLx ? (runtime || rec.enabled ? ['getUrl'] : []) : capabilityList(plugin),
       origins: plugin && plugin.hosts ? [...plugin.hosts.origins] : [],
+      platforms: lxPlatformList(runtime),
+      catalogId: rec.catalogId || null,
+      author: author || '',
+      homepage: homepage || '',
+      repo: entry ? entry.repo : '',
       installedAt: rec.installedAt,
       updatedAt: rec.updatedAt,
     };
@@ -201,7 +256,7 @@ class SourcePluginManager {
   }
 
   /**
-   * UI 列表：内置 + 用户。未 load 时先 load。
+   * UI 列表：内置 + 用户（含 LX 源）。未 load 时先 load。
    * @returns {{builtin:Array<Object>, user:Array<Object>}}
    */
   list() {
@@ -213,27 +268,37 @@ class SourcePluginManager {
   }
 
   /**
-   * 导入（新建或覆盖同 id）并立即启用。
+   * 导入（新建或覆盖同 id）并立即启用。自动识别 LX 格式。
    * @param {string} script
-   * @returns {{success:boolean, id?:string, name?:string, updated?:boolean, errors?:string[]}}
+   * @param {{id?:string, catalogId?:string}} [opts]
+   * @returns {{success:boolean, id?:string, name?:string, kind?:string, updated?:boolean, errors?:string[]}}
    */
-  install(script) {
+  install(script, opts = {}) {
     if (!this._loaded) this.load();
-    const built = this._compile(script);
+    if (typeof script === 'string' && script.length > MAX_SCRIPT_BYTES && !isLxScript(script)) {
+      return { success: false, errors: [`脚本超过 ${MAX_SCRIPT_BYTES} 字节上限`] };
+    }
+    const built = this._compile(script, { id: opts.id });
     if (!built.ok) return { success: false, errors: built.errors };
     if (!this._request) return { success: false, errors: ['未配置出网通道'] };
     const now = Date.now();
     const existing = this._records.find((r) => r.id === built.meta.id);
+    const id = built.meta.id;
     if (existing) {
+      const oldKind = existing.kind;
+      if (oldKind !== built.kind) this._unregister({ id: existing.id, kind: oldKind });
+      existing.kind = built.kind;
       existing.script = script;
       existing.name = built.meta.name;
       existing.version = built.meta.version;
       existing.enabled = true;
       existing.updatedAt = now;
       existing.lastError = null;
+      if (opts.catalogId) existing.catalogId = opts.catalogId;
     } else {
       this._records.push({
-        id: built.meta.id,
+        id,
+        kind: built.kind,
         name: built.meta.name,
         version: built.meta.version,
         script,
@@ -241,28 +306,82 @@ class SourcePluginManager {
         installedAt: now,
         updatedAt: now,
         lastError: null,
+        catalogId: opts.catalogId || null,
       });
     }
-    this._register(built.plugin, built.meta);
+    const rec = existing || this._records[this._records.length - 1];
+    try {
+      this._registerBuilt(built, rec);
+    } catch (e) {
+      return { success: false, errors: [(e && e.message) || '注册失败'] };
+    }
     const saved = this._persist();
     if (!saved.ok) return { success: false, errors: [saved.error] };
     return {
       success: true,
-      id: built.meta.id,
+      id,
       name: built.meta.name,
+      kind: built.kind,
       updated: !!existing,
     };
   }
 
   /**
-   * 删除用户音源（若启用则先注销）。
+   * 在线 LX 音源目录（带安装状态）。
+   * @returns {Array<Object>}
+   */
+  catalogList() {
+    if (!this._loaded) this.load();
+    return LX_CATALOG.map((entry) => {
+      const rec = this._records.find((r) => r.catalogId === entry.id);
+      return {
+        ...entry,
+        installed: !!rec,
+        installedId: rec ? rec.id : null,
+        enabled: rec ? !!rec.enabled : false,
+      };
+    });
+  }
+
+  /**
+   * 从在线目录拉取脚本并安装。脚本文本不打包，运行时从目录地址获取。
+   * @param {string} entryId
+   * @returns {Promise<{success:boolean, id?:string, name?:string, updated?:boolean, errors?:string[]}>}
+   */
+  async installFromCatalog(entryId) {
+    if (!this._loaded) this.load();
+    const entry = getCatalogEntry(String(entryId || ''));
+    if (!entry) return { success: false, errors: ['目录中没有该音源'] };
+    if (!this._request) return { success: false, errors: ['未配置出网通道'] };
+    let script;
+    try {
+      const res = await this._request(entry.url, {
+        timeout: 20000,
+        maxBytes: MAX_CATALOG_SCRIPT_BYTES,
+        retries: 1,
+        headers: { Accept: '*/*' },
+      });
+      script = typeof res === 'string' ? res : '';
+    } catch (e) {
+      return { success: false, errors: [`下载脚本失败：${(e && e.message) || e}`] };
+    }
+    if (!script || !script.trim()) return { success: false, errors: ['下载的脚本为空'] };
+    if (script.length > MAX_SCRIPT_BYTES) return { success: false, errors: ['脚本超过大小上限'] };
+    const head = script.trimStart().slice(0, 200).toLowerCase();
+    if (head.startsWith('<')) return { success: false, errors: ['目录地址返回的不是脚本（疑似错误页）'] };
+    if (!isLxScript(script)) return { success: false, errors: ['下载内容不是有效的 LX 音源脚本'] };
+    return this.install(script, { id: `lx-${entry.id}`, catalogId: entry.id });
+  }
+
+  /**
+   * 删除用户/LX 音源（若启用则先注销）。
    * @param {string} id
    */
   remove(id) {
     if (!this._loaded) this.load();
     const idx = this._records.findIndex((r) => r.id === id);
     if (idx < 0) return { success: false, errors: ['未找到该音源'] };
-    this._unregister(id);
+    this._unregister(this._records[idx]);
     this._records.splice(idx, 1);
     const saved = this._persist();
     if (!saved.ok) return { success: false, errors: [saved.error] };
@@ -279,7 +398,7 @@ class SourcePluginManager {
     const rec = this._records.find((r) => r.id === id);
     if (!rec) return { success: false, errors: ['未找到该音源'] };
     if (enabled) {
-      const built = this._compile(rec.script);
+      const built = this._compile(rec.script, { id: rec.id });
       if (!built.ok) {
         rec.lastError = built.errors.join('；');
         rec.enabled = false;
@@ -287,7 +406,7 @@ class SourcePluginManager {
         return { success: false, errors: built.errors };
       }
       try {
-        this._register(built.plugin, built.meta);
+        this._registerBuilt(built, rec);
       } catch (e) {
         rec.lastError = (e && e.message) || '注册失败';
         rec.enabled = false;
@@ -297,12 +416,17 @@ class SourcePluginManager {
       rec.enabled = true;
       rec.lastError = null;
     } else {
-      this._unregister(id);
+      this._unregister(rec);
       rec.enabled = false;
     }
     rec.updatedAt = Date.now();
     this._persist();
     return { success: true };
+  }
+
+  /** 清空 LX 运行时注册表（仅供测试/重建） */
+  _resetLxProvidersForTest() {
+    clearLxProviders();
   }
 }
 

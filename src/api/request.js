@@ -19,6 +19,7 @@
  * @property {number} [maxBytes] - 响应体上限字节数，默认 2 MiB
  * @property {number} [retries]  - 重试次数，默认 1
  * @property {number} [retryDelay] - 第一次重试延迟 ms，默认 200（之后 ×3 指数）
+ * @property {boolean} [fullResponse] - 为 true 时返回 { status, headers, data, bytes } 而非 data
  */
 
 const https = require('https');
@@ -261,8 +262,9 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
           ));
         }
         // 4xx / 3xx（已重定向完）/ 2xx → resolve，调用方按业务判断
-        try { ok({ status: res.statusCode, data: JSON.parse(data) }); }
-        catch { ok({ status: res.statusCode, data }); }
+        const meta = { headers: res.headers, bytes: received };
+        try { ok({ status: res.statusCode, data: JSON.parse(data), ...meta }); }
+        catch { ok({ status: res.statusCode, data, ...meta }); }
       });
     });
 
@@ -338,7 +340,8 @@ async function request(url, options = {}) {
         // 向后兼容：原 request() 直接返回解析后的 JSON/字符串
         if (result && typeof result === 'object' && 'data' in result && 'status' in result) {
           _noteHttpStatus(result.status);
-          return result.data;
+          // fullResponse：LX 兼容层需要 status/headers/raw 镜像（默认行为逐字节不变）
+          return options.fullResponse === true ? result : result.data;
         }
         return result;
       } catch (err) {

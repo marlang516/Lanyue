@@ -1,0 +1,381 @@
+'use strict';
+
+/**
+ * LX Music 音源兼容层 + 在线音源目录单测
+ *
+ * 覆盖：
+ *   - 格式识别 / 元数据解析 / LX 专用静态分析
+ *   - vm 沙箱 lx API（request 回调、inited 声明、事件请求）
+ *   - lanyue 歌曲 → LX musicInfo / 音质映射
+ *   - 管理器：LX 源安装、启停、删除、重启恢复、在线目录一键安装
+ *   - 取流集成：内置平台失败后 LX 同平台兜底
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  isLxScript,
+  parseLxMeta,
+  scanLxScript,
+  buildLxRuntime,
+  buildLxMusicInfo,
+  pickLxQuality,
+} = require('../src/api/sourcePlugins/lxCompat');
+const {
+  resolveLxUrl,
+  clearLxProviders,
+  listLxProviderIds,
+  extFromLxUrl,
+} = require('../src/api/sourcePlugins/lxProviders');
+const { SourcePluginManager } = require('../src/api/sourcePlugins/manager');
+const { LX_CATALOG } = require('../src/api/sourcePlugins/lxCatalog');
+const { PluginRegistry } = require('../src/api/pluginRegistry');
+const { createResolveTrackService } = require('../src/api/services/resolveTrackService');
+
+const LX_FIXTURE = `/*!
+ * @name 测试 LX 音源
+ * @description 单测用 LX 格式音源
+ * @version v1.2.3
+ * @author tester
+ * @homepage https://example.com/lx
+ */
+const { EVENT_NAMES, request, on, send } = globalThis.lx
+on(EVENT_NAMES.request, function (event) {
+  return new Promise(function (resolve, reject) {
+    request('https://api.example.com/url', {
+      method: 'get',
+      headers: { 'X-Test': '1' },
+    }, function (err, resp, body) {
+      if (err) return reject(err)
+      if (resp.statusCode !== 200) return reject(new Error('bad status'))
+      resolve(body.url + '?source=' + event.source + '&type=' + event.info.type + '&mid=' + event.info.musicInfo.songmid)
+    })
+  })
+})
+send(EVENT_NAMES.inited, {
+  status: true,
+  sources: {
+    wy: { name: '网易', type: 'music', actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] },
+    kg: { name: '酷狗', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] },
+  },
+})
+`;
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'lanyue-lx-source-'));
+}
+
+function makeRequest(handler) {
+  const calls = [];
+  const fn = async (url, opts) => {
+    calls.push({ url, opts });
+    return handler(url, opts);
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const okRequest = makeRequest(() => ({
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+  data: { url: 'https://cdn.example.com/song.flac' },
+}));
+
+// ── 格式识别 / 元数据 / 静态分析 ─────────────────────────────
+
+test('isLxScript 识别 LX 格式脚本，普通自定义源不误判', () => {
+  assert.equal(isLxScript(LX_FIXTURE), true);
+  const custom = `module.exports = { id: 'demo', name: '演示', search() {}, getUrl() {} }`;
+  assert.equal(isLxScript(custom), false);
+  assert.equal(isLxScript(''), false);
+});
+
+test('parseLxMeta 解析头部元数据', () => {
+  const meta = parseLxMeta(LX_FIXTURE);
+  assert.equal(meta.name, '测试 LX 音源');
+  assert.equal(meta.version, 'v1.2.3');
+  assert.equal(meta.author, 'tester');
+  assert.equal(meta.description, '单测用 LX 格式音源');
+});
+
+test('scanLxScript 放行 globalThis.lx 与无害的 Buffer/globalThis 守卫，继续拦截危险原语', () => {
+  assert.equal(scanLxScript(LX_FIXTURE).ok, true);
+  const guard = `${LX_FIXTURE}\nfunction f(o){ return typeof Buffer !== 'undefined' && Buffer.isBuffer(o) }\nconst g = (typeof globalThis !== 'undefined' && globalThis.X) || ''`;
+  assert.equal(scanLxScript(guard).ok, true);
+  for (const [snippet, name] of [
+    ['const fs = require("fs")', 'require()'],
+    ['eval("1")', 'eval()'],
+    ['fetch("https://x")', 'fetch'],
+    ['new Function("return 1")', 'new Function()'],
+    ['a.constructor.constructor("return process")()', 'constructor.constructor'],
+  ]) {
+    const r = scanLxScript(`${LX_FIXTURE}\n${snippet}`);
+    assert.equal(r.ok, false, `${name} 应被拒绝`);
+    assert.ok(r.violations.some((v) => v.name === name));
+  }
+});
+
+// ── 沙箱运行时 ──────────────────────────────────────────────
+
+test('buildLxRuntime 运行 LX 脚本并声明平台/音质', () => {
+  const r = buildLxRuntime({ script: LX_FIXTURE, request: okRequest, logger: null });
+  assert.equal(r.ok, true, r.errors && r.errors.join(';'));
+  assert.equal(r.runtime.kind, 'lx');
+  assert.equal(r.runtime.name, '测试 LX 音源');
+  assert.equal(r.runtime.version, 'v1.2.3');
+  assert.deepEqual(Object.keys(r.runtime.platforms), ['wy', 'kg']);
+  assert.deepEqual(r.runtime.platforms.wy.qualitys, ['128k', '320k', 'flac']);
+});
+
+test('LX 运行时经 lx.request 出网并回传直链，参数与音质透传', async () => {
+  const req = makeRequest(() => ({
+    status: 200,
+    headers: {},
+    data: { url: 'https://cdn.example.com/lx/song.flac' },
+  }));
+  const built = buildLxRuntime({ script: LX_FIXTURE, request: req, logger: null });
+  assert.equal(built.ok, true);
+  const url = await built.runtime.resolveUrl('wy', 'flac', { songmid: '12345', name: '晴天' });
+  assert.ok(url.startsWith('https://cdn.example.com/lx/song.flac?'));
+  assert.match(url, /source=wy/);
+  assert.match(url, /type=flac/);
+  assert.match(url, /mid=12345/);
+  assert.equal(req.calls[0].url, 'https://api.example.com/url');
+  assert.equal(req.calls[0].opts.fullResponse, true);
+  assert.equal(req.calls[0].opts.headers['X-Test'], '1');
+  built.runtime.destroy();
+});
+
+test('LX 运行时拒绝非法返回（非 http 字符串）与未声明音质', async () => {
+  const bad = LX_FIXTURE.replace('body.url +', '"javascript:alert(1)" +');
+  const req = makeRequest(() => ({ status: 200, headers: {}, data: { url: 'x' } }));
+  // 注意：脚本用 body.url 拼接，替换后仍引用 body.url —— 构造纯返回非法值的脚本
+  const invalid = LX_FIXTURE.replace(
+    "resolve(body.url + '?source=' + event.source + '&type=' + event.info.type + '&mid=' + event.info.musicInfo.songmid)",
+    "resolve('ftp://evil.example/x')",
+  );
+  assert.notEqual(bad, LX_FIXTURE);
+  const built = buildLxRuntime({ script: invalid, request: req, logger: null });
+  assert.equal(built.ok, true);
+  await assert.rejects(() => built.runtime.resolveUrl('wy', '128k', { songmid: '1' }), /地址非法/);
+  await assert.rejects(() => built.runtime.resolveUrl('kg', 'flac', { songmid: '1' }), /不支持音质/);
+  await assert.rejects(() => built.runtime.resolveUrl('kw', '128k', { songmid: '1' }), /不支持平台/);
+  built.runtime.destroy();
+});
+
+test('LX 脚本未发送 inited 或声明为空时编译失败', () => {
+  const noInit = `${LX_FIXTURE.replace(/send\(EVENT_NAMES\.inited[\s\S]*$/, '')}`;
+  const r1 = buildLxRuntime({ script: noInit, request: okRequest });
+  assert.equal(r1.ok, false);
+  assert.match(r1.errors.join(''), /未发送 inited/);
+
+  const emptySrc = LX_FIXTURE.replace(/sources: \{[\s\S]*\},\n\}\)/, "sources: { xm: { type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } },\n})");
+  const r2 = buildLxRuntime({ script: emptySrc, request: okRequest });
+  assert.equal(r2.ok, false);
+  assert.match(r2.errors.join(''), /未声明任何可用平台/);
+});
+
+test('LX 运行时对内部未处理拒绝静默（不崩宿主进程）', async () => {
+  const script = `${LX_FIXTURE}
+async function checkUpdate() { throw new Error('update failed') }
+checkUpdate().then(function () {})
+`;
+  const built = buildLxRuntime({ script, request: okRequest });
+  assert.equal(built.ok, true, built.errors && built.errors.join(';'));
+  await new Promise((r) => setTimeout(r, 30));
+  built.runtime.destroy();
+});
+
+// ── 歌曲 → musicInfo / 音质映射 ─────────────────────────────
+
+test('buildLxMusicInfo 覆盖五个平台并正确映射 id 字段', () => {
+  const base = { title: '歌', artist: '手', album: '辑', albumMid: 'am', duration: 240000, cover: 'c' };
+  assert.deepEqual(buildLxMusicInfo({ ...base, source: 'netease', id: '101' }).musicInfo.songmid, '101');
+  assert.equal(buildLxMusicInfo({ ...base, source: 'qq', id: 'mid1', mid: 'mid0', numId: '99' }).musicInfo.songmid, 'mid0');
+  assert.equal(buildLxMusicInfo({ ...base, source: 'kuwo', id: 'MUSIC_88' }).musicInfo.rid, '88');
+  const kg = buildLxMusicInfo({ ...base, source: 'kugou', id: 'h1::sq::hq' }).musicInfo;
+  assert.equal(kg.hash, 'h1');
+  assert.equal(kg._types.flac.hash, 'sq');
+  assert.equal(kg._types['320k'].hash, 'hq');
+  assert.equal(buildLxMusicInfo({ ...base, source: 'migu', id: 'mg1' }).musicInfo.copyrightId, 'mg1');
+  assert.equal(buildLxMusicInfo({ ...base, source: 'bilibili', id: 'b1' }), null);
+  assert.equal(buildLxMusicInfo({ ...base, source: 'netease', id: '' }), null);
+});
+
+test('pickLxQuality 按 lanyue 档位选源声明支持的最高可用 LX 音质', () => {
+  assert.equal(pickLxQuality(['128k', '320k', 'flac'], 'standard'), '128k');
+  assert.equal(pickLxQuality(['128k', '320k', 'flac'], 'hq'), '320k');
+  assert.equal(pickLxQuality(['128k', '320k', 'flac'], 'lossless'), 'flac');
+  assert.equal(pickLxQuality(['128k'], 'lossless'), '128k');
+  assert.equal(pickLxQuality([], 'standard'), null);
+});
+
+test('extFromLxUrl 从路径/查询推断扩展名', () => {
+  assert.equal(extFromLxUrl('https://cdn.x/a.flac?sign=1'), 'flac');
+  assert.equal(extFromLxUrl('https://cdn.x/a.mp3'), 'mp3');
+  assert.equal(extFromLxUrl('https://cdn.x/stream?type=flac&id=1'), 'flac');
+  assert.equal(extFromLxUrl('https://cdn.x/stream'), 'mp3');
+});
+
+// ── 管理器 + LX 取流注册表 ──────────────────────────────────
+
+test('管理器安装 LX 源：列表标记 kind/platforms、启用后参与同平台兜底、可停用/删除/重启恢复', async () => {
+  clearLxProviders();
+  const dir = tmpDir();
+  const registry = new PluginRegistry();
+  const request = makeRequest((url) => {
+    if (new URL(url).hostname === 'api.example.com') return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/lx.mp3' } };
+    return { status: 200, headers: {}, data: '' };
+  });
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
+  const r = mgr.install(LX_FIXTURE);
+  assert.equal(r.success, true, JSON.stringify(r.errors));
+  assert.equal(r.kind, 'lx');
+
+  const list = mgr.list();
+  assert.equal(list.user.length, 1);
+  assert.equal(list.user[0].kind, 'lx');
+  assert.deepEqual(list.user[0].platforms, ['wy', 'kg']);
+  assert.equal(list.user[0].active, true);
+  assert.ok(list.user[0].caps.includes('getUrl'));
+  assert.ok(listLxProviderIds().includes(list.user[0].id));
+
+  const song = { id: '101', source: 'netease', title: '歌', artist: '手', duration: 200000 };
+  const hit = await resolveLxUrl(song, 'hq');
+  assert.ok(hit);
+  assert.ok(hit.url.startsWith('https://cdn.example.com/lx.mp3?'));
+  assert.match(hit.url, /type=320k/);
+  assert.equal(hit.ext, 'mp3');
+  assert.equal(hit.lxSource, '测试 LX 音源');
+  assert.ok(await resolveLxUrl(song, 'standard'), '128k 也在源声明内，可解析');
+
+  const unsupported = { id: '2', source: 'kuwo', title: 'x', artist: 'y' };
+  assert.equal(await resolveLxUrl(unsupported, 'standard'), null);
+
+  // 停用后不再参与
+  assert.equal(mgr.setEnabled(r.id, false).success, true);
+  assert.equal(await resolveLxUrl(song, 'hq'), null);
+  assert.equal(mgr.setEnabled(r.id, true).success, true);
+  assert.ok(await resolveLxUrl(song, 'hq'));
+
+  // 重启恢复
+  const mgr2 = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
+  clearLxProviders();
+  const load = mgr2.load();
+  assert.equal(load.loaded, 1);
+  assert.equal(load.failed, 0);
+  assert.ok(await resolveLxUrl(song, 'hq'));
+
+  assert.equal(mgr2.remove(r.id).success, true);
+  assert.equal(await resolveLxUrl(song, 'hq'), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('管理器的在线目录：列出条目，一键安装时运行时下载并校验，拒绝 HTML 错误页', async () => {
+  clearLxProviders();
+  const dir = tmpDir();
+  const registry = new PluginRegistry();
+  const request = makeRequest((url) => {
+    if (new URL(url).hostname === 'raw.githubusercontent.com') return LX_FIXTURE;
+    return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/x.mp3' } };
+  });
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
+
+  const entries = mgr.catalogList();
+  assert.ok(entries.length >= 5);
+  assert.ok(entries.every((e) => e.id && e.name && /^https:\/\/raw\.githubusercontent\.com\//.test(e.url)));
+  assert.ok(entries.every((e) => e.installed === false));
+  assert.ok(LX_CATALOG.every((e) => /^[a-z0-9-]+$/.test(e.id)));
+
+  const target = entries[0];
+  const res = await mgr.installFromCatalog(target.id);
+  assert.equal(res.success, true, JSON.stringify(res.errors));
+  assert.equal(res.kind, 'lx');
+  assert.equal(res.id, `lx-${target.id}`);
+  const after = mgr.catalogList();
+  assert.equal(after.find((e) => e.id === target.id).installed, true);
+  assert.ok(mgr.list().user.some((u) => u.kind === 'lx' && u.catalogId === target.id));
+
+  // 未知条目
+  const miss = await mgr.installFromCatalog('nope');
+  assert.equal(miss.success, false);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+  clearLxProviders();
+});
+
+test('在线目录安装拒绝 HTML 错误页与空响应', async () => {
+  clearLxProviders();
+  const registry = new PluginRegistry();
+  const dir = tmpDir();
+  let body = '<!DOCTYPE html><html>404</html>';
+  const request = makeRequest(() => body);
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
+  const html = await mgr.installFromCatalog(LX_CATALOG[0].id);
+  assert.equal(html.success, false);
+  assert.match(html.errors.join(''), /不是脚本/);
+  body = '';
+  const empty = await mgr.installFromCatalog(LX_CATALOG[0].id);
+  assert.equal(empty.success, false);
+  assert.match(empty.errors.join(''), /为空/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ── 取流服务集成 ────────────────────────────────────────────
+
+test('内置平台取流失败后尝试 LX 同平台兜底，成功时保留原平台 id', async () => {
+  const calls = [];
+  const svc = createResolveTrackService({
+    getUrl: async () => ({ error: '无版权', code: 'NO_COPYRIGHT' }),
+    searchFn: async () => [],
+    findCandidates: async () => [],
+    resolveLxUrl: async (song, quality) => {
+      calls.push({ song, quality });
+      return { url: 'https://cdn.example.com/lx.mp3', ext: 'mp3', lxSource: '测试 LX', lxId: 'lx-test' };
+    },
+    sourceHealth: { recordResult() {}, rankByHealth: (x) => x },
+    previewClipTtlMs: 0,
+    switchDeadlineMs: 1000,
+    resolveDeadlineMs: 2000,
+  });
+  const song = { id: '101', source: 'netease', title: '歌', artist: '手', duration: 200000 };
+  const r = await svc.resolve(song, 'hq');
+  assert.equal(r.url, 'https://cdn.example.com/lx.mp3');
+  assert.equal(r.source, 'netease');
+  assert.equal(r.fromLxSource, true);
+  assert.equal(r.lxSource, '测试 LX');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].quality, 'hq');
+});
+
+test('跨源换源总开关关闭时 LX 同平台兜底仍生效', async () => {
+  const svc = createResolveTrackService({
+    getUrl: async () => ({ error: '无版权', code: 'NO_COPYRIGHT' }),
+    searchFn: async () => [],
+    findCandidates: async () => { throw new Error('不应触发跨源搜索'); },
+    resolveLxUrl: async () => ({ url: 'https://cdn.example.com/lx2.mp3', ext: 'mp3', lxSource: '测试 LX' }),
+    sourceHealth: { recordResult() {}, rankByHealth: (x) => x },
+    fallbackEnabled: () => false,
+    previewClipTtlMs: 0,
+    switchDeadlineMs: 1000,
+    resolveDeadlineMs: 2000,
+  });
+  const r = await svc.resolve({ id: '1', source: 'kuwo', title: 'a', artist: 'b' }, 'standard');
+  assert.equal(r.url, 'https://cdn.example.com/lx2.mp3');
+  assert.equal(r.fromLxSource, true);
+});
+
+// ── 契约 ────────────────────────────────────────────────────
+
+test('LX 目录 IPC 通道在契约中登记', () => {
+  const { CHANNELS, METHODS } = require('../src/shared/ipcContract');
+  for (const ch of ['source-plugins-catalog-list', 'source-plugins-catalog-install']) {
+    assert.ok(CHANNELS[ch] && (CHANNELS[ch].invoke || []).includes('main'), `契约缺通道 ${ch}`);
+  }
+  assert.equal(METHODS.sourcePluginsCatalogList, 'source-plugins-catalog-list');
+  assert.equal(METHODS.sourcePluginsCatalogInstall, 'source-plugins-catalog-install');
+});

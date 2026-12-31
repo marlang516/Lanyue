@@ -95,3 +95,43 @@ JSON 或文本。
 ## 4. 示例
 
 仓库内示例见 `examples/user-source.example.js`（不会自动启用，需在设置页手动导入）。
+
+## 5. LX Music 音源格式兼容（2026-12-31）
+
+第三方洛雪（LX Music）音源脚本与自有格式不同：脚本从 `globalThis.lx` 取宿主 API，
+启动时 `lx.send(EVENT_NAMES.inited, { sources })` 声明平台，宿主通过
+`lx.on(EVENT_NAMES.request, payload => url)` 请求某平台某音质的直链。
+
+- **识别与编译**：`src/api/sourcePlugins/lxCompat.js` 自动识别 LX 脚本（`globalThis.lx` +
+  `on/send` + `inited`），解析头部 `@name/@version/@author/@homepage` 元数据。
+- **静态分析**：复用危险原语表，放行 `globalThis.lx` 以及无害的 `Buffer`/`globalThis`/
+  `process.platform` 守卫（沙箱内这些全局不存在），继续拒绝 `fetch`/`require`/`eval`/
+  `new Function`/`constructor.constructor` 等。
+- **沙箱**：vm + `codeGeneration.strings=false`；注入与 LX 桌面端同口径的
+  `lx.request`（经 `src/api/request.js`，SSRF 防护保留，新增 `fullResponse` 返回
+  status/headers）、`lx.utils.crypto/buffer/zlib`、`lx.utils`、`EVENT_NAMES`、
+  `env='desktop'`、`version='2.0.0'`、`currentScriptInfo`。LX 脚本无域名白名单，
+  因此不设 origin 白名单，但同样没有 Cookie/文件系统/Node 能力，调用有超时与大小上限。
+- **取流接入**：LX 源只提供取流（`musicUrl`），不参与搜索，因此不注册进
+  `pluginRegistry`；`src/api/sourcePlugins/lxProviders.js` 维护已启用的 LX 源。
+  内置平台（netease/qq/kuwo/kugou/migu）本源取流失败（含试听片段）后，
+  `resolveTrackService` 自动并发尝试声明支持该平台/音质的 LX 源，先到先得；
+  结果仍保留原平台 `source`，附 `fromLxSource/lxSource` 标记。它属于同平台兜底，
+  不受跨源换源总开关约束。
+- **歌曲字段映射**：`buildLxMusicInfo` 把 lanyue 歌曲转为 LX 的 musicInfo
+  （wy: songmid；tx: songmid/strMediaMid；kw: rid；kg: fileHash + `_types` 音质 hash；
+  mg: copyrightId）。音质映射：standard→128k、hq→320k、lossless→flac（逐级回退到源声明支持的档位）。
+
+## 6. 在线 LX 音源目录（一键安装）
+
+第三方 LX 音源脚本多数没有明确开源许可，**不随安装包分发**。
+
+- 目录条目在 `src/api/sourcePlugins/lxCatalog.js`：只保存名称/说明/仓库/原始地址/平台标签；
+  当前收录 pdone 仓库的整合源、星海、豆包、Huibq、溯音、轻量，Lingeng27 的 1010，
+  以及洛雪官方示例 Free listen。
+- 设置 →「音源插件」新增「在线 LX 音源目录」区，点击「一键安装」时通过
+  `source-plugins-catalog-install` 在运行时从 `raw.githubusercontent.com` 拉取脚本，
+  经与手动导入相同的静态分析 + 沙箱校验后落盘到 `user-sources.json`（记录 `kind:'lx'`、
+  `catalogId`），并立即启用。下载内容若为 HTML 错误页或空内容会拒绝。
+- 目录通道：`source-plugins-catalog-list`、`source-plugins-catalog-install`
+  （导入属于高权限写操作，仍不向 MCP 开放）。

@@ -207,6 +207,8 @@ function isPreviewClip(result, durationMs) {
  * @param {(platformId:string, keyword:string, page?:number) => Promise<Array>} deps.searchFn
  * @param {(platformId:string) => boolean} deps.hasCookie
  * @param {(deps:Object, song:Object) => Promise<Array>} deps.findCandidates
+ * @param {(song:Object, quality:string) => Promise<{url:string, ext?:string, lxSource?:string, lxId?:string}|null>}
+ *        [deps.resolveLxUrl] 同平台 LX 音源兜底（内置平台取流失败后尝试；可选）
  * @param {{recordResult:(s:string,ok:boolean)=>void, rankByHealth:(a:Array)=>Array}} deps.sourceHealth
  * @param {(url:string, result:Object) => Promise<Object>} [deps.probeUrl] 候选直链预检（缺省不探测）
  * @param {() => unknown} [deps.getDisabledPlatforms] 换源禁用平台清单（prefs 原始值，每次解析至多读一次）
@@ -228,6 +230,7 @@ function createResolveTrackService({
   searchFn,
   hasCookie = () => false,
   findCandidates,
+  resolveLxUrl,
   sourceHealth,
   probeUrl,
   getDisabledPlatforms,
@@ -578,6 +581,30 @@ function createResolveTrackService({
       result = await trySource(song.id, song.source, quality, verifyPreviewClip, song.duration);
       if (isTrackSuccess(result)) {
         return normalizeTrackResult(result);
+      }
+    }
+
+    // 2.5 同平台 LX 音源兜底：内置平台没拿到可用直链（无版权/VIP/试听片段）时，
+    //     尝试声明支持该平台的已启用 LX 音源。它仍是同一首歌、同一平台，不是跨源冒充，
+    //     因此不受跨源换源总开关约束（onToggleSource 也不触发换源事件）。
+    if (!skippedOwn && typeof resolveLxUrl === 'function') {
+      let lx = null;
+      try {
+        lx = await resolveLxUrl(song, quality);
+      } catch (e) {
+        logger.warn('[ResolveTrack] LX 音源取流失败:', (e && e.message) || e);
+      }
+      if (lx && typeof lx.url === 'string' && lx.url) {
+        logger.log(`[ResolveTrack] LX 音源取流成功: "${song.title}" ${song.source} via ${lx.lxSource || lx.lxId || 'lx'}`);
+        return normalizeTrackResult({
+          url: lx.url,
+          ext: lx.ext || 'mp3',
+          source: song.source,
+          matchedFrom: song.source,
+          lxSource: lx.lxSource || '',
+          lxId: lx.lxId || '',
+          fromLxSource: true,
+        });
       }
     }
 

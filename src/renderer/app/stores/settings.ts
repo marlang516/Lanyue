@@ -144,6 +144,12 @@ export interface UserSourceInfo {
   error: string | null;
   caps: string[];
   origins: string[];
+  kind?: 'user' | 'lx';
+  platforms?: string[];
+  catalogId?: string | null;
+  author?: string;
+  homepage?: string;
+  repo?: string;
   installedAt: number;
   updatedAt: number;
 }
@@ -151,7 +157,23 @@ export interface UserSourceInfo {
 export interface SourcePluginsList {
   builtin: BuiltinSourceInfo[];
   user: UserSourceInfo[];
+  catalog: SourceCatalogEntry[];
   error?: string;
+}
+
+/** LX 在线音源目录条目 */
+export interface SourceCatalogEntry {
+  id: string;
+  name: string;
+  author: string;
+  repo: string;
+  homepage: string;
+  url: string;
+  description: string;
+  platforms: string[];
+  installed: boolean;
+  installedId: string | null;
+  enabled: boolean;
 }
 
 /** 源可用性实测（R-06）单条结果 */
@@ -193,6 +215,7 @@ interface SettingsState {
   sourcePlugins: SourcePluginsList;
   sourceDraft: string;
   sourceBusy: boolean;
+  sourceCatalogBusy: string;
   sourceMsg: string;
   checking: boolean;
   updateMsg: string;
@@ -233,9 +256,10 @@ export const settings = reactive<SettingsState>({
   probeBusy: false,
   probeResults: [],
   probeMsg: '',
-  sourcePlugins: { builtin: [], user: [] },
+  sourcePlugins: { builtin: [], user: [], catalog: [] },
   sourceDraft: '',
   sourceBusy: false,
+  sourceCatalogBusy: '',
   sourceMsg: '',
   checking: false,
   updateMsg: '',
@@ -787,12 +811,50 @@ function normalizeSourcePlugins(raw: unknown): SourcePluginsList {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const builtin = Array.isArray(o.builtin) ? o.builtin as BuiltinSourceInfo[] : [];
   const user = Array.isArray(o.user) ? o.user as UserSourceInfo[] : [];
-  return { builtin, user, ...(typeof o.error === 'string' ? { error: o.error } : {}) };
+  const catalog = Array.isArray(o.catalog) ? o.catalog as SourceCatalogEntry[] : [];
+  return { builtin, user, catalog, ...(typeof o.error === 'string' ? { error: o.error } : {}) };
 }
 
 export async function loadSourcePlugins(): Promise<void> {
-  const r = await callSafe<SourcePluginsList, null>('sourcePluginsList', [], null);
-  settings.sourcePlugins = normalizeSourcePlugins(r);
+  const [r, catalog] = await Promise.all([
+    callSafe<SourcePluginsList, null>('sourcePluginsList', [], null),
+    callSafe<SourceCatalogEntry[], SourceCatalogEntry[]>('sourcePluginsCatalogList', [], []),
+  ]);
+  const merged = normalizeSourcePlugins(r);
+  if (Array.isArray(catalog) && catalog.length) merged.catalog = catalog;
+  settings.sourcePlugins = merged;
+}
+
+export async function refreshSourceCatalog(): Promise<void> {
+  await loadSourcePlugins();
+  settings.sourceMsg = t('settings.sources.catalogRefreshed');
+  toast.success(settings.sourceMsg);
+}
+
+export async function installCatalogSource(entryId: string): Promise<void> {
+  if (!entryId || settings.sourceCatalogBusy) return;
+  settings.sourceCatalogBusy = entryId;
+  settings.sourceMsg = '';
+  try {
+    const r = await callSafe<{ success?: boolean; id?: string; name?: string; updated?: boolean; errors?: string[] }, null>(
+      'sourcePluginsCatalogInstall', [entryId], null,
+    );
+    if (r && r.success) {
+      settings.sourceMsg = t(r.updated ? 'settings.sources.catalogInstalledUpdated' : 'settings.sources.catalogInstalled', { name: r.name || entryId });
+      toast.success(settings.sourceMsg);
+      await refreshPlatformsAfterSourceChange();
+    } else {
+      const errs = r && Array.isArray(r.errors) ? r.errors : [];
+      settings.sourceMsg = errs.length ? errs.join('；') : t('settings.sources.catalogInstallFailed');
+      toast.error(settings.sourceMsg);
+    }
+  } catch (e) {
+    settings.sourceMsg = errText(e);
+    toast.error(settings.sourceMsg);
+  } finally {
+    settings.sourceCatalogBusy = '';
+    await loadSourcePlugins();
+  }
 }
 
 /** 导入后刷新平台清单（用户源注册进 registry 后搜索/换源下拉立即出现） */
