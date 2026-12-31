@@ -280,14 +280,25 @@ test('管理器的在线目录：列出条目，一键安装时运行时下载�
   const dir = tmpDir();
   const registry = new PluginRegistry();
   const request = makeRequest((url) => {
-    if (new URL(url).hostname === 'raw.githubusercontent.com') return LX_FIXTURE;
+    const host = new URL(url).hostname;
+    if (host === 'fastly.jsdelivr.net' || host === 'cdn.jsdelivr.net'
+      || host === 'ghproxy.net' || host === 'raw.githubusercontent.com') return LX_FIXTURE;
     return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/x.mp3' } };
   });
   const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
 
   const entries = mgr.catalogList();
   assert.ok(entries.length >= 5);
-  assert.ok(entries.every((e) => e.id && e.name && /^https:\/\/raw\.githubusercontent\.com\//.test(e.url)));
+  assert.ok(entries.every((e) => e.id && e.name && e.repo && e.branch && e.path));
+  assert.equal(entries.length, 9);
+  for (const e of entries) {
+    assert.ok(Array.isArray(e.urls) && e.urls.length === 4);
+    assert.match(e.urls[0], /^https:\/\/fastly\.jsdelivr\.net\/gh\//);
+    assert.match(e.urls[1], /^https:\/\/cdn\.jsdelivr\.net\/gh\//);
+    assert.match(e.urls[2], /^https:\/\/ghproxy\.net\/https:\/\/raw\.githubusercontent\.com\//);
+    assert.match(e.urls[3], /^https:\/\/raw\.githubusercontent\.com\//);
+    assert.equal(e.url, e.urls[0]);
+  }
   assert.ok(entries.every((e) => e.installed === false));
   assert.ok(LX_CATALOG.every((e) => /^[a-z0-9-]+$/.test(e.id)));
 
@@ -308,6 +319,52 @@ test('管理器的在线目录：列出条目，一键安装时运行时下载�
   clearLxProviders();
 });
 
+test('在线目录镜像链：首个镜像失败自动切下一个，全部失败给出明确错误', async () => {
+  clearLxProviders();
+  const registry = new PluginRegistry();
+  const dir = tmpDir();
+  const seen = [];
+  const request = makeRequest((url) => {
+    const host = new URL(url).hostname;
+    seen.push(host);
+    if (host === 'fastly.jsdelivr.net') throw new Error('connect ECONNRESET');
+    if (host === 'cdn.jsdelivr.net') return LX_FIXTURE;
+    return 'should not reach';
+  });
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
+  const ok = await mgr.installFromCatalog(LX_CATALOG[0].id);
+  assert.equal(ok.success, true, JSON.stringify(ok.errors));
+  assert.deepEqual(seen, ['fastly.jsdelivr.net', 'cdn.jsdelivr.net']);
+  assert.ok(mgr.list().user.some((u) => u.catalogId === LX_CATALOG[0].id));
+
+  // 全部镜像失败：错误里列出已尝试的镜像与原因
+  const failReq = makeRequest(() => { throw new Error('ECONNRESET'); });
+  const mgr2 = new SourcePluginManager({ userDataDir: tmpDir(), registry, request: failReq, hostVersion: '1.0.0' });
+  const failed = await mgr2.installFromCatalog(LX_CATALOG[0].id);
+  assert.equal(failed.success, false);
+  const msg = failed.errors.join('');
+  assert.match(msg, /已尝试 4 个镜像/);
+  assert.match(msg, /fastly\.jsdelivr\.net/);
+  assert.match(msg, /raw\.githubusercontent\.com/);
+
+  // 首个镜像返回 HTML 错误页，也应继续尝试下一个
+  const seen2 = [];
+  const htmlThenOk = makeRequest((url) => {
+    const host = new URL(url).hostname;
+    seen2.push(host);
+    if (host === 'fastly.jsdelivr.net') return '<!DOCTYPE html><html>error</html>';
+    if (host === 'cdn.jsdelivr.net') return LX_FIXTURE;
+    return '';
+  });
+  const mgr3 = new SourcePluginManager({ userDataDir: tmpDir(), registry, request: htmlThenOk, hostVersion: '1.0.0' });
+  const ok3 = await mgr3.installFromCatalog(LX_CATALOG[0].id);
+  assert.equal(ok3.success, true, JSON.stringify(ok3.errors));
+  assert.deepEqual(seen2, ['fastly.jsdelivr.net', 'cdn.jsdelivr.net']);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+  clearLxProviders();
+});
+
 test('在线目录安装拒绝 HTML 错误页与空响应', async () => {
   clearLxProviders();
   const registry = new PluginRegistry();
@@ -321,7 +378,7 @@ test('在线目录安装拒绝 HTML 错误页与空响应', async () => {
   body = '';
   const empty = await mgr.installFromCatalog(LX_CATALOG[0].id);
   assert.equal(empty.success, false);
-  assert.match(empty.errors.join(''), /为空/);
+  assert.match(empty.errors.join(''), /空响应/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

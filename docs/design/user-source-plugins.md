@@ -130,8 +130,13 @@ JSON 或文本。
   当前收录 pdone 仓库的整合源、星海、豆包、Huibq、溯音、轻量，Lingeng27 的 1010，
   以及洛雪官方示例 Free listen。
 - 设置 →「音源插件」新增「在线 LX 音源目录」区，点击「一键安装」时通过
-  `source-plugins-catalog-install` 在运行时从 `raw.githubusercontent.com` 拉取脚本，
-  经与手动导入相同的静态分析 + 沙箱校验后落盘到 `user-sources.json`（记录 `kind:'lx'`、
-  `catalogId`），并立即启用。下载内容若为 HTML 错误页或空内容会拒绝。
+  `source-plugins-catalog-install` 在运行时拉取脚本，经与手动导入相同的静态分析 +
+  沙箱校验后落盘到 `user-sources.json`（记录 `kind:'lx'`、`catalogId`），并立即启用。
+- **镜像候选链**（`buildMirrorUrls`）：每条目录项按
+  `fastly.jsdelivr.net/gh/{repo}@{branch}/{path}` → `cdn.jsdelivr.net/gh/...` →
+  `ghproxy.net/https://raw.githubusercontent.com/...` → `raw.githubusercontent.com/...`
+  顺序逐一尝试；某个镜像连接失败、返回空内容、HTML 错误页或非 LX 脚本时自动切下一个，
+  全部失败返回「已尝试 N 个镜像」及每个镜像的失败原因。当前 9 条目录项的
+  owner/repo/branch/path 均已用 fastly 镜像实测返回 200。
 - 目录通道：`source-plugins-catalog-list`、`source-plugins-catalog-install`
   （导入属于高权限写操作，仍不向 MCP 开放）。
