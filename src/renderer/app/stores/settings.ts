@@ -252,9 +252,15 @@ export async function chooseTheme(mode: string): Promise<void> {
   toast.success(mode === 'dark' ? t('toast.themeDark') : t('toast.themeLight'));
 }
 
+const LANGUAGE_TOAST_KEYS: Record<string, string> = {
+  en: 'toast.languageEn',
+  'zh-Hant': 'toast.languageZhHant',
+  zh: 'toast.languageZh',
+};
+
 export async function chooseLanguage(code: string): Promise<void> {
   await setUiLanguage(code);
-  toast.success(code === 'en' ? t('toast.languageEn') : t('toast.languageZh'));
+  toast.success(t(LANGUAGE_TOAST_KEYS[code] || 'toast.languageZh'));
 }
 
 /* ── 播放 ─────────────────────────────────────────────────── */

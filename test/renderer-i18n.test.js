@@ -34,6 +34,7 @@ const en = JSON.parse(fs.readFileSync(path.join(LANG_DIR, 'en.json'), 'utf8'));
 /** 语言包本身不参与"硬编码中文"扫描（它当然全是中文） */
 const LANG_FILES = new Set([
   'core/lang/zh.json',
+  'core/lang/zh-Hant.json',
   'core/lang/en.json',
 ]);
 

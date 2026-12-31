@@ -101,7 +101,7 @@ function maskCookie(raw: string | undefined): string {
 /** WebDAV 上次同步时间：按当前界面语言格式化，从未同步时显示词条 */
 const webdavLastSyncText = computed(() => (
   settings.webdav.lastSyncAt
-    ? new Date(settings.webdav.lastSyncAt).toLocaleString(ui.lang === 'en' ? 'en-US' : 'zh-CN')
+    ? new Date(settings.webdav.lastSyncAt).toLocaleString(ui.lang === 'en' ? 'en-US' : ui.lang === 'zh-Hant' ? 'zh-TW' : 'zh-CN')
     : t('settings.advanced.webdavNeverSynced')
 ));
 
@@ -189,6 +189,7 @@ function replayGainLabel(mode: string): string {
           <h4>{{ t('settings.appearance.languageTitle') }}</h4>
           <div class="row">
             <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'zh' }" :aria-pressed="ui.lang === 'zh'" @click="chooseLanguage('zh')">{{ t('settings.appearance.langZh') }}</button>
+            <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'zh-Hant' }" :aria-pressed="ui.lang === 'zh-Hant'" @click="chooseLanguage('zh-Hant')">{{ t('settings.appearance.langZhHant') }}</button>
             <button class="ly-btn" :class="{ 'ly-btn-primary': ui.lang === 'en' }" :aria-pressed="ui.lang === 'en'" @click="chooseLanguage('en')">{{ t('settings.appearance.langEn') }}</button>
           </div>
         </div>
