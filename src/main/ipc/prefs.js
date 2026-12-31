@@ -38,6 +38,8 @@ const ALLOWED_PREF_KEYS = new Set([
   'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
   // 无缝交叉时长（ms，关/500/1000/2000；0 为硬切）与单源交接开关（不改动重叠档位）
   'crossfadeMs', 'singleSourceHandoff',
+  // 无缝播放开关（列表内自动连播在曲末交界点无静音缝接上下一首；默认开）
+  'gaplessEnabled',
   // 封面微尘 / 舞台频谱氛围（默认关）
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式开关（设置→播放写，播放队列播完后续播前读；默认关）
@@ -89,8 +91,8 @@ const READABLE_PREF_KEYS = new Set([
   'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
   // 歌词外观
   'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
-  // 无缝交叉 / 单源交接
-  'crossfadeMs', 'singleSourceHandoff',
+  // 无缝交叉 / 单源交接 / 无缝播放
+  'crossfadeMs', 'singleSourceHandoff', 'gaplessEnabled',
   // 舞台氛围
   'coverParticles', 'spectrumAtmosphere',
   // 心动模式

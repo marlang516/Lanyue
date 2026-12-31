@@ -3,7 +3,7 @@ import { computed, onMounted } from 'vue';
 import {
   settings, TABS, loadSettings, setTab,
   chooseTheme, chooseLanguage, chooseQuality, changeVolume, changeRate,
-  changeHandoff, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
+  changeHandoff, changeGapless, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
   toggleCookieEditor, saveCookie, verifyCookie, clearCookie, openLogin,
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
@@ -287,6 +287,24 @@ function replayGainLabel(mode: string): string {
               :class="{ on: player.singleSourceHandoff }"
               :aria-pressed="player.singleSourceHandoff"
               @click="changeHandoff(true)"
+            >{{ t('settings.playback.on') }}</button>
+          </div>
+        </div>
+
+        <!-- 无缝播放：列表内自动连播时在曲末交界点接上下一首，默认开。 -->
+        <div class="group">
+          <h4>{{ t('settings.playback.gapless') }}</h4>
+          <p class="hint">{{ t('settings.playback.gaplessHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.gapless')">
+            <button
+              :class="{ on: !player.gaplessEnabled }"
+              :aria-pressed="!player.gaplessEnabled"
+              @click="changeGapless(false)"
+            >{{ t('settings.playback.off') }}</button>
+            <button
+              :class="{ on: player.gaplessEnabled }"
+              :aria-pressed="player.gaplessEnabled"
+              @click="changeGapless(true)"
             >{{ t('settings.playback.on') }}</button>
           </div>
         </div>

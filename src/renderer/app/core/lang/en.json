@@ -607,6 +607,8 @@
   "settings.playback.eqPreset.vocal": "Vocal",
   "settings.playback.eqPresetLabel": "Preset",
   "settings.playback.eqReset": "Reset to flat",
+  "settings.playback.gapless": "Gapless playback",
+  "settings.playback.gaplessHint": "When the queue advances automatically, the next song is pre-heated silently on the spare element and takes over at the exact end of the current one, with no silent gap. Shuffle and repeat-one are not predicted and still switch immediately. On by default.",
   "settings.playback.handoff": "Single-source handoff",
   "settings.playback.handoffHint": "When on, the next song is pre-heated silently on the spare element and only one song is audible during the handover, so the two never overlap. With shuffle, before the pre-heating is ready, or when the remaining time is too short, the switch is still immediate. When off, it is always a hard cut.",
   "settings.playback.hint": "Quality and volume apply to the current player right away; the lyrics offset fixes the subtitle timing of a whole song.",

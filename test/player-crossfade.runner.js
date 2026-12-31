@@ -134,6 +134,10 @@ function unpaused() {
   return audios.filter((a) => a.src && !a.paused);
 }
 
+function audible() {
+  return audios.filter((a) => a.src && !a.paused && a.muted !== true && a.volume > 0.001);
+}
+
 function near(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) < 0.02, `${label}: ${actual} !~ ${expected}`);
 }
@@ -175,10 +179,10 @@ const endedA = elOf('ended-a');
 endedA.currentTime = endedA.duration - 0.01;
 endedA.emit('timeupdate');
 assert.equal(player.current.id, 'ended-a', '曲尾预热时生产不能提前交叉');
-assert.equal(unpaused().length, 1, '曲尾预热不能重叠');
+assert.equal(audible().length, 1, '曲尾预热不能有第二路出声（无缝预热的下一首是静音的）');
 endedA.emit('ended');
 await waitFor(() => player.current.id === 'ended-b', '自然结束后硬切');
-assert.equal(unpaused().length, 1, '自然结束切歌不能重叠');
+assert.equal(audible().length, 1, '自然结束切歌不能有第二路出声');
 
 // 交叉注入仅用于保留编排/中途收拢的回归覆盖，不代表生产行为。
 clock.allowFade = true;
