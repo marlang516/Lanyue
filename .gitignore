@@ -176,3 +176,7 @@ _score_input.json
 /.arts/
 .lanyue-e2e-main.cjs
 .artifacts/
+
+# Python 字节码（测试运行的副产品，不入库）
+__pycache__/
+*.pyc
