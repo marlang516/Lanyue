@@ -3,7 +3,7 @@ import { onMounted } from 'vue';
 import { ui, bootUi } from './stores/ui';
 import { initDownloads } from './stores/download';
 import { initOutputSync, restorePlaybackPrefs, restoreQueue } from './stores/player';
-import { loadOffset } from './stores/lyrics';
+import { loadLyricLook, loadOffset } from './stores/lyrics';
 import { initImportFiles, fileDrop } from './stores/importFiles';
 import { t } from './core/i18n';
 import AppShell from './components/shell/AppShell.vue';
@@ -27,7 +27,7 @@ onMounted(async () => {
   initOutputSync();
   await bootUi();
   await restorePlaybackPrefs();
-  await Promise.all([restoreQueue(), loadOffset()]);
+  await Promise.all([restoreQueue(), loadOffset(), loadLyricLook()]);
   // 文件关联/拖拽导入要在播放队列恢复完成后再认领，否则恢复会把先导入的队列覆盖掉
   initImportFiles();
 });

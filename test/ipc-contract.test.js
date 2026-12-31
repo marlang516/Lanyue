@@ -102,9 +102,9 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
   assert.strictEqual(MAIN_INVOKE.size, 95); // 2026-12-30：+import-audio-files / +drain-opened-files（文件关联 + 拖拽导入）
-  assert.strictEqual(MAIN_SEND.size, 16);
-  assert.strictEqual(MAIN_RECEIVE.size, 24); // 2026-12-30：+open-audio-files（文件关联打开事件）
-  assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
+  assert.strictEqual(MAIN_SEND.size, 17); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
+  assert.strictEqual(MAIN_RECEIVE.size, 25); // 2026-12-31：+desktop-lyric-font-step（转发桌面歌词窗字号档位）
+  assert.strictEqual(SEC_SEND.size, 9); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
   assert.strictEqual(SEC_RECEIVE.size, 2);
   assert.strictEqual(Object.keys(METHODS).length, 99); // 2026-12-30：+importAudioFiles / +drainOpenedFiles
 });

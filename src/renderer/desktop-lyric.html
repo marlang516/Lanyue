@@ -18,6 +18,9 @@
 
     /* 歌词主区：拖动区（未锁定时）+ 穿透（锁定后正文不响应鼠标） */
     .lyric-stage {
+      --dl-row-h: 44px;
+      --dl-cur-font: 28px;
+      --dl-side-font: 22px;
       flex: 1;
       display: flex;
       flex-direction: column;
@@ -44,8 +47,10 @@
     .lyric-line.next { opacity: .45; font-size: 22px; font-weight: var(--fw-med); }
     .lyric-line.empty::before { content: '♪ 暂无歌词 ♪'; font-size: 18px; font-weight: var(--fw-normal); opacity: .6; }
     /* 逐字卡拉 OK 高亮（强调色走令牌，换主题即换色） */
-    .lyric-line .w { color: rgba(255,255,255,.5); transition: color var(--dur-2) var(--ease); }
-    .lyric-line .w.lit { color: var(--accent-ui); text-shadow: 0 1px 6px var(--accent-line); }
+    .lyric-line .w,
+    .scroll-line .w { color: rgba(255,255,255,.5); transition: color var(--dur-2) var(--ease); }
+    .lyric-line .w.lit,
+    .scroll-line .w.lit { color: var(--accent-ui); text-shadow: 0 1px 6px var(--accent-line); }
     .lyric-sub {
       max-width: 100%;
       font-size: 16px;
@@ -55,6 +60,51 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    /* 桌面歌词版式：single 只留当前句；double 当前句 + 下一句；scroll 用滚动列表。
+       舞台投桌面仍沿用原来的 prev/cur/next 三行，不套用版式。 */
+    body:not(.stage-wall)[data-lyric-layout="single"] .lyric-line.prev,
+    body:not(.stage-wall)[data-lyric-layout="single"] .lyric-line.next { display: none; }
+    body:not(.stage-wall)[data-lyric-layout="double"] .lyric-line.prev { display: none; }
+    body:not(.stage-wall)[data-lyric-layout="scroll"] .lyric-line,
+    body:not(.stage-wall)[data-lyric-layout="scroll"] .lyric-sub { display: none; }
+    .lyric-scroll { display: none; }
+    body:not(.stage-wall)[data-lyric-layout="scroll"] .lyric-scroll { display: block; }
+    .lyric-scroll {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 20%, #000 80%, transparent 100%);
+      mask-image: linear-gradient(180deg, transparent 0%, #000 20%, #000 80%, transparent 100%);
+    }
+    .lyric-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      transition: transform var(--dur-3) var(--ease);
+      will-change: transform;
+    }
+    .scroll-line {
+      height: var(--dl-row-h, 44px);
+      line-height: var(--dl-row-h, 44px);
+      padding: 0 var(--sp-2);
+      font-size: var(--dl-side-font, 22px);
+      font-weight: var(--fw-med);
+      color: rgba(255,255,255,.45);
+      text-shadow: 0 1px 4px rgba(0,0,0,.5);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: center;
+      transition: color var(--dur-2) var(--ease), font-size var(--dur-2) var(--ease);
+    }
+    .scroll-line.cur {
+      font-size: var(--dl-cur-font, 28px);
+      font-weight: var(--fw-bold);
+      color: #fff;
     }
 
     /* 悬停控制条（锁定时隐藏拖动提示，控制条始终可点） */
@@ -207,6 +257,9 @@
     <div class="lyric-line" id="lyricCur"></div>
     <div class="lyric-line next" id="lyricNext"></div>
     <div class="lyric-sub" id="lyricSub"></div>
+    <div class="lyric-scroll" id="lyricScroll" aria-hidden="true">
+      <div class="lyric-track" id="lyricTrack"></div>
+    </div>
   </div>
   <button type="button" class="stage-close" id="stageClose" title="关闭舞台投桌面" aria-label="关闭舞台投桌面">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>

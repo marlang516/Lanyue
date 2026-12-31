@@ -34,6 +34,8 @@ const ALLOWED_PREF_KEYS = new Set([
   // ── 渲染层读写的键（新层 src/renderer/app）────────────────
   'saveDir', 'localDirPath', 'theme', 'language', 'quality',
   'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
+  // 歌词外观：字号百分比 / 字体族 id / 桌面歌词版式（single | double | scroll）
+  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
   // 无缝交叉时长（ms，关/500/1000/2000；0 为硬切）与单源交接开关（不改动重叠档位）
   'crossfadeMs', 'singleSourceHandoff',
   // 封面微尘 / 舞台频谱氛围（默认关）
@@ -83,6 +85,8 @@ const READABLE_PREF_KEYS = new Set([
   'saveDir', 'localDirPath', 'theme', 'language', 'quality',
   // 播放行为与记忆
   'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
+  // 歌词外观
+  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
   // 无缝交叉 / 单源交接
   'crossfadeMs', 'singleSourceHandoff',
   // 舞台氛围
