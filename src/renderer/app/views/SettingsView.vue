@@ -9,6 +9,8 @@ import {
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
   saveWebdav, syncWebdav, runSourceProbe,
+  saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
+  connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
 } from '../stores/settings';
 import { platformName } from '../core/format';
 import type { PlatformInfo } from '../stores/types';
@@ -501,6 +503,115 @@ function replayGainLabel(mode: string): string {
         </div>
       </template>
 
+      <!-- 听歌记录 -->
+      <template v-else-if="settings.tab === 'scrobble'">
+        <h3>{{ t('settings.scrobble') }}</h3>
+        <p class="hint">{{ t('settings.scrobble.hint') }}</p>
+
+        <div class="group">
+          <h4>Last.fm</h4>
+          <div class="row">
+            <span class="ly-tag" :class="settings.scrobble.lastfm.connected ? 'ly-tag-ok' : ''">
+              {{ settings.scrobble.lastfm.connected
+                ? t('settings.scrobble.connectedAs', { user: settings.scrobble.lastfm.username || 'Last.fm' })
+                : t('settings.scrobble.notConnected') }}
+            </span>
+            <button class="ly-btn ly-btn-sm" @click="openScrobbleLink('lastfm')">{{ t('settings.scrobble.openApiPage') }}</button>
+          </div>
+          <p class="hint">{{ t('settings.scrobble.lastfmHint') }}</p>
+          <div class="row scrobble-toggle">
+            <span class="wd-lab">{{ t('settings.scrobble.enable') }}</span>
+            <div class="ly-seg toggle" role="group" :aria-label="t('settings.scrobble.enable')">
+              <button
+                :class="{ on: !settings.scrobble.lastfm.enabled }"
+                :aria-pressed="!settings.scrobble.lastfm.enabled"
+                @click="changeScrobbleEnabled('lastfm', false)"
+              >{{ t('settings.playback.off') }}</button>
+              <button
+                :class="{ on: settings.scrobble.lastfm.enabled }"
+                :aria-pressed="settings.scrobble.lastfm.enabled"
+                @click="changeScrobbleEnabled('lastfm', true)"
+              >{{ t('settings.playback.on') }}</button>
+            </div>
+          </div>
+          <div class="scrobble-form">
+            <input
+              v-model="settings.scrobble.lastfmApiKeyDraft" class="ly-input" type="text" spellcheck="false" autocomplete="off"
+              :placeholder="settings.scrobble.lastfm.apiKeySet ? t('settings.scrobble.savedPlaceholder') : t('settings.scrobble.apiKey')"
+              :aria-label="t('settings.scrobble.apiKey')"
+            />
+            <input
+              v-model="settings.scrobble.lastfmApiSecretDraft" class="ly-input" type="password" autocomplete="off"
+              :placeholder="settings.scrobble.lastfm.apiSecretSet ? t('settings.scrobble.savedPlaceholder') : t('settings.scrobble.apiSecret')"
+              :aria-label="t('settings.scrobble.apiSecret')"
+            />
+          </div>
+          <div class="row">
+            <button class="ly-btn" :disabled="!!settings.scrobble.busy" @click="saveScrobble()">{{ t('settings.scrobble.saveCredentials') }}</button>
+            <button class="ly-btn ly-btn-primary" :disabled="!!settings.scrobble.busy" @click="connectLastfm()">{{ t('settings.scrobble.connectLastfm') }}</button>
+            <button
+              v-if="settings.scrobble.lastfm.pendingAuth"
+              class="ly-btn ly-btn-primary"
+              :disabled="!!settings.scrobble.busy"
+              @click="finishLastfmAuth()"
+            >{{ t('settings.scrobble.finishLastfm') }}</button>
+            <button
+              v-if="settings.scrobble.lastfm.connected"
+              class="ly-btn ly-btn-danger"
+              :disabled="!!settings.scrobble.busy"
+              @click="disconnectLastfm()"
+            >{{ t('settings.scrobble.disconnect') }}</button>
+          </div>
+          <p v-if="settings.scrobble.message" class="hint">{{ settings.scrobble.message }}</p>
+        </div>
+
+        <div class="group">
+          <h4>ListenBrainz</h4>
+          <div class="row">
+            <span class="ly-tag" :class="settings.scrobble.listenbrainz.connected ? 'ly-tag-ok' : ''">
+              {{ settings.scrobble.listenbrainz.connected
+                ? t('settings.scrobble.connectedAs', { user: settings.scrobble.listenbrainz.username || 'ListenBrainz' })
+                : t('settings.scrobble.notConnected') }}
+            </span>
+            <button class="ly-btn ly-btn-sm" @click="openScrobbleLink('listenbrainz')">{{ t('settings.scrobble.openTokenPage') }}</button>
+          </div>
+          <p class="hint">{{ t('settings.scrobble.listenbrainzHint') }}</p>
+          <div class="row scrobble-toggle">
+            <span class="wd-lab">{{ t('settings.scrobble.enable') }}</span>
+            <div class="ly-seg toggle" role="group" :aria-label="t('settings.scrobble.enable')">
+              <button
+                :class="{ on: !settings.scrobble.listenbrainz.enabled }"
+                :aria-pressed="!settings.scrobble.listenbrainz.enabled"
+                @click="changeScrobbleEnabled('listenbrainz', false)"
+              >{{ t('settings.playback.off') }}</button>
+              <button
+                :class="{ on: settings.scrobble.listenbrainz.enabled }"
+                :aria-pressed="settings.scrobble.listenbrainz.enabled"
+                @click="changeScrobbleEnabled('listenbrainz', true)"
+              >{{ t('settings.playback.on') }}</button>
+            </div>
+          </div>
+          <div class="scrobble-form">
+            <input
+              v-model="settings.scrobble.listenbrainzTokenDraft" class="ly-input" type="password" autocomplete="off"
+              :placeholder="t('settings.scrobble.token')"
+              :aria-label="t('settings.scrobble.token')"
+            />
+          </div>
+          <div class="row">
+            <button class="ly-btn ly-btn-primary" :disabled="!!settings.scrobble.busy" @click="connectListenbrainz()">{{ t('settings.scrobble.connectListenbrainz') }}</button>
+            <button
+              v-if="settings.scrobble.listenbrainz.connected"
+              class="ly-btn ly-btn-danger"
+              :disabled="!!settings.scrobble.busy"
+              @click="disconnectListenbrainz()"
+            >{{ t('settings.scrobble.disconnect') }}</button>
+          </div>
+        </div>
+
+        <p class="hint">{{ t('settings.scrobble.credentialHint') }}</p>
+      </template>
+
       <!-- 高级 -->
       <template v-else-if="settings.tab === 'advanced'">
         <h3>{{ t('settings.advanced') }}</h3>
@@ -676,6 +787,8 @@ function replayGainLabel(mode: string): string {
 .row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .row.wrap { flex-wrap: wrap; }
 .wd-form { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 520px; margin-bottom: var(--sp-3); }
+.scrobble-form { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 520px; margin: var(--sp-3) 0; }
+.scrobble-toggle { margin: var(--sp-3) 0 0; }
 .wd-row { margin-bottom: var(--sp-1); }
 .wd-lab { font-size: var(--fs-xs); color: var(--ink-2); }
 .row.sl { max-width: 420px; }

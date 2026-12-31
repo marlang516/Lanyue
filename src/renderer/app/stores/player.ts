@@ -91,6 +91,8 @@ import { radioOwnsQueue, refillRadio } from './radio';
 import { loadFor as loadLyricsFor } from './lyrics';
 import { createOutputSync } from '../core/outputSync';
 import type { OutputSyncDeps } from '../core/outputSync';
+import { createScrobbleTracker } from '../core/scrobble';
+import type { ScrobbleTrack } from '../core/scrobble';
 import {
   SLEEP_END,
   SLEEP_TICK_MS,
@@ -1188,6 +1190,39 @@ export function openDesktopLyricWindow(): void {
 export function initOutputSync(): void {
   output.initOutputSync();
 }
+
+const scrobbleTracker = createScrobbleTracker();
+
+function scrobbleTrackOf(): ScrobbleTrack | null {
+  const cur = player.current;
+  if (!cur) return null;
+  const durationSec = player.duration > 0 ? player.duration : (Number(cur.duration) || 0) / 1000;
+  return {
+    key: songKey(cur),
+    title: cur.title || '',
+    artist: cur.artist || '',
+    album: cur.album || '',
+    durationSec,
+  };
+}
+
+// 听歌记录：只把当前曲目 / 播放态 / 进度喂给纯判据，动作交给主进程出网。
+watch(
+  () => [
+    player.current ? songKey(player.current) : '',
+    player.playing ? 1 : 0,
+    Math.floor(Number(player.progress) || 0),
+  ],
+  () => {
+    const actions = scrobbleTracker.observe({
+      track: scrobbleTrackOf(),
+      playing: player.playing,
+      progress: player.progress,
+      nowMs: Date.now(),
+    });
+    for (const action of actions) void callSafe('scrobbleTrack', [action], null);
+  },
+);
 
 output.installWatches({
   onPlaying: () => {

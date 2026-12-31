@@ -29,7 +29,7 @@ const { migratePrefs } = require('./dataMigration');
 // get 时透明解回明文，解密不可用（换机导入的备份）按未配置处理。
 // AI 音乐与大模型厂商被删后已无凭证键（凭证改由 cookieStore / cloudSync / MCP
 // 各自的 secretStore 通道保管），故此表为空 —— 机制留着，将来新增凭证键时直接登记。
-const SECRET_KEYS = new Set([]);
+const SECRET_KEYS = new Set(['lastfmApiSecret', 'lastfmSessionKey', 'listenbrainzToken']);
 
 /**
  * 某个键是不是凭证键。

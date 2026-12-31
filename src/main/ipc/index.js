@@ -67,6 +67,8 @@ function registerAllIpcHandlers(deps = {}) {
   ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
   require('./openFiles')({ openFiles });
   ipcPrefs.register();
+  // 听歌记录（Last.fm / ListenBrainz）：凭证与出网都留在主进程
+  require('./scrobble').register();
   ipcCheckLocal.register();
   ipcHistory.register();
   // 默认下载目录的解析留在组装根：downloadTemplates 不再 require('electron')

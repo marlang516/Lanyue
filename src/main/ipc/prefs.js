@@ -68,6 +68,9 @@ const ALLOWED_PREF_KEYS = new Set([
   'playProgressMap',
   // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set 写）
   'downloadTemplates', 'searchHistory',
+  // 听歌记录凭证键（SECRET_KEYS）：实际读写走 scrobble-* 专用通道；
+  // 登记在写侧是「导入侧按 SECRET_KEYS 排除」口径的前提（对账测试钉住）。
+  'lastfmApiSecret', 'lastfmSessionKey', 'listenbrainzToken',
 ]);
 
 // ── 读侧白名单（get-pref）─────────────────────────────────
@@ -103,6 +106,9 @@ const READABLE_PREF_KEYS = new Set([
   'betaUpdatesEnabled',
   // EQ 三键：设置→播放 的 EQ 面板读取（写侧早已在 ALLOWED_PREF_KEYS）
   'eqPreset', 'eqGains', 'eqBypass',
+  // 听歌记录凭证键：仅在读白名单登记（get-pref 只回「配过没有」的布尔），
+  // 实际读写走 scrobble-* 专用通道，界面拿不到明文。
+  'lastfmApiSecret', 'lastfmSessionKey', 'listenbrainzToken',
   // ReplayGain 响度均衡模式：设置→播放读，启动恢复
   'replayGainMode',
 ]);

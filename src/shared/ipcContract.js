@@ -190,6 +190,16 @@ const CHANNELS = {
   'set-search-history':  { invoke: MAIN, args: [['history', t.arr(1000)]] },
   'get-version':         { invoke: MAIN },
 
+  // ── 听歌记录（Last.fm / ListenBrainz，主进程出网） ─────
+  'scrobble-status':                 { invoke: MAIN },
+  'scrobble-save':                   { invoke: MAIN, args: [['cfg', t.shape({ fields: { lastfmEnabled: t.bool(), listenbrainzEnabled: t.bool(), lastfmApiKey: t.str(200), lastfmApiSecret: t.str(200) }, required: [] })]] },
+  'scrobble-lastfm-auth-start':      { invoke: MAIN },
+  'scrobble-lastfm-auth-finish':     { invoke: MAIN },
+  'scrobble-lastfm-disconnect':      { invoke: MAIN },
+  'scrobble-listenbrainz-connect':   { invoke: MAIN, args: [['token', t.str(400)]] },
+  'scrobble-listenbrainz-disconnect':{ invoke: MAIN },
+  'scrobble-track':                  { invoke: MAIN, args: [['event', t.shape({ fields: { type: t.enum(['playing_now', 'scrobble'], 'playing_now'), title: t.str(500), artist: t.str(500), album: t.str(500), albumArtist: t.str(500), duration: t.int(0, 86400), timestamp: t.int(0, 9999999999) }, required: ['type', 'title', 'artist'] })]] },
+
   // ── 播放队列持久化（invoke，注册在 main/index.js） ─
   'save-play-queue': { invoke: MAIN, args: [['data', t.any()]] },
   'load-play-queue': { invoke: MAIN },
@@ -360,6 +370,15 @@ const METHODS = {
   setPref: 'set-pref',
   getSearchHistory: 'get-search-history',
   setSearchHistory: 'set-search-history',
+  // 听歌记录（Last.fm / ListenBrainz）
+  scrobbleStatus: 'scrobble-status',
+  scrobbleSave: 'scrobble-save',
+  scrobbleLastfmAuthStart: 'scrobble-lastfm-auth-start',
+  scrobbleLastfmAuthFinish: 'scrobble-lastfm-auth-finish',
+  scrobbleLastfmDisconnect: 'scrobble-lastfm-disconnect',
+  scrobbleListenbrainzConnect: 'scrobble-listenbrainz-connect',
+  scrobbleListenbrainzDisconnect: 'scrobble-listenbrainz-disconnect',
+  scrobbleTrack: 'scrobble-track',
   // 播放队列
   savePlayQueue: 'save-play-queue',
   loadPlayQueue: 'load-play-queue',

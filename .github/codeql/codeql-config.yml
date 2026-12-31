@@ -1,0 +1,8 @@
+name: Lanyue CodeQL config
+
+# Last.fm Web API 规范强制要求 api_sig = MD5(排序参数 + secret)。
+# protocol.js 只用 MD5 生成这个协议校验值（不是口令/数据存储），
+# 默认 security 查询会把协议要求的 MD5 判成「弱哈希处理敏感数据」；
+# 该文件已做大小写/签名向量单测，这里按文件排除以保留其余扫描面。
+paths-ignore:
+  - src/main/scrobble/protocol.js

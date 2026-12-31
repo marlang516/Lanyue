@@ -43,6 +43,8 @@ let _ports = {
 const NONPORTABLE_PREF_KEYS = new Set([...prefs.SECRET_KEYS,
   'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken',
   GRANT_PREF_KEY,
+  // 听歌记录（Last.fm / ListenBrainz）：凭证与账号状态仅属于本机，不随备份迁移
+  ...require('../scrobble/service').NONPORTABLE_KEYS,
   // 同步墓碑只对「同一远端快照」有意义：随备份搬到别的同步关系里只会误删
   'syncTombstones']);
 
