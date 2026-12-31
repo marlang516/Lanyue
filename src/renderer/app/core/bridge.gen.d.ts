@@ -115,6 +115,7 @@ export interface BridgeMethods {
 
 export interface BridgeEvents {
   "onClipboardLink": (cb: (...args: unknown[]) => void) => (() => void) | void;
+  "onDesktopLyricFontStep": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadError": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadProgress": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onLocalLibraryChanged": (cb: (...args: unknown[]) => void) => (() => void) | void;

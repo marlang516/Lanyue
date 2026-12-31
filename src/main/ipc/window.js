@@ -15,12 +15,16 @@
 const { handle, on } = require('./register');
 const { buildContractArg } = require('../../shared/ipcContract');
 const { defaultDownloadDir } = require('../../shared/downloadDefaults');
+const {
+  isDesktopLyricLayout, desktopLyricSize,
+} = require('../../shared/desktopLyricWindow');
 const path = require('path');
 const { getMainWindow } = require('../context');
 const playCache = require('../playCache');
 const approvedDirs = require('../approvedDirs');
 const senderTrust = require('./senderTrust');
 const logger = require('../../utils/logger');
+const prefs = require('../../utils/prefs');
 // 主进程即 UI 线程：文件 IO 必须异步
 const fsa = require('../../utils/fsAsync');
 
@@ -53,6 +57,8 @@ let miniPlayerWin = null;
 let desktopLyricWin = null;
 /** @type {'lyric' | 'stage'} */
 let desktopLyricMode = 'lyric';
+/** 桌面歌词条当前版式：决定窗口高度（也就是正文命中区域） */
+let desktopLyricLayout = 'scroll';
 
 function _screen() {
   if (_port.screen && typeof _port.screen.getPrimaryDisplay === 'function') return _port.screen;
@@ -137,7 +143,8 @@ function presentDesktopLyric(win, mode, workArea) {
   if (typeof win.setFocusable === 'function') win.setFocusable(true);
   if (typeof win.setAlwaysOnTop === 'function') win.setAlwaysOnTop(true);
   if (typeof win.setIgnoreMouseEvents === 'function') win.setIgnoreMouseEvents(false);
-  if (typeof win.setSize === 'function') win.setSize(760, 120);
+  const size = desktopLyricSize(desktopLyricLayout);
+  if (typeof win.setSize === 'function') win.setSize(size.width, size.height);
   if (typeof win.show === 'function') win.show();
   return {
     mode: 'lyric',
@@ -162,14 +169,20 @@ function notifyDesktopStageClosed() {
 function createDesktopLyric(mode) {
   const stage = mode === 'stage';
   desktopLyricMode = stage ? 'stage' : 'lyric';
+  // 记住的是上次的版式：开窗时先按它定高度，避免首帧先长后短
+  try {
+    const savedLayout = prefs.get('desktopLyricLayout');
+    if (isDesktopLyricLayout(savedLayout)) desktopLyricLayout = savedLayout;
+  } catch (_e) { /* 偏好未初始化时沿用默认版式 */ }
   const area = desktopWorkArea(_screen());
   if (desktopLyricWin && typeof desktopLyricWin.isDestroyed === 'function' && !desktopLyricWin.isDestroyed()) {
     presentDesktopLyric(desktopLyricWin, desktopLyricMode, area);
     if (!stage && typeof desktopLyricWin.focus === 'function') desktopLyricWin.focus();
     return desktopLyricWin;
   }
+  const lyricSize = desktopLyricSize(desktopLyricLayout);
   const options = {
-    width: 760, height: 120,
+    width: lyricSize.width, height: lyricSize.height,
     frame: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -232,8 +245,26 @@ function closeDesktopLyric() {
   if (win && typeof win.isDestroyed === 'function' && !win.isDestroyed()) win.close();
 }
 
+/**
+ * 桌面歌词条按版式调整窗口高度：窗口边界就是正文命中区域，
+ * 单行/双行不必留着滚动版式的空区。舞台投桌面保持整屏规格，不参与。
+ */
+function applyDesktopLyricLayout(layout) {
+  if (!isDesktopLyricLayout(layout)) return false;
+  const changed = layout !== desktopLyricLayout;
+  desktopLyricLayout = layout;
+  if (!changed || desktopLyricMode !== 'lyric') return false;
+  const win = desktopLyricWin;
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
+  if (typeof win.setSize !== 'function') return false;
+  const size = desktopLyricSize(layout);
+  win.setSize(size.width, size.height);
+  return true;
+}
+
 /** 向桌面歌词窗口推送状态（主窗口渲染层经 desktop-lyric-update 转发） */
 function syncDesktopLyric(data) {
+  if (data && typeof data === 'object') applyDesktopLyricLayout(data.lyricLayout);
   if (desktopLyricWin && !desktopLyricWin.isDestroyed()) {
     desktopLyricWin.webContents.send('desktop-lyric-data', data);
   }
@@ -359,6 +390,14 @@ function register(opts = {}) {
       } else {
         desktopLyricWin.setIgnoreMouseEvents(false);
       }
+    }
+  });
+
+  // 桌面歌词窗 A-/A+：字号偏好只存在主窗口渲染层，这里只转发方向
+  on('desktop-lyric-font-step', (_, dir) => {
+    const main = getMainWindow();
+    if (main && !main.isDestroyed() && main.webContents) {
+      main.webContents.send('desktop-lyric-font-step', dir === 'down' ? 'down' : 'up');
     }
   });
 

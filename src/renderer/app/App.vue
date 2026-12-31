@@ -3,12 +3,13 @@ import { onMounted } from 'vue';
 import { ui, bootUi } from './stores/ui';
 import { initDownloads } from './stores/download';
 import { initOutputSync, restorePlaybackPrefs, restoreQueue } from './stores/player';
-import { loadOffset } from './stores/lyrics';
+import { loadLyricLook, loadOffset } from './stores/lyrics';
 import { initImportFiles, fileDrop } from './stores/importFiles';
 import { t } from './core/i18n';
 import AppShell from './components/shell/AppShell.vue';
 import DiscoverView from './views/DiscoverView.vue';
 import SearchView from './views/SearchView.vue';
+import RadioView from './views/RadioView.vue';
 import LibraryView from './views/LibraryView.vue';
 import DownloadView from './views/DownloadView.vue';
 import RecentView from './views/RecentView.vue';
@@ -27,7 +28,7 @@ onMounted(async () => {
   initOutputSync();
   await bootUi();
   await restorePlaybackPrefs();
-  await Promise.all([restoreQueue(), loadOffset()]);
+  await Promise.all([restoreQueue(), loadOffset(), loadLyricLook()]);
   // 文件关联/拖拽导入要在播放队列恢复完成后再认领，否则恢复会把先导入的队列覆盖掉
   initImportFiles();
 });
@@ -38,6 +39,7 @@ onMounted(async () => {
     <Transition name="ly-fade" mode="out-in">
       <DiscoverView v-if="ui.view === 'home'" key="home" />
       <SearchView v-else-if="ui.view === 'search'" key="search" />
+      <RadioView v-else-if="ui.view === 'radio'" key="radio" />
       <LibraryView v-else-if="ui.view === 'library'" key="library" />
       <DownloadView v-else-if="ui.view === 'download'" key="download" />
       <RecentView v-else-if="ui.view === 'recent'" key="recent" />
