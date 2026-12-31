@@ -5,6 +5,7 @@ import { closeSongMenu, songMenu } from '../../core/songMenu';
 import type { SongMenuExtra } from '../../core/songMenu';
 import {
   playlists, isFavorite, toggleFavorite, addSongTo, addSongToNewPlaylist, loadPlaylists,
+  moveSongsToPlaylist, moveSongsToNewPlaylist,
 } from '../../stores/playlist';
 import { playFromList, appendToQueue, playNext } from '../../stores/player';
 import { downloadSongs } from '../../stores/search';
@@ -15,12 +16,17 @@ import type { DialogRow } from '../../core/dialog';
 import { toast } from '../../core/toast';
 import { t } from '../../core/i18n';
 
-const view = ref<'main' | 'playlist'>('main');
+const view = ref<'main' | 'playlist' | 'move'>('main');
 const pos = ref({ left: 0, top: 0 });
 const menuEl = ref<HTMLElement | null>(null);
 
 const fav = computed(() => (songMenu.song ? isFavorite(songMenu.song) : false));
 const customLists = computed(() => playlists.lists.filter((p) => !p.system));
+/** 移动目标：除源歌单以外的全部歌单（含收藏） */
+const moveTargets = computed(() => {
+  const src = songMenu.moveFrom?.sourceId;
+  return playlists.lists.filter((p) => p.id !== src);
+});
 
 async function place(): Promise<void> {
   await nextTick();
@@ -138,6 +144,22 @@ function doNewPlaylist(): void {
   if (s) void addSongToNewPlaylist(s);
 }
 
+function openMoveView(): void {
+  view.value = 'move';
+}
+
+function doMove(targetId: string): void {
+  const ctx = songMenu.moveFrom;
+  closeSongMenu();
+  if (ctx) void moveSongsToPlaylist(ctx.sourceId, targetId, ctx.songs);
+}
+
+function doNewMove(): void {
+  const ctx = songMenu.moveFrom;
+  closeSongMenu();
+  if (ctx) void moveSongsToNewPlaylist(ctx.sourceId, ctx.songs);
+}
+
 function runExtra(extra: SongMenuExtra): void {
   closeSongMenu();
   extra.run();
@@ -206,6 +228,16 @@ function doInfo(): void {
               <Icon name="playlist" :size="15" /><span>{{ t('menu.addToPlaylist') }}</span>
               <Icon name="chevron-right" :size="13" class="arrow" />
             </button>
+            <button
+              v-if="songMenu.moveFrom" type="button" class="menu-item" role="menuitem" @click="openMoveView"
+            >
+              <Icon name="playlist" :size="15" /><span>{{
+                songMenu.moveFrom.songs.length > 1
+                  ? t('menu.moveToPlaylistN', { n: songMenu.moveFrom.songs.length })
+                  : t('menu.moveToPlaylist')
+              }}</span>
+              <Icon name="chevron-right" :size="13" class="arrow" />
+            </button>
             <button type="button" class="menu-item" role="menuitem" :class="{ fav }" @click="doFavorite">
               <Icon name="heart" :size="15" /><span>{{ fav ? t('menu.unfavorite') : t('menu.favorite') }}</span>
             </button>
@@ -232,7 +264,7 @@ function doInfo(): void {
           </button>
         </template>
 
-        <template v-else>
+        <template v-else-if="view === 'playlist'">
           <button type="button" class="menu-item back" role="menuitem" @click="view = 'main'">
             <Icon name="chevron-left" :size="15" /><span>{{ t('menu.back') }}</span>
           </button>
@@ -245,6 +277,23 @@ function doInfo(): void {
             <Icon name="playlist" :size="15" /><span>{{ pl.name }}</span>
           </button>
           <button type="button" class="menu-item" role="menuitem" @click="doNewPlaylist">
+            <Icon name="plus" :size="15" /><span>{{ t('menu.newPlaylist') }}</span>
+          </button>
+        </template>
+
+        <template v-else>
+          <button type="button" class="menu-item back" role="menuitem" @click="view = 'main'">
+            <Icon name="chevron-left" :size="15" /><span>{{ t('menu.back') }}</span>
+          </button>
+          <div class="sep"></div>
+          <button
+            v-for="pl in moveTargets" :key="pl.id"
+            type="button" class="menu-item" role="menuitem"
+            @click="doMove(pl.id)"
+          >
+            <Icon :name="pl.id === 'favorites' ? 'heart' : 'playlist'" :size="15" /><span>{{ pl.name }}</span>
+          </button>
+          <button type="button" class="menu-item" role="menuitem" @click="doNewMove">
             <Icon name="plus" :size="15" /><span>{{ t('menu.newPlaylist') }}</span>
           </button>
         </template>

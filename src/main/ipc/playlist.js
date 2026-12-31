@@ -169,6 +169,23 @@ function register(deps = {}) {
     return { success: true, playlist: res.playlist };
   });
 
+  // 批量移动歌曲：从 sourceId 移除并追加到 targetId（一次写回，原子完成）
+  handle('move-to-user-playlist', (_, sourceId, targetId, songs) => {
+    if (!sourceId || !targetId) return { success: false, error: '参数不完整' };
+    const playlists = domain.ensureFavorites(_loadPlaylists());
+    const res = domain.moveBetweenPlaylists(playlists, sourceId, targetId, songs);
+    if (!res.success) return res;
+    _savePlaylists(res.playlists);
+    return {
+      success: true,
+      moved: res.moved,
+      added: res.added,
+      skipped: res.skipped,
+      source: res.source,
+      target: res.target,
+    };
+  });
+
   // 红心收藏：在收藏歌单中按 source+id 增删切换
   handle('toggle-favorite', (_, source, songId, song) => {
     if (!songId || !song || typeof song !== 'object') {

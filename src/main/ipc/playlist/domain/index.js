@@ -157,6 +157,71 @@ function removeFromPlaylist(playlists, playlistId, songId, source) {
 }
 
 /**
+ * 歌单内换序：把 from 位置的歌挪到 to 位置（与队列拖拽同一语义：先删后插）。
+ * 非数组 / 越界 / 原地 → null（调用方按无变化处理）。
+ * @param {Array} songs
+ * @param {number} from
+ * @param {number} to
+ * @returns {Array|null}
+ */
+function moveSongInList(songs, from, to) {
+  if (!Array.isArray(songs)) return null;
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+  if (from < 0 || to < 0 || from >= songs.length || to >= songs.length || from === to) return null;
+  const next = songs.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/**
+ * 批量把歌曲从源歌单移动到目标歌单（原子：一次写回，不留「两边都有」的中间态）。
+ * 目标歌单已有的同曲跳过不重复加，但仍从源歌单移走；源歌单顺序保持不变。
+ * @param {Array} playlists
+ * @param {string} sourceId
+ * @param {string} targetId
+ * @param {Array<{id?: unknown, source?: unknown}>} entries
+ * @returns {{success, playlists, moved?, added?, skipped?, source?, target?, error?}}
+ */
+function moveBetweenPlaylists(playlists, sourceId, targetId, entries) {
+  const list = Array.isArray(playlists) ? playlists.slice() : [];
+  if (!sourceId || !targetId || !Array.isArray(entries) || !entries.length) {
+    return { success: false, error: '参数不完整', playlists: list };
+  }
+  if (String(sourceId) === String(targetId)) {
+    return { success: false, error: '目标歌单不能是当前歌单', playlists: list };
+  }
+  const si = list.findIndex(p => p && p.id === sourceId);
+  const ti = list.findIndex(p => p && p.id === targetId);
+  if (si < 0 || ti < 0) return { success: false, error: '歌单不存在', playlists: list };
+
+  const keys = new Set(entries.map(e => songKey(e)));
+  const src = list[si];
+  const tgt = list[ti];
+  const srcSongs = Array.isArray(src.songs) ? src.songs : [];
+  const tgtSongs = Array.isArray(tgt.songs) ? tgt.songs : [];
+  const moving = srcSongs.filter(s => keys.has(songKey(s)));
+  if (!moving.length) return { success: false, error: '歌曲不在源歌单', playlists: list };
+
+  const now = Date.now();
+  const existing = new Set(tgtSongs.map(songKey));
+  const additions = moving.filter(s => !existing.has(songKey(s))).map(s => ({ ...s, addedAt: now }));
+  const nextTgt = { ...tgt, songs: tgtSongs.concat(additions), updatedAt: now };
+  const nextSrc = { ...src, songs: srcSongs.filter(s => !keys.has(songKey(s))), updatedAt: now };
+  list[si] = nextSrc;
+  list[ti] = nextTgt;
+  return {
+    success: true,
+    playlists: list,
+    moved: moving.length,
+    added: additions.length,
+    skipped: moving.length - additions.length,
+    source: nextSrc,
+    target: nextTgt,
+  };
+}
+
+/**
  * 红心切换。
  * @param {Array} playlists
  * @param {string} source
@@ -199,6 +264,8 @@ module.exports = {
   deletePlaylist,
   addToPlaylist,
   removeFromPlaylist,
+  moveSongInList,
+  moveBetweenPlaylists,
   toggleFavorite,
 };
 // 注：FAVORITES_ID / FAVORITES_NAME / TRASH_KEY 已在上面对象字面量里导出，
