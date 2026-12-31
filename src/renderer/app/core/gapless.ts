@@ -23,6 +23,12 @@ export const GAPLESS_PRE_MS = 80;
  */
 export const GAPLESS_ARM_WINDOW_MS = 1500;
 
+/**
+ * 交换定时器到点时的容差（ms）。媒体时间还剩更多，说明中途缓冲卡住了，
+ * 不能把尾音截掉——按实时余量重排；在此范围内才视为已到交界点。
+ */
+export const GAPLESS_SWAP_TOLERANCE_MS = 120;
+
 /** 只在这些播放模式下预测下一首（随机/单曲循环不预判）。 */
 export const GAPLESS_MODES: readonly string[] = Object.freeze(['order', 'list-loop']);
 

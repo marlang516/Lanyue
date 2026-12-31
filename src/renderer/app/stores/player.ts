@@ -38,6 +38,7 @@ import { createHandoffSeal } from '../core/handoffSeal';
 import { createOpeningSlot } from '../core/openingSlot';
 import {
   GAPLESS_PREF_KEY,
+  GAPLESS_SWAP_TOLERANCE_MS,
   canGaplessAdvance,
   gaplessRemainingMs,
   planGaplessLead,
@@ -385,7 +386,9 @@ function settleGapless(): void {
     session.swapTimer = null;
   }
   const { fromEl, toEl, song, index } = session;
-  if (activeEl !== fromEl) {
+  const row = index >= 0 && index < player.queue.length ? player.queue[index] : null;
+  if (activeEl !== fromEl || !row || songKey(row) !== songKey(song)) {
+    // 队列在交界前改了（例如撤销了「下一首播放」插进来的歌）：不激活已移除的目标。
     if (toEl !== activeEl) parkElement(toEl);
     return;
   }
@@ -396,12 +399,17 @@ function settleGapless(): void {
   applyAudibleVolume(toEl);
   toEl.playbackRate = player.rate;
   ensureEqFor(toEl);
+  // 静音预跑期间走掉的开头不能丢：出声前回到起点。
+  try {
+    if (toEl.currentTime > 0) toEl.currentTime = 0;
+  } catch { /* 还没有 metadata，本身就在起点 */ }
   if (toEl.paused) {
     const pending = toEl.play();
     if (pending && typeof pending.catch === 'function') {
       pending.catch((e) => { if (!isBenignPlayError(e)) player.error = t('player.errorResumeFailed'); });
     }
   }
+  if (playNextKey && songKey(row) === playNextKey) playNextKey = '';
   player.playing = true;
   commitGaplessSong(song, index, toEl);
   armNeighbors(player.current);
@@ -466,10 +474,27 @@ function prestartGapless(fromEl: HTMLAudioElement, target: GaplessTarget): void 
       if (gapless === session) cancelGapless();
     });
   }
+  scheduleGaplessSwap(session);
+}
+
+/** 交界交换定时。缓冲卡住导致媒体时间没走到头时按实时余量重排，不截尾音。 */
+function scheduleGaplessSwap(session: GaplessSession): void {
+  const { fromEl } = session;
   const live = gaplessRemainingMs(fromEl.duration, fromEl.currentTime, player.rate);
   const wait = live == null ? 0 : Math.max(0, live);
   session.swapTimer = setTimeout(() => {
-    if (gapless === session) settleGapless();
+    if (gapless !== session) return;
+    session.swapTimer = null;
+    if (activeEl !== fromEl || fromEl.ended) {
+      settleGapless();
+      return;
+    }
+    const left = gaplessRemainingMs(fromEl.duration, fromEl.currentTime, player.rate);
+    if (left != null && left > GAPLESS_SWAP_TOLERANCE_MS) {
+      scheduleGaplessSwap(session);
+      return;
+    }
+    settleGapless();
   }, wait);
 }
 
@@ -790,7 +815,13 @@ function createBoundAudio(): HTMLAudioElement {
     if (xfade.current && (a === xfade.current.fromEl || a === xfade.current.toEl)) return;
     if (a !== activeEl) return;
     // 用户暂停 / 元素被按停：还没到交界点的无缝交接作废。
-    if (gapless && gapless.fromEl === a) cancelGapless();
+    // 自然播完时 Chromium 会先发 pause 再发 ended——那一次要留给 ended 交换。
+    if (gapless && gapless.fromEl === a) {
+      const naturalEnd = a.ended
+        || (Number.isFinite(a.duration) && a.duration > 0 && a.currentTime >= a.duration - 0.02);
+      if (naturalEnd) return;
+      cancelGapless();
+    }
     player.playing = false;
     output.syncOutputs(true);
   });
@@ -2383,6 +2414,7 @@ export function playNext(songs: unknown): PlayNextResult | null {
         removed += 1;
       }
       if (removed > 0 && playNextKey && wanted.includes(playNextKey)) playNextKey = '';
+      if (removed > 0) cancelGapless();
       if (removed > 0 && activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
       return removed > 0;
     },

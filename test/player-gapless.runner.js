@@ -147,7 +147,7 @@ async function waitFor(fn, label) {
 }
 
 const {
-  player, playFromList, togglePlay, setGaplessEnabled, cycleMode, armSleepEndOfTrack, cancelSleepTimer,
+  player, playFromList, playNext, next, togglePlay, setGaplessEnabled, armSleepEndOfTrack, cancelSleepTimer,
 } = await import('../src/renderer/app/stores/player.ts');
 
 // —— 1) 顺序播放：曲末静音预热下一首，交界点单路交换 ——
@@ -176,6 +176,7 @@ assert.equal(audible().length, 1, '静音 Preheat 的下一首不算出声');
 near(bEl.volume, 0, '预热中的下一首音量为 0');
 assert.equal(bEl.playCount, bPlaysBefore + 1, '静音预热只调一次 play');
 
+aEl.currentTime = 180; // 媒体走到曲末（假元素不会自己推进时间）
 await waitFor(() => player.current.id === 'b', '交界点交换到下一首');
 assert.equal(aEl.paused, true, '旧曲在交界点停住');
 assert.equal(aEl.muted, true, '旧曲归零');
@@ -196,11 +197,18 @@ b2.emit('timeupdate');
 await Promise.resolve();
 assert.equal(cEl.paused, false, '已经进入预热提前量：立刻静音跑起 c');
 assert.equal(player.current.id, 'b', '交换前当前曲仍是 b');
+cEl.currentTime = 0.04; // 静音预跑走掉了一点开头
+// Chromium 自然播完会先 pause（此时 ended=true）再发 ended：pause 不能取消交接。
+b2.ended = true;
+b2.emit('pause');
+assert.equal(player.current.id, 'b', '自然播完的 pause 保留无缝交接');
+assert.equal(cEl.paused, false, '下一首仍保持静音预热');
 b2.emit('ended');
 assert.equal(player.current.id, 'c', 'ended 直接在交界点交换');
 assert.equal(b2.paused, true);
 assert.equal(cEl.paused, false);
 assert.equal(cEl.playCount, cPlaysBefore + 1);
+assert.equal(cEl.currentTime, 0, '出声前回到起点：静音预跑不能吃掉下一首的开头');
 assert.equal(audible().length, 1);
 
 // —— 3) 列表循环：队尾无缝回绕到队首 ——
@@ -214,6 +222,8 @@ const gEl = elOf('g');
 const fEl = elOf('f');
 gEl.currentTime = 180 - 0.2;
 gEl.emit('timeupdate');
+await waitFor(() => !fEl.paused, 'f 开始静音预热');
+gEl.currentTime = 180;
 await waitFor(() => player.current.id === 'f', '列表循环队尾无缝回绕到 f');
 assert.equal(gEl.paused, true);
 assert.equal(fEl.paused, false);
@@ -278,5 +288,70 @@ lEl.emit('ended');
 await waitFor(() => player.playing === false, '播完当前曲就停下');
 assert.equal(player.current.id, 'l');
 cancelSleepTimer(true);
+
+// —— 7) 「下一首播放」在无缝交接落地时被消费，手动下一首不会再跳回同一首 ——
+await playFromList([song('u'), song('w')], 0);
+await waitFor(() => {
+  const w = elOf('w');
+  return w && w.playCount >= 1 && w.paused && player.current && player.current.id === 'u';
+}, '预热 w');
+assert.ok(playNext([song('z')]), '插入下一首 z');
+await waitFor(() => {
+  const z = elOf('z');
+  return z && z.playCount >= 1 && z.paused && player.current && player.current.id === 'u';
+}, '预热 z');
+const uEl = elOf('u');
+const zEl = elOf('z');
+uEl.currentTime = 180 - 0.2;
+uEl.emit('timeupdate');
+await waitFor(() => !zEl.paused, 'z 开始静音预热');
+uEl.currentTime = 180;
+await waitFor(() => player.current.id === 'z', '无缝接到 z');
+next(false);
+await waitFor(() => player.current.id === 'w', '下一首 override 已被消费，手动下一首去 w');
+
+// —— 8) 缓冲卡住时不提前交换截尾音，按实时余量重排 ——
+await playFromList([song('s1'), song('s2')], 0);
+await waitFor(() => {
+  const s2 = elOf('s2');
+  return s2 && s2.playCount >= 1 && s2.paused && player.current && player.current.id === 's1';
+}, '预热 s2');
+const s1El = elOf('s1');
+const s2El = elOf('s2');
+s1El.currentTime = 180 - 0.2;
+s1El.emit('timeupdate');
+await waitFor(() => !s2El.paused && player.current.id === 's1', 's2 开始静音预热');
+s1El.currentTime = 177; // 缓冲卡住，媒体时间没有走到交界点
+await delay(240);
+assert.equal(player.current.id, 's1', '缓冲卡住不能把尾音截掉去交换');
+assert.equal(audible().length, 1, '卡住期间仍只有一路出声');
+s1El.currentTime = 180;
+s1El.ended = true;
+s1El.emit('ended');
+assert.equal(player.current.id, 's2', '真正到结尾时才交换');
+
+// —— 9) 撤销「下一首播放」插进来的歌：在飞的无缝交接立刻取消，不激活已移除项 ——
+await playFromList([song('p1'), song('p3')], 0);
+await waitFor(() => {
+  const p3 = elOf('p3');
+  return p3 && p3.playCount >= 1 && p3.paused && player.current && player.current.id === 'p1';
+}, '预热 p3');
+const undoHandle = playNext([song('p2')]);
+assert.ok(undoHandle);
+await waitFor(() => {
+  const p2 = elOf('p2');
+  return p2 && p2.playCount >= 1 && p2.paused && player.current && player.current.id === 'p1';
+}, '预热 p2');
+const p1El = elOf('p1');
+const p2El = elOf('p2');
+p1El.currentTime = 180 - 0.2;
+p1El.emit('timeupdate');
+await waitFor(() => !p2El.paused, 'p2 开始静音预热');
+assert.equal(undoHandle.undo(), true, '撤销成功');
+await delay(240);
+assert.equal(player.current.id, 'p1', '撤销后不能激活已移除的 p2');
+assert.equal(p2El.paused, true, '被撤销的下一首停回原位');
+p1El.emit('ended');
+await waitFor(() => player.current.id === 'p3', '撤销后照常接到 p3');
 
 console.log('player gapless runner ok');
