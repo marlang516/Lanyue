@@ -196,16 +196,16 @@ function dropBrokenImg(e: Event): void {
 .qitem.over { border-top: 2px solid var(--au-1); }
 .grip { color: var(--ink-3); opacity: .5; cursor: grab; display: inline-flex; }
 .idx { width: 22px; flex-shrink: 0; text-align: center; font-size: var(--fs-2xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.qitem.on .idx { color: var(--au-1); }
+.qitem.on .idx { color: var(--au-1-ink); }
 .cov { width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .cov img { width: 100%; height: 100%; object-fit: cover; }
 .cov.ph { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .t { font-size: var(--fs-sm); font-weight: var(--fw-med); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qitem.on .t { color: var(--au-1); }
+.qitem.on .t { color: var(--au-1-ink); }
 .a { margin-top: 1px; font-size: var(--fs-2xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dur { font-size: var(--fs-2xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.danger:hover { color: var(--danger); background: rgba(229, 72, 77, .1); }
+.danger:hover { color: var(--danger-ink); background: rgba(229, 72, 77, .1); }
 .ft { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--hairline); }
 .hint { font-size: var(--fs-2xs); color: var(--ink-3); }
 

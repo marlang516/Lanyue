@@ -164,26 +164,28 @@ function onViewClick(v: LibraryView) {
         </button>
       </div>
 
-      <div class="views" role="tablist" :aria-label="t('local.viewLabel')">
-        <button
-          v-for="v in viewOptions"
-          :key="v.id"
-          type="button"
-          role="tab"
-          class="vtab"
-          :class="{ on: library.view === v.id }"
-          :aria-selected="library.view === v.id"
-          @click="onViewClick(v.id)"
-        >
-          <Icon :name="v.icon" :size="14" /> {{ v.label }}
-        </button>
-      </div>
+      <div class="meta">
+        <div class="views" role="tablist" :aria-label="t('local.viewLabel')">
+          <button
+            v-for="v in viewOptions"
+            :key="v.id"
+            type="button"
+            role="tab"
+            class="vtab"
+            :class="{ on: library.view === v.id }"
+            :aria-selected="library.view === v.id"
+            @click="onViewClick(v.id)"
+          >
+            <Icon :name="v.icon" :size="14" /> {{ v.label }}
+          </button>
+        </div>
 
-      <div class="stats">
-        <div class="st"><b>{{ libraryStats.count }}</b><span>{{ t('local.statTracks') }}</span></div>
-        <div class="st"><b>{{ formats.length }}</b><span>{{ t('local.formatLabel') }}</span></div>
-        <div class="st"><b>{{ fmtSize(libraryStats.size) }}</b><span>{{ t('local.statSize') }}</span></div>
-        <div class="st"><b>{{ library.lastScan ? timeAgo(library.lastScan) : '—' }}</b><span>{{ t('local.statLastScan') }}</span></div>
+        <div class="stats">
+          <div class="st"><b>{{ libraryStats.count }}</b><span>{{ t('local.statTracks') }}</span></div>
+          <div class="st"><b>{{ formats.length }}</b><span>{{ t('local.formatLabel') }}</span></div>
+          <div class="st"><b>{{ fmtSize(libraryStats.size) }}</b><span>{{ t('local.statSize') }}</span></div>
+          <div class="st"><b>{{ library.lastScan ? timeAgo(library.lastScan) : '—' }}</b><span>{{ t('local.statLastScan') }}</span></div>
+        </div>
       </div>
     </section>
 
@@ -264,15 +266,16 @@ function onViewClick(v: LibraryView) {
 <style scoped>
 .lv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap-app); }
 /* 卡片表面由模板上的 .ly-card 统一提供，此处只写布局 */
-.head { flex-shrink: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+.head { flex-shrink: 0; padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 .line { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .dir { flex: 1; min-width: 240px; display: flex; align-items: center; gap: var(--sp-2); color: var(--ink-2); font-size: var(--fs-sm); }
-.dico { color: var(--au-1); display: inline-flex; }
+.dico { color: var(--au-1-ink); display: inline-flex; }
 .dpath { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .kw { flex: 1; min-width: 240px; }
-.fmt { width: 120px; flex-shrink: 0; height: 36px; }
-.qual { width: 140px; flex-shrink: 0; height: 36px; }
-.sort { width: 130px; flex-shrink: 0; height: 36px; }
+.fmt { width: auto; min-width: 78px; max-width: 140px; flex: 0 1 auto; height: 34px; }
+.qual { width: auto; min-width: 100px; max-width: 180px; flex: 0 1 auto; height: 34px; }
+.sort { width: auto; min-width: 100px; max-width: 180px; flex: 0 1 auto; height: 34px; }
+.meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
 
 .views { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; align-self: flex-start; border-radius: var(--r-full); background: var(--accent-soft); border: 1px solid var(--accent-line); }
 .vtab {
@@ -282,18 +285,18 @@ function onViewClick(v: LibraryView) {
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .vtab:hover { color: var(--ink); }
-.vtab.on { background: var(--au-grad); color: #fff; box-shadow: var(--glow-accent); }
+.vtab.on { background: var(--au-grad-btn); color: #fff; box-shadow: var(--glow-accent); }
 
-.stats { display: flex; gap: var(--sp-2); }
+.stats { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
 .st {
-  flex: 1; display: flex; align-items: baseline; gap: var(--sp-2);
-  padding: 8px var(--sp-3); border-radius: var(--r-md);
+  display: inline-flex; align-items: baseline; gap: 4px;
+  padding: 3px 8px; border-radius: var(--r-full);
   background: var(--accent-soft); border: 1px solid var(--accent-line);
 }
-.st b { font-size: var(--fs-md); font-weight: var(--fw-black); color: var(--au-1); }
-.st span { font-size: var(--fs-2xs); color: var(--ink-3); }
+.st b { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--au-1-ink); }
+.st span { font-size: var(--fs-2xs); color: var(--ink-2); }
 
-.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-3) var(--sp-4); overflow: hidden; }
 .bh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-bottom: var(--sp-3); }
 .bh h2 { font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .bh h2.detail-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -309,15 +312,16 @@ function onViewClick(v: LibraryView) {
 .skels { display: flex; flex-direction: column; gap: var(--sp-2); }
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.batch input { accent-color: var(--au-1); }
+.batch input { accent-color: var(--au-1-ink); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1100px) {
-  .fmt, .qual, .sort { width: 108px; }
+  .fmt, .qual, .sort { max-width: 128px; }
+  .views { padding: 3px; }
+  .vtab { padding: 4px 10px; }
 }
 @media (max-width: 920px) {
-  .stats { flex-wrap: wrap; }
-  .st { flex: 1 1 45%; }
+  .stats { width: 100%; }
 }
 </style>

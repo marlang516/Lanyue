@@ -78,7 +78,7 @@ const items = computed(() => NAV_ITEMS);
 .rbtn:active { transform: scale(.94); }
 .rbtn.on {
   color: #fff;
-  background: var(--au-grad);
+  background: var(--au-grad-btn);
   box-shadow: var(--glow-accent);
 }
 </style>

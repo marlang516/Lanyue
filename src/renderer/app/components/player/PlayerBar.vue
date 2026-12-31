@@ -386,7 +386,7 @@ function onSleepCustom(): void {
 <style scoped>
 .pb {
   flex-shrink: 0; height: var(--player-h);
-  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(240px, 2fr) auto;
+  display: grid; grid-template-columns: minmax(210px, 1fr) minmax(220px, 1.8fr) auto;
   align-items: center; gap: var(--sp-4);
   padding: 0 var(--sp-5);
   z-index: var(--z-player);
@@ -416,14 +416,14 @@ function onSleepCustom(): void {
 }
 .src-badge:disabled { cursor: default; opacity: .7; }
 .heart:disabled { opacity: .4; }
-.heart.on { color: var(--au-3); }
-.ly-icon-btn.on { color: var(--au-1); }
+.heart.on { color: var(--au-3-ink); }
+.ly-icon-btn.on { color: var(--au-1-ink); }
 
 .center { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
 .ctl { display: flex; align-items: center; gap: 6px; }
 .pp {
   width: 38px; height: 38px; flex-shrink: 0; border: 0; border-radius: 50%;
-  background: var(--au-grad); color: #fff; box-shadow: var(--glow-accent);
+  background: var(--au-grad-btn); color: #fff; box-shadow: var(--glow-accent);
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: transform var(--dur-1) var(--ease);
 }
@@ -432,7 +432,7 @@ function onSleepCustom(): void {
 .qbadge {
   position: absolute; top: 0; right: 0;
   min-width: 16px; height: 16px; padding: 0 4px;
-  border-radius: var(--r-full); background: var(--accent-soft); color: var(--au-1);
+  border-radius: var(--r-full); background: var(--accent-soft); color: var(--au-1-ink);
   font-size: var(--fs-2xs); line-height: 16px; font-weight: var(--fw-bold);
 }
 .ly-icon-btn { position: relative; }
@@ -456,7 +456,7 @@ function onSleepCustom(): void {
   content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: var(--r-full);
   background: var(--hairline-2);
 }
-.err { font-size: var(--fs-2xs); color: var(--danger); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.err { font-size: var(--fs-2xs); color: var(--danger-ink); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .mini-select {
@@ -496,13 +496,16 @@ function onSleepCustom(): void {
   background: #fff; box-shadow: 0 0 0 2px var(--au-1); cursor: pointer;
 }
 .lyric-ok { flex-shrink: 0; }
-.eq-badge { flex-shrink: 0; color: var(--au-1); }
-.rg-badge { flex-shrink: 0; color: var(--au-1); }
+.eq-badge { flex-shrink: 0; color: var(--au-1-ink); }
+.rg-badge { flex-shrink: 0; color: var(--au-1-ink); }
 .more-wrap { position: relative; display: inline-flex; }
 .more-menu {
   position: absolute; bottom: calc(100% + 8px); right: 0;
   min-width: 168px; padding: var(--sp-1);
   border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  background: var(--surface-popover);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
   z-index: var(--z-popover);
   display: flex; flex-direction: column; gap: 2px;
 }
@@ -513,16 +516,19 @@ function onSleepCustom(): void {
   text-align: left; cursor: pointer; white-space: nowrap;
 }
 .more-menu button:hover { background: var(--glass-3); color: var(--ink); }
-.more-menu button.on { color: var(--au-1); background: var(--accent-soft); }
+.more-menu button.on { color: var(--au-1-ink); background: var(--accent-soft); }
 
 .sleep-wrap { position: relative; display: inline-flex; }
 .sleep-btn { width: auto; gap: 4px; padding: 0 6px; }
-.sleep-btn.on { color: var(--au-1); }
+.sleep-btn.on { color: var(--au-1-ink); }
 .sleep-left { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sleep-menu {
   position: absolute; bottom: calc(100% + 8px); right: 0;
-  min-width: 196px; padding: var(--sp-1);
+  min-width: 220px; padding: var(--sp-1);
   border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  background: var(--surface-popover);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
   z-index: var(--z-popover);
   display: flex; flex-direction: column; gap: 2px;
 }
@@ -533,8 +539,8 @@ function onSleepCustom(): void {
   text-align: left; cursor: pointer; white-space: nowrap;
 }
 .sleep-menu > button:hover { background: var(--glass-3); color: var(--ink); }
-.sleep-menu > button.on { color: var(--au-1); background: var(--accent-soft); }
-.sleep-menu > button.off { color: var(--danger); }
+.sleep-menu > button.on { color: var(--au-1-ink); background: var(--accent-soft); }
+.sleep-menu > button.off { color: var(--danger-ink); }
 /* 弹层与按钮之间 8px 的空隙也归属外层容器：鼠标慢慢移上去不会中途触发 mouseleave 把菜单关掉 */
 .sleep-menu::after {
   content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px;
@@ -550,16 +556,22 @@ function onSleepCustom(): void {
 }
 .sleep-custom button {
   height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-sm);
-  background: var(--au-grad); color: #fff; font-size: var(--fs-sm); cursor: pointer;
+  background: var(--au-grad-btn); color: #fff; font-size: var(--fs-sm); cursor: pointer;
   white-space: nowrap;
 }
 
-@media (max-width: 1080px) {
-  .pb { grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.6fr) auto; }
+@media (max-width: 1180px) {
+  .pb { grid-template-columns: minmax(190px, 1fr) minmax(200px, 1.5fr) auto; gap: var(--sp-3); }
   .mini-select.rate { display: none; }
+  .vol-slider, .vol input { width: 92px; min-width: 92px; }
+  .right { gap: 4px; }
 }
-@media (max-width: 820px) {
+@media (max-width: 1020px) {
   /* 窄屏只隐藏滑杆，保留静音按钮，避免喇叭变成死控件 */
   .vol-slider, .vol input { display: none; }
+  .pb { grid-template-columns: minmax(150px, 1fr) minmax(170px, 1.4fr) auto; }
+}
+@media (max-width: 920px) {
+  .mini-select.quality { display: none; }
 }
 </style>

@@ -272,7 +272,8 @@ test('J9 歌单 CRUD：重命名 → 删除进回收站 → 恢复 → 重启后
 
     // 选中该歌单 → 重命名
     await ctx.page.locator('button.plitem', { hasText: 'E2E 原歌单' }).click();
-    await ctx.page.locator('.hacts button', { hasText: zh['pl.rename'] }).click();
+    await ctx.page.locator('.hacts button[aria-label="' + zh['pl.moreActions'] + '"]').click();
+    await ctx.page.locator('.hmore button', { hasText: zh['pl.rename'] }).click();
     const renameInput = ctx.page.locator('.dlg input.ly-input');
     await expect(renameInput).toBeVisible();
     await renameInput.fill('E2E 已重命名');
@@ -280,7 +281,8 @@ test('J9 歌单 CRUD：重命名 → 删除进回收站 → 恢复 → 重启后
     await expect(ctx.page.getByText('E2E 已重命名', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
 
     // 删除 → 进回收站 → 恢复
-    await ctx.page.locator('.hacts button[aria-label="' + zh['pl.deleteLabel'].replace('{name}', 'E2E 已重命名') + '"]').click();
+    await ctx.page.locator('.hacts button[aria-label="' + zh['pl.moreActions'] + '"]').click();
+    await ctx.page.locator('.hmore button[aria-label="' + zh['pl.deleteLabel'].replace('{name}', 'E2E 已重命名') + '"]').click();
     await ctx.page.locator('.dlg button.ly-btn-danger').click();
     await expect(ctx.page.getByText('E2E 已重命名', { exact: true })).toHaveCount(0);
     await ctx.page.locator('button.plitem.trash').click();

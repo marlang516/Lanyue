@@ -411,7 +411,7 @@ function focusRow(index: number): void {
 .row {
   position: absolute; left: 0; right: 0;
   display: flex; align-items: center; gap: var(--sp-3);
-  padding: 7px var(--sp-3) 7px 6px;
+  padding: 5px var(--sp-3) 5px 6px;
   border-radius: var(--r-md);
   transition: background var(--dur-1) var(--ease),
               transform var(--dur-1) var(--ease),
@@ -424,11 +424,11 @@ function focusRow(index: number): void {
   background: var(--au-grad);
   opacity: 0; transition: opacity var(--dur-1) var(--ease);
 }
-.row:hover { background: var(--glass-3); transform: translateX(2px); }
+.row:hover { background: var(--glass-3); }
 .row.sel { background: var(--accent-soft); }
 /* 键盘高亮：沿用选中那套令牌，不另起视觉风格 */
 .row.kb { background: var(--accent-soft); }
-.row.kb .t { color: var(--au-1); }
+.row.kb .t { color: var(--au-1-ink); }
 .row.on {
   background: linear-gradient(95deg, rgba(124, 92, 255, .16), rgba(0, 198, 255, .09));
   box-shadow: inset 0 0 0 1px var(--accent-line), 0 6px 18px rgba(124, 92, 255, .12);
@@ -447,9 +447,9 @@ function focusRow(index: number): void {
   width: 30px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
   font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
-.row.on .idx { color: var(--au-1); }
+.row.on .idx { color: var(--au-1-ink); }
 .pick { width: 30px; flex-shrink: 0; display: flex; justify-content: center; }
-.pick input { width: 14px; height: 14px; accent-color: var(--au-1); cursor: pointer; }
+.pick input { width: 14px; height: 14px; accent-color: var(--au-1-ink); cursor: pointer; }
 
 /* 播放中均衡器：仅当前行一根，4 条细柱，极轻量 */
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
@@ -467,7 +467,7 @@ function focusRow(index: number): void {
 
 .cover {
   position: relative;
-  width: 46px; height: 46px; flex-shrink: 0; border-radius: 12px;
+  width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px;
   overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft));
   display: flex; align-items: center; justify-content: center;
   color: var(--ink-3);
@@ -495,7 +495,7 @@ function focusRow(index: number): void {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .row.on .t {
-  background: linear-gradient(95deg, var(--au-1) 30%, var(--au-2));
+  background: linear-gradient(95deg, var(--au-1-ink) 30%, var(--au-2-ink));
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .a {
@@ -512,13 +512,14 @@ function focusRow(index: number): void {
   width: 48px; flex-shrink: 0; text-align: right;
   font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
-.row.on .dur { color: var(--au-1); font-weight: var(--fw-med); }
+.row.on .dur { color: var(--au-1-ink); font-weight: var(--fw-med); }
 
 .act {
   display: flex; gap: 2px; flex-shrink: 0;
   opacity: 0; transition: opacity var(--dur-1) var(--ease);
 }
-.row:hover .act, .row.on .act { opacity: 1; }
+.row:hover .act, .row.on .act, .row:focus-within .act { opacity: 1; }
+@media (hover: none) { .act { opacity: 1; } }
 
 /* compact 变体：mini player / 抽屉复用，保持紧凑但沿用新视觉 */
 .compact .row { padding: 5px var(--sp-2); }

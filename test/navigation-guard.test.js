@@ -124,8 +124,9 @@ test('二级窗口：迷你播放器 will-navigate 一律 preventDefault + setWi
 });
 
 test('二级窗口：使用最小 preload（preload-secondary），不暴露特权 IPC', () => {
-  const count = (WINDOW.match(/preload-secondary\.js/g) || []).length;
-  assert.ok(count >= 2, `桌面歌词与迷你播放器都必须走 preload-secondary（实际 ${count} 处）`);
+  const helper = (WINDOW.match(/secondaryPreloadPath\(\)/g) || []).length;
+  assert.ok(helper >= 2, `桌面歌词与迷你播放器都必须走 secondaryPreloadPath()（实际 ${helper} 处）`);
+  assert.match(WINDOW, /preload-secondary\.js/);
   assert.doesNotMatch(WINDOW, /preload:\s*path\.join\(__dirname, '\.\.\/\.\.\/preload\/preload\.js'\)/,
     '二级窗口不得复用主窗口的全量特权 preload（含 delete-file/save-cookie 等通道）');
 });

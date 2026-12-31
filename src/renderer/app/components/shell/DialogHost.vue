@@ -88,9 +88,9 @@ useModalAccessibility(
   width: 32px; height: 32px; flex-shrink: 0;
   border-radius: var(--r-md);
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-soft); color: var(--au-1);
+  background: var(--accent-soft); color: var(--au-1-ink);
 }
-.ico.danger { background: rgba(229, 72, 77, .12); color: var(--danger); }
+.ico.danger { background: rgba(229, 72, 77, .12); color: var(--danger-ink); }
 .hd h3 { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
 .body { margin-top: var(--sp-3); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; white-space: pre-wrap; }
 .rows { margin: var(--sp-4) 0 0; display: flex; flex-direction: column; gap: 2px; }

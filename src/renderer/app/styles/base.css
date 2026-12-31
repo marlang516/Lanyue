@@ -35,7 +35,7 @@ input:focus, select:focus, textarea:focus {
   box-shadow: var(--focus-ring);
 }
 select { cursor: pointer; }
-a { color: var(--au-1); text-decoration: none; }
+a { color: var(--au-1-ink); text-decoration: none; }
 a:hover { text-decoration: underline; }
 ul, ol { list-style: none; padding: 0; margin: 0; }
 h1, h2, h3, h4, h5, h6, p { margin: 0; }
@@ -107,17 +107,17 @@ h1, h2, h3, h4, h5, h6, p { margin: 0; }
 
 .ly-btn-primary {
   color: var(--on-accent);
-  background: var(--au-grad);
+  background: var(--au-grad-btn);
   border-color: transparent;
   box-shadow: var(--glow-accent);
 }
-.ly-btn-primary:hover { color: #fff; background: var(--au-grad); filter: brightness(1.06); }
+.ly-btn-primary:hover { color: #fff; background: var(--au-grad-btn); filter: brightness(1.06); }
 
 .ly-btn-ghost { background: transparent; border-color: transparent; }
 .ly-btn-ghost:hover { background: var(--glass-3); border-color: var(--hairline); }
 
-.ly-btn-danger { color: var(--danger); }
-.ly-btn-danger:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
+.ly-btn-danger { color: var(--danger-ink); }
+.ly-btn-danger:hover { color: #fff; background: var(--danger-ink); border-color: var(--danger-ink); }
 
 .ly-btn-sm { height: 28px; padding: 0 var(--sp-3); font-size: var(--fs-xs); border-radius: var(--r-sm); }
 
@@ -138,7 +138,7 @@ h1, h2, h3, h4, h5, h6, p { margin: 0; }
 .ly-icon-btn:disabled { color: var(--ink-3); cursor: not-allowed; opacity: .45; }
 .ly-icon-btn:disabled:hover { color: var(--ink-3); background: transparent; border-color: transparent; }
 .ly-icon-btn:disabled:active { transform: none; }
-.ly-icon-btn[aria-pressed="true"] { color: var(--au-1); background: var(--accent-soft); }
+.ly-icon-btn[aria-pressed="true"] { color: var(--au-1-ink); background: var(--accent-soft); }
 .ly-icon-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ── 输入 / 搜索 ─────────────────────────────────────────── */
@@ -181,10 +181,10 @@ h1, h2, h3, h4, h5, h6, p { margin: 0; }
   letter-spacing: .05em; color: var(--ink-2);
   white-space: nowrap;
 }
-.ly-tag-accent { color: var(--au-2); border-color: var(--accent-line); background: var(--accent-soft); }
-.ly-tag-ok { color: var(--ok); border-color: rgba(23, 178, 106, .3); background: rgba(23, 178, 106, .1); }
-.ly-tag-warn { color: var(--warn); border-color: rgba(255, 148, 51, .3); background: rgba(255, 148, 51, .1); }
-.ly-tag-danger { color: var(--danger); border-color: rgba(229, 72, 77, .3); background: rgba(229, 72, 77, .1); }
+.ly-tag-accent { color: var(--au-2-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+.ly-tag-ok { color: var(--ok-ink); border-color: rgba(23, 178, 106, .3); background: rgba(23, 178, 106, .1); }
+.ly-tag-warn { color: var(--warn-ink); border-color: rgba(255, 148, 51, .3); background: rgba(255, 148, 51, .1); }
+.ly-tag-danger { color: var(--danger-ink); border-color: rgba(229, 72, 77, .3); background: rgba(229, 72, 77, .1); }
 
 /* 分段控件 */
 .ly-seg {

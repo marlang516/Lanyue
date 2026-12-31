@@ -23,13 +23,13 @@ const {
   tabIndexFor,
 } = await import('../src/renderer/app/core/listKeyboard.ts');
 
-const PITCH = SONG_ROW.pitch; // 64
+const PITCH = SONG_ROW.pitch; // 58
 
 /* ── 行度量 ─────────────────────────────────────────────── */
 
 test('行度量：步距 = 行盒 + 行间距，三套实测值互不相同', () => {
   assert.deepEqual(LOCAL_ROW, { box: 52, gap: 1, pitch: 53 });
-  assert.deepEqual(SONG_ROW, { box: 62, gap: 2, pitch: 64 });
+  assert.deepEqual(SONG_ROW, { box: 56, gap: 2, pitch: 58 });
   assert.deepEqual(SONG_ROW_COMPACT, { box: 46, gap: 2, pitch: 48 });
   for (const m of [LOCAL_ROW, SONG_ROW, SONG_ROW_COMPACT]) {
     assert.equal(m.pitch, m.box + m.gap, '步距必须等于行盒加行间距');

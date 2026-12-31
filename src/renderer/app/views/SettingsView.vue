@@ -774,7 +774,7 @@ function replayGainLabel(mode: string): string {
   transition: background var(--dur-1), color var(--dur-1);
 }
 .navb:hover { background: var(--glass-3); color: var(--ink); }
-.navb.on { background: var(--accent-soft); color: var(--au-1); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.navb.on { background: var(--accent-soft); color: var(--au-1-ink); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .foot { margin-top: auto; padding: var(--sp-3) var(--sp-2) 0; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--ink-2); }
 .foot small { font-size: var(--fs-2xs); color: var(--ink-3); }
 
@@ -792,12 +792,12 @@ function replayGainLabel(mode: string): string {
 .wd-row { margin-bottom: var(--sp-1); }
 .wd-lab { font-size: var(--fs-xs); color: var(--ink-2); }
 .row.sl { max-width: 420px; }
-.row.sl input { flex: 1; accent-color: var(--au-1); }
+.row.sl input { flex: 1; accent-color: var(--au-1-ink); }
 .val { min-width: 52px; text-align: center; font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .eq-presets { margin-bottom: var(--sp-3); }
 .eq-bands { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 460px; margin-bottom: var(--sp-3); }
 .eq-band { display: grid; grid-template-columns: 56px 1fr 62px; align-items: center; gap: var(--sp-2); }
-.eq-band input { width: 100%; accent-color: var(--au-1); }
+.eq-band input { width: 100%; accent-color: var(--au-1-ink); }
 .eq-freq { font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .path { flex: 1; min-width: 240px; padding: 8px var(--sp-3); border-radius: var(--r-md); background: var(--glass-3); border: 1px solid var(--hairline); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -828,7 +828,7 @@ function replayGainLabel(mode: string): string {
 
 /* 布尔设置统一分段开关：选中态一律用同一套强调样式，杜绝「关」态误用主渐变 */
 .toggle button { height: 30px; padding: 0 18px; font-size: var(--fs-sm); }
-.toggle button.on { color: var(--au-1); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.toggle button.on { color: var(--au-1-ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 
 .accounts { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-5); }
 .acc { padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass-3); }

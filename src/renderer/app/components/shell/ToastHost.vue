@@ -34,14 +34,15 @@ const ICONS: Readonly<Record<ToastType, string>> = {
 
 <style scoped>
 .toasts {
-  position: fixed; top: 18px; right: 18px; z-index: var(--z-toast);
+  position: fixed; top: calc(var(--topbar-h) + 8px); right: 18px; z-index: var(--z-toast);
   display: flex; flex-direction: column; gap: var(--sp-2);
+  max-width: min(380px, calc(100vw - 120px));
   pointer-events: none;
 }
 .toast {
   pointer-events: auto;
   display: flex; align-items: center; gap: var(--sp-3);
-  max-width: 380px; padding: 11px var(--sp-3) 11px var(--sp-4);
+  max-width: 100%; padding: 11px var(--sp-3) 11px var(--sp-4);
   border-radius: var(--r-md);
   background: var(--glass-3);
   backdrop-filter: blur(var(--glass-blur));
@@ -51,14 +52,14 @@ const ICONS: Readonly<Record<ToastType, string>> = {
   color: var(--ink);
   font-size: var(--fs-sm);
 }
-.ic { flex-shrink: 0; color: var(--au-2); }
-.toast.success .ic { color: var(--ok); }
-.toast.warn .ic { color: var(--warn); }
-.toast.error .ic { color: var(--danger); }
+.ic { flex-shrink: 0; color: var(--au-2-ink); }
+.toast.success .ic { color: var(--ok-ink); }
+.toast.warn .ic { color: var(--warn-ink); }
+.toast.error .ic { color: var(--danger-ink); }
 .msg { flex: 1; min-width: 0; line-height: 1.5; word-break: break-word; }
 .act {
   flex-shrink: 0; height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-xs);
-  background: var(--accent-soft); color: var(--au-1);
+  background: var(--accent-soft); color: var(--au-1-ink);
   font-size: var(--fs-xs); font-weight: var(--fw-med); cursor: pointer;
 }
 .act:hover { background: var(--accent-line); }
