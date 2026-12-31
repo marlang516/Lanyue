@@ -588,6 +588,8 @@
   "settings.playback.eqPreset.vocal": "人声",
   "settings.playback.eqPresetLabel": "预设",
   "settings.playback.eqReset": "重置为平坦",
+  "settings.playback.gapless": "无缝播放",
+  "settings.playback.gaplessHint": "列表内自动连播时，下一首提前在备用元素上静音预热，曲末交界点直接接上，不留静音缝。随机和单曲循环不预判，仍立即切歌。默认开。",
   "settings.playback.handoff": "单源交接",
   "settings.playback.handoffHint": "打开后，下一首在备用元素上静音预热，交接时只让一首出声，两首不会叠在一起。随机、还没预热好、或剩下的时间不够时，仍立刻切换。关掉则始终硬切。",
   "settings.playback.hint": "音质与音量直接作用于当前播放器；歌词偏移用于修正整首歌的字幕时差。",

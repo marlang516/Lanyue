@@ -37,6 +37,12 @@ import { createCrossfadeHold } from '../core/crossfadeHold';
 import { createHandoffSeal } from '../core/handoffSeal';
 import { createOpeningSlot } from '../core/openingSlot';
 import {
+  GAPLESS_PREF_KEY,
+  canGaplessAdvance,
+  gaplessRemainingMs,
+  planGaplessLead,
+} from '../core/gapless';
+import {
   nextMode,
   pickNavIndex,
   removeIndexTransition,
@@ -115,6 +121,8 @@ interface PlayerState {
   crossfadeMs: number;
   /** 单源交接。打开后不再重叠，预热保持不可闻，交接只留一路出声。 */
   singleSourceHandoff: boolean;
+  /** 无缝播放。列表内自动连播时，下一首在曲末交界点无静音缝接上。 */
+  gaplessEnabled: boolean;
   // 播放器扩展面板（不进入导航）
   fullscreen: boolean;
   queueOpen: boolean;
@@ -157,6 +165,7 @@ export const player = reactive<PlayerState>({
   quality: 'standard',
   crossfadeMs: 0,
   singleSourceHandoff: false,
+  gaplessEnabled: true,
   // 播放器扩展面板（不进入导航）
   fullscreen: false,
   queueOpen: false,
@@ -176,12 +185,13 @@ export const player = reactive<PlayerState>({
 const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
-  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass, sleepLast] = await Promise.all([
+  const [quality, volume, rate, crossfade, handoff, gapless, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass, sleepLast] = await Promise.all([
     getPrefString('quality', 'standard'),
     getPrefNumber('playerVolume', 0.8),
     getPrefNumber('playbackRate', 1),
     getPrefNumber(CROSSFADE_PREF_KEY, 0),
     getPrefBool(HANDOFF_PREF_KEY, false),
+    getPrefBool(GAPLESS_PREF_KEY, true),
     getPrefBool(COVER_PARTICLES_PREF_KEY, false),
     getPrefBool(SPECTRUM_ATMOSPHERE_PREF_KEY, false),
     getPref('eqGains'),
@@ -194,6 +204,7 @@ export async function restorePlaybackPrefs(): Promise<void> {
   setRate(Number(rate), false);
   setCrossfadeMs(Number(crossfade), false);
   setSingleSourceHandoff(handoff, false);
+  setGaplessEnabled(gapless === true, false);
   setCoverParticles(coverParticles, false);
   setSpectrumAtmosphere(spectrumAtmosphere, false);
   const eq = resolveStoredEq(rawEqGains, rawEqPreset, rawEqBypass);
@@ -311,6 +322,178 @@ function remainingMsOf(el: HTMLAudioElement): number | null {
   const cur = el.currentTime;
   if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cur)) return null;
   return Math.max(0, (dur - cur) * 1000);
+}
+
+interface GaplessSession {
+  fromEl: HTMLAudioElement;
+  toEl: HTMLAudioElement;
+  song: Song;
+  index: number;
+  swapTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** 正在进行的无缝交接：下一首已在备用元素上静音跑着，等交界点交换出声。 */
+let gapless: GaplessSession | null = null;
+let gaplessArmTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearGaplessArm(): void {
+  if (gaplessArmTimer) {
+    clearTimeout(gaplessArmTimer);
+    gaplessArmTimer = null;
+  }
+}
+
+/** 取消还没落地的无缝交接：定时器清掉，静音跑着的下一首停回原位。 */
+function cancelGapless(): void {
+  clearGaplessArm();
+  const session = gapless;
+  if (!session) return;
+  gapless = null;
+  if (session.swapTimer) clearTimeout(session.swapTimer);
+  if (session.toEl !== activeEl) parkElement(session.toEl);
+}
+
+function commitGaplessSong(song: Song, index: number, el: HTMLAudioElement): void {
+  const row = index >= 0 && index < player.queue.length ? player.queue[index] : null;
+  if (row && songKey(row) === songKey(song)) {
+    player.queueIdx = index;
+    player.current = row;
+  } else {
+    player.current = song;
+  }
+  const current = player.current as Song;
+  player.progress = el.currentTime || 0;
+  if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
+  else player.duration = (Number(current.duration) || 0) / 1000;
+  player.playing = true;
+  player.error = '';
+  publishNotedSource(current);
+  void loadLyricsFor(current);
+  addRecent(current);
+  output.markOutputDirty();
+  output.syncOutputs(true);
+}
+
+/** 交界点交换：旧曲归零停住，下一首升到用户音量并成为当前曲。 */
+function settleGapless(): void {
+  const session = gapless;
+  if (!session) return;
+  gapless = null;
+  clearGaplessArm();
+  if (session.swapTimer) {
+    clearTimeout(session.swapTimer);
+    session.swapTimer = null;
+  }
+  const { fromEl, toEl, song, index } = session;
+  if (activeEl !== fromEl) {
+    if (toEl !== activeEl) parkElement(toEl);
+    return;
+  }
+  parkElement(fromEl);
+  activeEl = toEl;
+  toEl.muted = false;
+  gains.set(toEl, 1);
+  applyAudibleVolume(toEl);
+  toEl.playbackRate = player.rate;
+  ensureEqFor(toEl);
+  if (toEl.paused) {
+    const pending = toEl.play();
+    if (pending && typeof pending.catch === 'function') {
+      pending.catch((e) => { if (!isBenignPlayError(e)) player.error = t('player.errorResumeFailed'); });
+    }
+  }
+  player.playing = true;
+  commitGaplessSong(song, index, toEl);
+  armNeighbors(player.current);
+}
+
+interface GaplessTarget {
+  song: Song;
+  index: number;
+  incoming: HTMLAudioElement;
+}
+
+/** 现在是否具备无缝自动接下一首的条件；具备则给出目标。 */
+function gaplessTarget(el: HTMLAudioElement): GaplessTarget | null {
+  if (el !== activeEl || el.paused || el.error) return null;
+  const idx = neighborIndex(player.queue.length, player.queueIdx, player.mode, 1);
+  const song = idx == null ? null : player.queue[idx];
+  const incoming = song ? bufferedElement(song, player.quality) : null;
+  const ok = canGaplessAdvance({
+    enabled: player.gaplessEnabled,
+    handoff: player.singleSourceHandoff || handoffSeal.active,
+    crossfade: xfade.active || (player.crossfadeMs > 0 && playbackUsesCrossfade()),
+    coldSwitch: coldSwitch.active,
+    mode: player.mode,
+    sleepPhase: sleepCtl.phase(),
+    nextIndex: idx,
+    currentIndex: player.queueIdx,
+    hasBuffer: !!incoming && incoming !== el && !incoming.error,
+  });
+  if (!ok || idx == null || !song || !incoming) return null;
+  return { song, index: idx, incoming };
+}
+
+/** 曲末窗口内提前把下一首静音跑起来，并排在交界点交换出声。 */
+function prestartGapless(fromEl: HTMLAudioElement, target: GaplessTarget): void {
+  if (gapless) return;
+  const { song, index, incoming } = target;
+  try {
+    if (incoming.currentTime !== 0) incoming.currentTime = 0;
+  } catch { /* 还没有 metadata，play() 会从头开始 */ }
+  incoming.muted = false;
+  gains.set(incoming, 0);
+  applyAudibleVolume(incoming);
+  incoming.playbackRate = player.rate;
+  ensureEqFor(incoming);
+  let pending: Promise<void> | null = null;
+  try {
+    pending = incoming.play();
+  } catch {
+    parkElement(incoming);
+    return;
+  }
+  const session: GaplessSession = {
+    fromEl,
+    toEl: incoming,
+    song,
+    index,
+    swapTimer: null,
+  };
+  gapless = session;
+  if (pending && typeof pending.then === 'function') {
+    pending.catch(() => {
+      if (gapless === session) cancelGapless();
+    });
+  }
+  const live = gaplessRemainingMs(fromEl.duration, fromEl.currentTime, player.rate);
+  const wait = live == null ? 0 : Math.max(0, live);
+  session.swapTimer = setTimeout(() => {
+    if (gapless === session) settleGapless();
+  }, wait);
+}
+
+/** 每次 timeupdate 在曲末窗口里规划一次无缝交接（在飞/已排期时不重复）。 */
+function maybeArmGapless(el: HTMLAudioElement): void {
+  if (gapless || gaplessArmTimer) return;
+  const target = gaplessTarget(el);
+  if (!target) return;
+  const remaining = gaplessRemainingMs(el.duration, el.currentTime, player.rate);
+  const plan = planGaplessLead(remaining);
+  if (!plan) return;
+  if (plan.prestartInMs <= 0) {
+    prestartGapless(el, target);
+    return;
+  }
+  gaplessArmTimer = setTimeout(() => {
+    gaplessArmTimer = null;
+    if (el !== activeEl || el.paused || el.error) return;
+    const liveTarget = gaplessTarget(el);
+    if (!liveTarget || liveTarget.index !== target.index || liveTarget.incoming !== target.incoming) return;
+    const live = gaplessRemainingMs(el.duration, el.currentTime, player.rate);
+    if (live == null || live <= 0) return;
+    prestartGapless(el, liveTarget);
+  }, plan.prestartInMs);
 }
 
 function indexOfElement(el: HTMLAudioElement): number {
@@ -533,6 +716,7 @@ export function pumpSleepTimer(nowMs?: number): void {
 
 /** 设定分钟倒计时（1..720）。传 0 等于取消。 */
 export function armSleepTimer(minutes: number): number {
+  cancelGapless();
   const m = sleepCtl.armMinutes(minutes);
   if (m > 0) {
     player.sleepMinutes = m;
@@ -548,6 +732,7 @@ export function armSleepTimer(minutes: number): number {
 
 /** 「播完当前曲」：等当前曲 ended 时停下，期间不自动切下一首。 */
 export function armSleepEndOfTrack(): void {
+  cancelGapless();
   sleepCtl.armEnd();
   player.sleepLast = SLEEP_END;
   void setPref(SLEEP_TIMER_PREF_KEY, SLEEP_END);
@@ -590,6 +775,7 @@ function createBoundAudio(): HTMLAudioElement {
     if (Number.isFinite(a.duration) && a.duration > 0) player.duration = a.duration;
     output.syncOutputs();
     maybeAutoCrossfade(a);
+    maybeArmGapless(a);
   });
   a.addEventListener('play', () => {
     if (handoffSeal.active) return;
@@ -603,11 +789,18 @@ function createBoundAudio(): HTMLAudioElement {
     // 出去的歌播到结尾会先 pause 再 ended。交叉还没完时这不是用户暂停。
     if (xfade.current && (a === xfade.current.fromEl || a === xfade.current.toEl)) return;
     if (a !== activeEl) return;
+    // 用户暂停 / 元素被按停：还没到交界点的无缝交接作废。
+    if (gapless && gapless.fromEl === a) cancelGapless();
     player.playing = false;
     output.syncOutputs(true);
   });
   a.addEventListener('ended', () => {
     if (handoffSeal.active) return;
+    // 无缝交接已经在曲末静音跑起下一首：直接在交界点交换，不再走冷切/硬切。
+    if (gapless && a === gapless.fromEl) {
+      settleGapless();
+      return;
+    }
     // 冷切 / 换源还在等新流：当前曲播完也不往前跳，等这次请求收口。
     if (coldSwitch.active && a === activeEl) {
       coldSwitch.noteActiveEnded();
@@ -624,6 +817,12 @@ function createBoundAudio(): HTMLAudioElement {
   });
   a.addEventListener('error', () => {
     if (handoffSeal.active) return;
+    if (gapless && a === gapless.toEl) {
+      // 下一首静音预热时失败：取消这次无缝，到曲末照常走硬切兜底。
+      cancelGapless();
+      return;
+    }
+    if (gapless && a === gapless.fromEl) cancelGapless();
     if (xfade.current && a === xfade.current.toEl) {
       const song = xfade.current.toSong;
       const index = xfade.current.toIndex;
@@ -638,6 +837,11 @@ function createBoundAudio(): HTMLAudioElement {
     if (!a.src) return;
     player.error = t('toast.playFailed', { msg: t('player.sourceUnreachable') });
     player.playing = false;
+  });
+  a.addEventListener('seeked', () => {
+    if (a !== activeEl) return;
+    // 手动拖动进度后按新位置重新规划，旧的预排时间点作废。
+    cancelGapless();
   });
   output.bindMediaHandlers();
   return a;
@@ -656,6 +860,7 @@ function ensureActive(): HTMLAudioElement {
  */
 function isPinned(el: HTMLAudioElement): boolean {
   if (el === activeEl || opening.isOpening(el)) return true;
+  if (gapless && (el === gapless.fromEl || el === gapless.toEl)) return true;
   const session = xfade.current;
   return !!(session && (el === session.fromEl || el === session.toEl));
 }
@@ -668,7 +873,9 @@ function isPinned(el: HTMLAudioElement): boolean {
 function prime(el: HTMLAudioElement): void {
   if (el === activeEl) return;
   audibleSlots.hiddenWarmup(elementId(el), undefined, {
-    stayHidden: () => el !== activeEl && !opening.isOpening(el) && !(xfade.current && el === xfade.current.toEl),
+    stayHidden: () => el !== activeEl && !opening.isOpening(el)
+      && !(xfade.current && el === xfade.current.toEl)
+      && !(gapless && el === gapless.toEl),
   });
 }
 
@@ -733,11 +940,13 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
 function cancelPendingPlay(): void {
   _reqSeq += 1;
   coldSwitch.clear();
+  cancelGapless();
   player.loading = false;
 }
 
 /** 界面打成「没在播」时，正在出声的元素也要停下，不能只改标志。 */
 function markStopped(): void {
+  cancelGapless();
   const el = activeEl;
   if (el && !el.paused) {
     try { el.pause(); } catch { /* 已经停了 */ }
@@ -944,6 +1153,7 @@ output.installWatches({
 /** 设置队列与当前项，不开始播放。已经在播时顺手预取新的邻居。 */
 export function setQueue(list: unknown, index = 0): void {
   playNextKey = '';
+  cancelGapless();
   player.queue = (Array.isArray(list) ? list : []).map(normalizeSong).filter((s): s is Song => s !== null);
   player.queueIdx = Math.max(0, Math.min(index, player.queue.length - 1));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
@@ -1128,6 +1338,7 @@ function shouldHoldCurrentAudio(): boolean {
 export async function playSong(song: unknown, request: PlaySongRequest = {}): Promise<void> {
   const s = normalizeSong(song);
   if (!s) return;
+  cancelGapless();
   // 任何一次新的起播（手动点队列、上一首、点播）都会让旧的「下一首播放」指定失效；
   // next() 消费 override 时已提前清空，换源（switching）不算新起播。
   const switchingSource = typeof request.avoidSource === 'string' && request.avoidSource.length > 0;
@@ -1468,6 +1679,7 @@ function isBenignPlayError(e: unknown): boolean {
 }
 
 export function togglePlay(): void {
+  cancelGapless();
   const fading = xfade.keepSide();
   if (fading) {
     collapseCrossfade(fading, { pause: true });
@@ -1504,6 +1716,7 @@ export function togglePlay(): void {
 }
 
 export function seekTo(seconds: number): void {
+  cancelGapless();
   const fading = xfade.keepSide();
   if (fading) collapseCrossfade(fading);
   const a = activeEl;
@@ -1528,6 +1741,7 @@ export function setVolume(v: number, persist = true): void {
 
 export function setCrossfadeMs(ms: number, persist = true): number {
   const n = normalizeCrossfadeMs(ms);
+  cancelGapless();
   player.crossfadeMs = n;
   if (persist) void setPref(CROSSFADE_PREF_KEY, n);
   const fading = xfade.keepSide();
@@ -1634,10 +1848,20 @@ export function setSpectrumAtmosphere(on: boolean, persist = true): boolean {
 /** 单源交接。不改 crossfadeMs，关掉之后重叠交叉照原档位回来。 */
 export function setSingleSourceHandoff(on: boolean, persist = true): boolean {
   const next = on === true;
+  cancelGapless();
   player.singleSourceHandoff = next;
   if (persist) void setPref(HANDOFF_PREF_KEY, next);
   const fading = xfade.keepSide();
   if (next && fading) collapseCrossfade(fading);
+  return next;
+}
+
+/** 无缝播放开关（默认开）。关掉后曲末仍按 ended 立刻切，只是不提前预热下一首。 */
+export function setGaplessEnabled(on: boolean, persist = true): boolean {
+  const next = on === true;
+  cancelGapless();
+  player.gaplessEnabled = next;
+  if (persist) void setPref(GAPLESS_PREF_KEY, next);
   return next;
 }
 
@@ -1699,6 +1923,7 @@ export function resetEq(persist = true): void {
 
 export function setRate(r: number | string, persist = true): number {
   const n = Math.min(2, Math.max(0.5, Number(r) || 1));
+  cancelGapless();
   player.rate = n;
   if (activeEl) activeEl.playbackRate = n;
   if (xfade.current) {
@@ -1712,6 +1937,7 @@ export function setRate(r: number | string, persist = true): number {
 export function setQuality(q: string | null | undefined, persist = true): void {
   const nextQ = q || 'standard';
   if (nextQ === player.quality) return;
+  cancelGapless();
   const fading = xfade.keepSide();
   if (fading) collapseCrossfade(fading);
   const prevQ = player.quality;
@@ -1733,6 +1959,7 @@ export function setQuality(q: string | null | undefined, persist = true): void {
 }
 
 export function cycleMode(): PlayMode {
+  cancelGapless();
   const fading = xfade.keepSide();
   if (fading) collapseCrossfade(fading);
   player.mode = nextMode(player.mode);
@@ -1936,6 +2163,7 @@ function restartActive(): boolean {
 export function next(auto = false): void {
   // 交叉期间出走元素的 ended 会再进这里。那一次必须吞掉，否则会连跳两首。
   if (xfade.active && auto) return;
+  cancelGapless();
   if (xfade.active && !auto) {
     const stand = xfade.current ? xfade.current.toIndex : -1;
     collapseCrossfade('none');
@@ -1976,6 +2204,7 @@ export function next(auto = false): void {
 }
 
 export function prev(): void {
+  cancelGapless();
   if (xfade.active) {
     const stand = xfade.current ? xfade.current.toIndex : -1;
     collapseCrossfade('none');
@@ -1987,6 +2216,7 @@ export function prev(): void {
 }
 
 export function removeFromQueue(index: number): void {
+  cancelGapless();
   const fading = xfade.keepSide();
   if (fading) collapseCrossfade(fading);
   if (index < 0 || index >= player.queue.length) return;
@@ -2035,6 +2265,7 @@ export function removeFromQueue(index: number): void {
 /** 拖拽换序。正在冷切的那首被挪走时，这次切换作废，正在听的留在原地。 */
 export function reorderQueue(from: number, to: number): void {
   if (from < 0 || to < 0 || from >= player.queue.length || to >= player.queue.length || from === to) return;
+  cancelGapless();
   const item = player.queue[from];
   const hitsPending = !!(item && coldSwitch.pendingKey && songKey(item) === coldSwitch.pendingKey);
   if (hitsPending) cancelPendingPlay();
@@ -2047,6 +2278,7 @@ export function reorderQueue(from: number, to: number): void {
 
 export function clearQueue(): void {
   playNextKey = '';
+  cancelGapless();
   if (xfade.active) collapseCrossfade('none');
   player.queue.splice(0);
   clearCurrent();
@@ -2090,6 +2322,7 @@ function clearCurrent(): void {
 
 /** 把歌曲追加到队列（不打断当前播放） */
 export function appendToQueue(songs: unknown): number {
+  cancelGapless();
   const list = (Array.isArray(songs) ? songs : [songs])
     .map(normalizeSong)
     .filter((s): s is Song => s !== null);
@@ -2121,6 +2354,7 @@ export function clearPlayNextOverride(): void {
  * 队列为空或没有当前曲时插到队首；返回可在提示里撤销的句柄。
  */
 export function playNext(songs: unknown): PlayNextResult | null {
+  cancelGapless();
   const list = (Array.isArray(songs) ? songs : [songs])
     .map(normalizeSong)
     .filter((s): s is Song => s !== null);
