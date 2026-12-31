@@ -58,6 +58,8 @@ const ALLOWED_PREF_KEYS = new Set([
   'globalShortcuts', 'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
   // EQ 预设 / 增益 / 旁路（cloudSync 导入与 utils/dataMigration 读写）
   'eqPreset', 'eqGains', 'eqBypass',
+  // ReplayGain 响度均衡模式（off / track / album / smart）
+  'replayGainMode',
   // 播放进度映射（utils/fileRelink.js 重连本地文件时读）
   'playProgressMap',
   // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set 写）
@@ -101,6 +103,8 @@ const READABLE_PREF_KEYS = new Set([
   // 听歌记录凭证键：仅在读白名单登记（get-pref 只回「配过没有」的布尔），
   // 实际读写走 scrobble-* 专用通道，界面拿不到明文。
   'lastfmApiSecret', 'lastfmSessionKey', 'listenbrainzToken',
+  // ReplayGain 响度均衡模式：设置→播放读，启动恢复
+  'replayGainMode',
 ]);
 
 function register() {

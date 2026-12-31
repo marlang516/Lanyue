@@ -52,6 +52,8 @@ export interface AudioGraph {
   source: MediaElementAudioSourceNode;
   preamp: GainNode;
   filters: BiquadFilterNode[];
+  /** ReplayGain 轨增益（各槽独立：同一池里两路可能是两首歌） */
+  replayGain: GainNode;
   analyser: AnalyserNode;
   destination: AudioDestinationNode;
 }
@@ -116,6 +118,8 @@ export interface AudioPool {
   applyEq(gains: readonly number[], bypass?: boolean, opts?: { ensure?: boolean }): void;
   /** 曲线有效时给指定槽（或全部槽）补建音频图；旁路/平坦时不建图 */
   ensureEq(id?: string): void;
+  /** 写入某槽的 ReplayGain 线性增益；ensure=true 且增益不为 1 时补建音频图 */
+  applyReplayGain(id: string, linear: number, opts?: { ensure?: boolean }): void;
   INSTANCE_IDS: readonly string[];
 }
 
@@ -182,6 +186,20 @@ export function createAudioPool({
   let eqGains: number[] = EQ_BANDS.map(() => 0);
   let eqBypass = false;
 
+  // ── ReplayGain：按元素记期望线性增益（每槽可能是不同的歌） ──
+  const trackGain = new WeakMap<HTMLAudioElement, number>();
+
+  function clampTrackGain(linear: number): number {
+    const n = Number(linear);
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    return n;
+  }
+
+  function mirrorTrackGain(graph: AudioGraph, el: HTMLAudioElement): void {
+    const linear = clampTrackGain(trackGain.get(el) ?? 1);
+    if (graph.replayGain && graph.replayGain.gain) graph.replayGain.gain.value = linear;
+  }
+
   function mirrorEq(graph: AudioGraph): void {
     const eff = effectiveEqGains(eqGains, eqBypass);
     graph.filters.forEach((f, i) => {
@@ -230,10 +248,14 @@ export function createAudioPool({
         filters.push(f);
       }
 
+      const replayGain = context.createGain();
+      replayGain.gain.value = 1;
+      node.connect(replayGain);
+
       const analyser = context.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.8;
-      node.connect(analyser);
+      replayGain.connect(analyser);
       analyser.connect(context.destination);
 
       if (context.state === 'suspended' && typeof context.resume === 'function') {
@@ -245,11 +267,13 @@ export function createAudioPool({
         source,
         preamp,
         filters,
+        replayGain,
         analyser,
         destination: context.destination,
       };
       graphCache.set(audio, graph);
       mirrorEq(graph);
+      mirrorTrackGain(graph, audio);
       return graph;
     } catch (e) {
       graphFailed.add(audio);
@@ -469,6 +493,23 @@ export function createAudioPool({
     for (const slotId of ids) getGraph(slotId);
   }
 
+  /**
+   * 写入某槽的 ReplayGain 线性增益。期望值先记在元素上，
+   * 之后才建图也会在建图时镜像；ensure=true 且确实要改音量时立即补建图。
+   */
+  function applyReplayGain(id: string, linear: number, opts: { ensure?: boolean } = {}): void {
+    const el = elements[id];
+    if (!el) return;
+    const next = clampTrackGain(linear);
+    trackGain.set(el, next);
+    const graph = graphCache.get(el);
+    if (graph) {
+      mirrorTrackGain(graph, el);
+    } else if (opts.ensure === true && next !== 1) {
+      getGraph(id);
+    }
+  }
+
   return {
     getElement,
     getGraph,
@@ -480,6 +521,7 @@ export function createAudioPool({
     isAudible,
     applyEq,
     ensureEq,
+    applyReplayGain,
     /** 取共享的 AudioContext（引擎负责它的生命周期） */
     getContext: resolveContext,
     INSTANCE_IDS,

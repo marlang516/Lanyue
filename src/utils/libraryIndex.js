@@ -28,6 +28,13 @@ const { isOversizedDataCover } = require('./coverThumb');
 let _userDataPath = null;
 
 /**
+ * 元数据提取结构版本。版本变化时下次增量扫描会重读全部已有文件一次：
+ * 老索引里的歌曲条目没有 ReplayGain 字段，只靠 mtime 判断的话，
+ * 升级前已入库的文件永远不会被重读，响度均衡对老曲库等于不存在。
+ */
+const METADATA_SCHEMA = 2;
+
+/**
  * 注入 userData 目录（生产环境可选，测试必用）
  * @param {string} userDataPath
  */
@@ -49,7 +56,7 @@ function _indexFile() {
 
 /**
  * 加载索引
- * @returns {Promise<{ dirPath: string, songs: Array, lastScan: number, fileMap: Object }>}
+ * @returns {Promise<{ dirPath: string, songs: Array, lastScan: number, fileMap: Object, metaVersion?: number }>}
  */
 async function loadIndex() {
   try {
@@ -89,7 +96,7 @@ async function loadIndex() {
 
 /**
  * 保存索引（原子写：先写 .tmp 再 rename，避免进程被杀时留下半个 JSON）
- * @param {{ dirPath: string, songs: Array, lastScan: number, fileMap?: Object }} index
+ * @param {{ dirPath: string, songs: Array, lastScan: number, fileMap?: Object, metaVersion?: number }} index
  * @returns {Promise<boolean>} 是否写入成功
  */
 async function saveIndex(index) {
@@ -115,9 +122,12 @@ async function saveIndex(index) {
  */
 async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProgress) {
   const index = await loadIndex();
-  const existingSongs = index.dirPath === dirPath ? (index.songs || []) : [];
+  const sameDirIndex = index.dirPath === dirPath;
+  const existingSongs = sameDirIndex ? (index.songs || []) : [];
   const existingFileMap = {};
   existingSongs.forEach((s, i) => { if (s && s.filePath) existingFileMap[s.filePath] = i; });
+  // 老索引（无版本号或版本落后）一次性重读已入库文件，补上新加的元数据字段
+  const metadataStale = sameDirIndex && Number(index.metaVersion) !== METADATA_SCHEMA;
 
   // 扫描当前目录所有文件
   const currentFiles = await scanDirectory(dirPath, onProgress);
@@ -135,7 +145,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
       const stat = await fsa.statOrNull(fp);
       if (stat) {
         const existingSong = existingTracks[existingIdx];
-        if (existingSong && existingSong.mtime && stat.mtimeMs > existingSong.mtime) {
+        if (metadataStale || (existingSong && existingSong.mtime && stat.mtimeMs > existingSong.mtime)) {
           toUpdate.push({ filePath: fp, idx: existingIdx, isNew: false });
         }
       }
@@ -206,6 +216,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
     dirPath,
     songs: finalSongs,
     lastScan: Date.now(),
+    metaVersion: METADATA_SCHEMA,
   });
 
   logger.log(`[LibraryIndex] 增量扫描完成: +${addedCount} ~${updatedCount} -${removedCount}, 共 ${finalSongs.length} 首`);

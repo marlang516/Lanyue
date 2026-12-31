@@ -5,8 +5,10 @@ import {
   selectPlaylist, createPlaylist, renamePlaylist, removePlaylist, restorePlaylist, purgePlaylist,
   removeSongFrom, removeSelected, toggleSelect, toggleSelectAll, downloadActive,
   dedupeActive, exportActiveM3U, toggleAggregateFavorites, FAVORITES_ID,
+  reorderActive, moveSelectedToPlaylist, moveSelectedToNewPlaylist,
 } from '../stores/playlist';
 import { platformName } from '../core/format';
+import { pickDialog } from '../core/dialog';
 import { player, currentKey, playFromList, appendToQueue } from '../stores/player';
 import { setView } from '../stores/ui';
 import { downloadSongs } from '../stores/search';
@@ -55,6 +57,44 @@ async function onDownload(song: SongLike) {
 function onRemove(song: SongLike) {
   if (!activePlaylist.value) return;
   removeSongFrom(activePlaylist.value.id, song);
+}
+
+/** 拖拽排序仅在默认顺序 + 未搜索 + 非聚合视图下开放（展示下标 = 存储下标） */
+const canReorder = computed(() => (
+  !!activePlaylist.value
+  && !playlists.aggregate.active
+  && !playlists.batchMode
+  && playlists.sort === 'default'
+  && !playlists.keyword.trim()
+));
+
+/** 右键菜单「移动到歌单」的源歌单；聚合视图的条目不属于当前歌单，不给移动 */
+const moveSourceId = computed<string | null>(() => (
+  activePlaylist.value && !playlists.aggregate.active ? activePlaylist.value.id : null
+));
+
+function onReorder(from: number, to: number) {
+  void reorderActive(from, to);
+}
+
+const MOVE_NEW_ID = '__new__';
+
+/** 批量移动到歌单：选目标（现有歌单或新建）后原子迁移 */
+async function onMoveSelected() {
+  const pl = activePlaylist.value;
+  if (!pl || !selectedCount.value) return;
+  const targets = playlists.lists.filter((p) => p.id !== pl.id);
+  const pick = await pickDialog({
+    title: t('pl.moveTitle'),
+    body: t('pl.moveBody', { n: selectedCount.value }),
+    options: [
+      ...targets.map((p) => ({ id: p.id, label: p.name, hint: t('pl.count', { n: (p.songs || []).length }) })),
+      { id: MOVE_NEW_ID, label: t('pl.moveNew'), hint: '' },
+    ],
+  });
+  if (!pick) return;
+  if (pick === MOVE_NEW_ID) await moveSelectedToNewPlaylist();
+  else await moveSelectedToPlaylist(pick);
 }
 
 function openTrash() {
@@ -208,6 +248,7 @@ function dropBrokenImg(e: Event): void {
           <select class="ly-input sort" :value="playlists.sort" :aria-label="t('pl.sortLabel')" @change="onSortChange">
             <option v-for="s in SORTS" :key="s.id" :value="s.id">{{ s.label }}</option>
           </select>
+          <span v-if="canReorder" class="drag-hint">{{ t('pl.dragHint') }}</span>
         </div>
 
         <div class="body">
@@ -219,8 +260,10 @@ function dropBrokenImg(e: Event): void {
             :selected="playlists.batchMode && !playlists.aggregate.active ? playlists.selected : null"
             :batch-mode="playlists.batchMode && !playlists.aggregate.active"
             :empty-text="t('pl.emptySongs')" :empty-hint="t('pl.emptySongsHint')"
-            :removable="!playlists.trashMode"
+            :removable="!playlists.trashMode" :move-from="moveSourceId"
+            :reorderable="canReorder"
             @play="onPlay" @queue="onQueue" @download="onDownload" @select="toggleSelect" @remove="onRemove"
+            @reorder="onReorder"
           />
           <div v-if="!playable.length" class="empty-cta">
             <button class="ly-btn ly-btn-primary" @click="setView('search')"><Icon name="search" :size="14" /> {{ t('common.goSearch') }}</button>
@@ -230,6 +273,7 @@ function dropBrokenImg(e: Event): void {
         <footer v-if="playlists.batchMode && !playlists.aggregate.active" class="batch">
           <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= activeSongs.length" @change="toggleSelectAll" /> {{ t('search.selectAll') }}</label>
           <span class="ly-num">{{ t('search.selected', { count: selectedCount }) }}</span>
+          <button class="ly-btn" :disabled="!selectedCount" @click="onMoveSelected"><Icon name="playlist" :size="14" /> {{ t('pl.moveSelected') }}</button>
           <button class="ly-btn ly-btn-danger" :disabled="!selectedCount" @click="removeSelected">{{ t('pl.row.remove') }}</button>
           <button class="ly-btn ly-btn-ghost" @click="playlists.batchMode = false; playlists.selected.clear()">{{ t('pl.exitSelect') }}</button>
         </footer>
@@ -281,6 +325,7 @@ function dropBrokenImg(e: Event): void {
 .tools { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hairline); }
 .kw { flex: 1; min-width: 200px; }
 .sort { width: 130px; flex-shrink: 0; height: 36px; }
+.drag-hint { font-size: var(--fs-2xs); color: var(--ink-3); white-space: nowrap; }
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-3); overflow: hidden; }
 .empty-cta { display: flex; justify-content: center; padding: 0 0 var(--sp-4); }
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }

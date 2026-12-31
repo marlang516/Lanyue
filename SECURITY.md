@@ -110,10 +110,13 @@
 配套约束：
 
 - 能安全升级的已经升了（`overrides`：`proxy-addr@^2.0.8`、`moment@^2.31.0`、`qs@^6.16.0`、
-  `node-forge@^1.5.0`、`get-uri@^6.0.6` —— 同大版本或 patch 级），升级后全量单测与
+  `node-forge@^1.5.0`、`get-uri@^6.0.6`、`js-yaml@^4.3.3`、`ws@^8.23.2` —— 同大版本或 patch 级），升级后全量单测与
   `check:dead-deps` 均通过。2026-12-30：`node-forge` 从 1.4.4 再升 1.5.0（新披露
   advisory 覆盖 `<=1.4.6`），`get-uri` 6.0.6 拉入修复版 `basic-ftp@6.2.8` —— 原
   `upstream_locked` 组的 PAC 代理链因此出清、该组移除（「能修的就修，不靠豁免」）。
+  2026-12-31：`js-yaml` 4.3.2 → 4.3.3（GHSA-2xrw-5p2q-h55j，`<4.3.3` 资源耗尽）、
+  `ws` 8.23.1 → 8.23.4（GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr，`<8.23.2` DoS）均经
+  `overrides` 同大版本升级出清。
 - 豁免清单里若有条目**当前已无对应漏洞**，门禁会报错要求移除 —— 豁免不得只增不减，
   否则它会变成掩盖新问题的集合。
 - `unreachable_*` 的依据是可达性判据，与 `check:dead-deps` 配套：任何人把这些包加回
