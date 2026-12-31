@@ -32,7 +32,7 @@ const {
   extFromLxUrl,
 } = require('../src/api/sourcePlugins/lxProviders');
 const { SourcePluginManager } = require('../src/api/sourcePlugins/manager');
-const { createLxSearchPlugin, encodeLxSongId, decodeLxSongId } = require('../src/api/sourcePlugins/lxSearchPlugin');
+const { createLxSearchPlugin, createLxProxySearchPlugin, encodeLxSongId, decodeLxSongId } = require('../src/api/sourcePlugins/lxSearchPlugin');
 const { LX_CATALOG } = require('../src/api/sourcePlugins/lxCatalog');
 const { PluginRegistry } = require('../src/api/pluginRegistry');
 const { createResolveTrackService } = require('../src/api/services/resolveTrackService');
@@ -586,4 +586,130 @@ test('仓库示例 LX 搜索源 examples/lx-search-source.example.js 可编译�
   assert.equal(r.runtime.platforms.wy.searchAction, 'musicSearch');
   assert.ok(createLxSearchPlugin(r.runtime));
   r.runtime.destroy();
+});
+
+
+// ── 仅取流 LX 源的代理搜索插件 ─────────────────────────────
+
+test('代理搜索插件：走内置平台搜索、结果标记为 LX 源并可直接经 LX 取流', async () => {
+  const built = buildLxRuntime({ script: LX_FIXTURE, request: okRequest, logger: null });
+  assert.equal(built.ok, true, built.errors && built.errors.join(';'));
+  const calls = [];
+  const searchFn = async (platformId, keyword, page) => {
+    calls.push({ platformId, keyword, page });
+    if (platformId !== 'netease') return [];
+    return [
+      { id: '101', source: 'netease', title: '晴天', artist: '周杰伦', album: '叶惠美', cover: 'https://img/1', duration: 269000 },
+      { id: '', source: 'netease', title: '缺 id' },
+    ];
+  };
+  const plugin = createLxProxySearchPlugin(built.runtime, { searchFn });
+  assert.ok(plugin);
+  assert.equal(plugin.id, `lx:${built.runtime.id}`);
+  assert.equal(plugin.policies.aggregateLimit, 0, '不进入「全部」默认聚合');
+  assert.equal(plugin.policies.fallbackSource, false, '不作为跨源换源候选');
+
+  const songs = await plugin.search('晴天', 2);
+  assert.deepEqual(calls, [
+    { platformId: 'netease', keyword: '晴天', page: 2 },
+    { platformId: 'kugou', keyword: '晴天', page: 2 },
+  ]);
+  assert.equal(songs.length, 1);
+  assert.equal(songs[0].source, plugin.id);
+  assert.equal(songs[0].title, '晴天');
+  assert.equal(songs[0].duration, 269000);
+  const decoded = decodeLxSongId(songs[0].id);
+  assert.equal(decoded.platform, 'wy');
+  assert.equal(decoded.musicInfo.songmid, '101');
+
+  const got = await plugin.getUrl(songs[0].id, 'hq');
+  assert.ok(got.url.startsWith('https://cdn.example.com/song.flac?'));
+  assert.match(got.url, /source=wy/);
+  assert.match(got.url, /type=320k/);
+  assert.match(got.url, /mid=101/);
+  assert.equal(got.ext, 'flac');
+  built.runtime.destroy();
+});
+
+test('管理器为仅取流 LX 源注册代理搜索插件，可开关并持久化；默认不参与「全部」聚合', async () => {
+  clearLxProviders();
+  const dir = tmpDir();
+  const registry = new PluginRegistry();
+  const request = makeRequest((url) => {
+    if (new URL(url).hostname === 'api.example.com') {
+      return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/fb.mp3' } };
+    }
+    return { status: 200, headers: {}, data: '' };
+  });
+  const searchFn = async (platformId, keyword) => {
+    if (platformId !== 'netease') return [];
+    const base = { source: 'netease', title: '晴天', artist: '周杰伦', album: '叶惠美', duration: 269000 };
+    return [{ ...base, id: keyword === 'x' ? '101' : '102' }];
+  };
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0', searchFn });
+  const r = mgr.install(LX_FIXTURE);
+  assert.equal(r.success, true, JSON.stringify(r.errors));
+  const pluginId = `lx:${r.id}`;
+
+  const item = mgr.list().user.find((u) => u.id === r.id);
+  assert.equal(item.searchable, true);
+  assert.equal(item.proxySearch, true);
+  assert.deepEqual(item.searchPlatforms, ['wy', 'kg']);
+  assert.ok(item.caps.includes('search'));
+  assert.equal(mgr.list().proxySearchEnabled, true);
+
+  assert.equal(registry.has(pluginId), true);
+  assert.equal(registry.get(pluginId)._policies.aggregateLimit, 0);
+  assert.equal(registry.getFallbackSources().includes(pluginId), false);
+  const found = await registry.get(pluginId).search('x', 1);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].source, pluginId);
+  const got = await registry.get(pluginId).getUrl(found[0].id, 'standard');
+  assert.ok(got.url.startsWith('https://cdn.example.com/fb.mp3?'));
+
+  // 关闭开关：代理插件注销、持久化；重新开启后恢复
+  const off = mgr.setProxySearchEnabled(false);
+  assert.equal(off.success, true);
+  assert.equal(registry.has(pluginId), false);
+  assert.equal(mgr.list().user.find((u) => u.id === r.id).searchable, false);
+  assert.equal(mgr.list().proxySearchEnabled, false);
+
+  const mgr2 = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0', searchFn });
+  const loaded = mgr2.load();
+  assert.equal(loaded.failed, 0);
+  assert.equal(mgr2.list().proxySearchEnabled, false);
+  assert.equal(registry.has(pluginId), false);
+
+  const on = mgr2.setProxySearchEnabled(true);
+  assert.equal(on.success, true);
+  assert.equal(registry.has(pluginId), true);
+  assert.equal(mgr2.list().user.find((u) => u.id === r.id).searchable, true);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+  clearLxProviders();
+});
+
+test('代理搜索不影响自带 search 的 LX 源；开关关闭时自带搜索仍注册', async () => {
+  clearLxProviders();
+  const dir = tmpDir();
+  const registry = new PluginRegistry();
+  const request = makeRequest(() => ({ status: 200, headers: {}, data: '' }));
+  const searchFn = async () => [];
+  const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0', searchFn });
+  const r = mgr.install(LX_SEARCH_FIXTURE, { id: 'lx-direct' });
+  assert.equal(r.success, true, JSON.stringify(r.errors));
+  const item = mgr.list().user.find((u) => u.id === 'lx-direct');
+  assert.equal(item.searchable, true);
+  assert.equal(item.proxySearch, false);
+  assert.equal(registry.get('lx:lx-direct')._policies.aggregateLimit, 20);
+  mgr.setProxySearchEnabled(false);
+  assert.equal(registry.has('lx:lx-direct'), true, '自带搜索动作的 LX 源不受代理开关影响');
+  fs.rmSync(dir, { recursive: true, force: true });
+  clearLxProviders();
+});
+
+test('LX 代理搜索开关 IPC 通道在契约中登记', () => {
+  const { CHANNELS, METHODS } = require('../src/shared/ipcContract');
+  assert.ok(CHANNELS['source-plugins-set-proxy-search'] && (CHANNELS['source-plugins-set-proxy-search'].invoke || []).includes('main'));
+  assert.equal(METHODS.sourcePluginsSetProxySearch, 'source-plugins-set-proxy-search');
 });

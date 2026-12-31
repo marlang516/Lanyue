@@ -56,6 +56,7 @@ function initUserSources({ userDataDir, hostVersion }) {
     request,
     hostVersion: hostVersion || '0.0.0',
     logger,
+    searchFn: (platformId, keyword, page) => gateway.search(platformId, keyword, page),
   });
 }
 

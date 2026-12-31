@@ -106,6 +106,7 @@ export interface BridgeMethods {
   "sourcePluginsPickFile": () => Promise<unknown>;
   "sourcePluginsRemove": (id?: string) => Promise<unknown>;
   "sourcePluginsSetEnabled": (id?: string, enabled?: boolean) => Promise<unknown>;
+  "sourcePluginsSetProxySearch": (enabled?: boolean) => Promise<unknown>;
   "syncDesktopLyric": (data?: unknown) => Promise<unknown>;
   "syncMiniPlayer": (data?: unknown) => Promise<unknown>;
   "systemPower": (action?: "shutdown" | "sleep" | "quit") => Promise<unknown>;

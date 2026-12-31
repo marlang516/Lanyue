@@ -17,7 +17,7 @@ const path = require('path');
 const { atomicWriteJson, safeReadJson } = require('../../utils/atomicFile');
 const { buildRuntimePlugin } = require('./runtime');
 const { buildLxRuntime, isLxScript, MAX_SCRIPT_BYTES } = require('./lxCompat');
-const { createLxSearchPlugin } = require('./lxSearchPlugin');
+const { createLxSearchPlugin, createLxProxySearchPlugin } = require('./lxSearchPlugin');
 const { LX_CATALOG, getCatalogEntry, MAX_CATALOG_SCRIPT_BYTES } = require('./lxCatalog');
 const {
   registerLxProvider,
@@ -52,16 +52,19 @@ class SourcePluginManager {
    * @param {Function} deps.request  src/api/request.js
    * @param {string} [deps.hostVersion]
    * @param {Object} [deps.logger]
+   * @param {Function} [deps.searchFn] 内置平台搜索（platformId, keyword, page）——仅供 LX 代理搜索插件使用
    */
-  constructor({ userDataDir, registry, request, hostVersion = '0.0.0', logger = null }) {
+  constructor({ userDataDir, registry, request, hostVersion = '0.0.0', logger = null, searchFn = null }) {
     this._file = path.join(userDataDir, FILE_NAME);
     this._registry = registry;
     this._request = request;
     this._hostVersion = hostVersion;
     this._logger = logger;
+    this._searchFn = searchFn;
+    this._proxySearchEnabled = true;
     /** @type {Array<{id:string,kind:string,name:string,version:string,script:string,enabled:boolean,installedAt:number,updatedAt:number,lastError:string|null,catalogId:string|null}>} */
     this._records = [];
-    /** @type {Map<string, {kind:string, plugin?:Object, runtime?:Object, meta:Object}>} */
+    /** @type {Map<string, {kind:string, plugin?:Object|null, runtime?:Object, meta:Object, proxy?:boolean}>} */
     this._compiled = new Map();
     this._loaded = false;
   }
@@ -82,6 +85,7 @@ class SourcePluginManager {
     } catch (e) {
       this._warn('读取用户音源配置失败:', (e && e.message) || e);
     }
+    if (parsed && parsed.proxySearch === false) this._proxySearchEnabled = false;
     const rawList = parsed && Array.isArray(parsed.sources) ? parsed.sources : [];
     let loaded = 0;
     let failed = 0;
@@ -160,12 +164,22 @@ class SourcePluginManager {
     if (built.kind === 'lx') {
       registerLxProvider(built.runtime);
       // 声明了 search/musicSearch 动作的 LX 源同时注册成一等搜索/取流插件
-      const searchPlugin = createLxSearchPlugin(built.runtime, this._logger);
+      const direct = createLxSearchPlugin(built.runtime, this._logger);
+      const proxy = !direct && this._proxySearchEnabled && this._searchFn
+        ? createLxProxySearchPlugin(built.runtime, { searchFn: /** @type {any} */ (this._searchFn), logger: this._logger })
+        : null;
+      const searchPlugin = direct || proxy;
       if (searchPlugin) {
         if (this._registry.has(searchPlugin.id)) this._registry.unregister(searchPlugin.id);
         this._registry.register(searchPlugin);
       }
-      this._compiled.set(rec.id, { kind: 'lx', runtime: built.runtime, meta: built.meta, plugin: searchPlugin || null });
+      this._compiled.set(rec.id, {
+        kind: 'lx',
+        runtime: built.runtime,
+        meta: built.meta,
+        plugin: searchPlugin || null,
+        proxy: !!proxy,
+      });
       return;
     }
     const { plugin, meta } = built;
@@ -196,6 +210,7 @@ class SourcePluginManager {
       atomicWriteJson(this._file, {
         version: STORE_VERSION,
         updatedAt: Date.now(),
+        proxySearch: this._proxySearchEnabled,
         sources: this._records.map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -225,9 +240,16 @@ class SourcePluginManager {
     const runtime = compiled && compiled.runtime ? compiled.runtime : null;
     const isLx = rec.kind === 'lx';
     const entry = rec.catalogId ? LX_CATALOG.find((e) => e.id === rec.catalogId) : null;
-    const searchPlatforms = runtime && runtime.platforms
+    const directSearchPlatforms = runtime && runtime.platforms
       ? Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].searchAction)
       : [];
+    const proxySearch = isLx && !directSearchPlatforms.length && !!(compiled && compiled.proxy && plugin);
+    const searchPlatforms = directSearchPlatforms.length
+      ? directSearchPlatforms
+      : (proxySearch && runtime && runtime.platforms
+        ? Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].canPlay)
+        : []);
+    const searchable = searchPlatforms.length > 0;
     const author = runtime && runtime.author ? runtime.author : (entry ? entry.author : '');
     const homepage = runtime && runtime.homepage ? runtime.homepage : (entry ? entry.homepage : '');
     return {
@@ -240,9 +262,10 @@ class SourcePluginManager {
       active: !!(plugin || runtime),
       error: rec.lastError || null,
       caps: isLx
-        ? (runtime ? [...(searchPlatforms.length ? ['search'] : []), 'getUrl'] : [])
+        ? (runtime ? [...(searchable ? ['search'] : []), 'getUrl'] : [])
         : capabilityList(plugin),
-      searchable: isLx ? searchPlatforms.length > 0 : false,
+      searchable: isLx ? searchable : false,
+      proxySearch: isLx ? proxySearch : false,
       searchPlatforms,
       origins: plugin && plugin.hosts ? [...plugin.hosts.origins] : [],
       platforms: lxPlatformList(runtime),
@@ -275,13 +298,14 @@ class SourcePluginManager {
 
   /**
    * UI 列表：内置 + 用户（含 LX 源）。未 load 时先 load。
-   * @returns {{builtin:Array<Object>, user:Array<Object>}}
+   * @returns {{builtin:Array<Object>, user:Array<Object>, proxySearchEnabled:boolean}}
    */
   list() {
     if (!this._loaded) this.load();
     return {
       builtin: this._builtinList(),
       user: this._records.map((r) => this._summary(r)),
+      proxySearchEnabled: this._proxySearchEnabled,
     };
   }
 
@@ -466,6 +490,43 @@ class SourcePluginManager {
     rec.updatedAt = Date.now();
     this._persist();
     return { success: true };
+  }
+
+  /**
+   * 开关「让仅取流 LX 源也出现在搜索来源中」：为仅取流 LX 源注册/注销代理搜索插件。
+   * @param {boolean} enabled
+   * @returns {{success:boolean, enabled?:boolean, errors?:string[]}}
+   */
+  setProxySearchEnabled(enabled) {
+    if (!this._loaded) this.load();
+    this._proxySearchEnabled = !!enabled;
+    for (const rec of this._records) {
+      if (rec.kind !== 'lx' || !rec.enabled) continue;
+      const compiled = this._compiled.get(rec.id);
+      if (!compiled || !compiled.runtime) continue;
+      if (createLxSearchPlugin(compiled.runtime, null)) continue; // 自带搜索动作的 LX 源不受影响
+      const pluginId = `lx:${rec.id}`;
+      if (this._proxySearchEnabled) {
+        if (!this._registry.has(pluginId)) {
+          const proxy = createLxProxySearchPlugin(compiled.runtime, {
+            searchFn: /** @type {any} */ (this._searchFn),
+            logger: this._logger,
+          });
+          if (proxy) {
+            this._registry.register(proxy);
+            compiled.plugin = proxy;
+            compiled.proxy = true;
+          }
+        }
+      } else if (this._registry.has(pluginId)) {
+        try { this._registry.unregister(pluginId); } catch (_e) { /* 已无 */ }
+        compiled.plugin = null;
+        compiled.proxy = false;
+      }
+    }
+    const saved = this._persist();
+    if (!saved.ok) return { success: false, errors: [saved.error] };
+    return { success: true, enabled: this._proxySearchEnabled };
   }
 
   /** 清空 LX 运行时注册表（仅供测试/重建） */
