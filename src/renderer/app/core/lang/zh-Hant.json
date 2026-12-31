@@ -766,6 +766,8 @@
   "settings.sources.importing": "正在校驗並匯入…",
   "settings.sources.localFormatBadge": "lanyue",
   "settings.sources.lxBadge": "LX 音源",
+  "settings.sources.lxSearchable": "可搜尋",
+  "settings.sources.lxUrlOnly": "僅取流",
   "settings.sources.pickFile": "從檔案讀取",
   "settings.sources.remove": "刪除",
   "settings.sources.removeConfirm": "確定刪除音源 {name} 嗎？刪除後將不再參與搜尋與播放。",

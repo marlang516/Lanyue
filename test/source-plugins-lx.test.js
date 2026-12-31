@@ -32,6 +32,7 @@ const {
   extFromLxUrl,
 } = require('../src/api/sourcePlugins/lxProviders');
 const { SourcePluginManager } = require('../src/api/sourcePlugins/manager');
+const { createLxSearchPlugin, encodeLxSongId, decodeLxSongId } = require('../src/api/sourcePlugins/lxSearchPlugin');
 const { LX_CATALOG } = require('../src/api/sourcePlugins/lxCatalog');
 const { PluginRegistry } = require('../src/api/pluginRegistry');
 const { createResolveTrackService } = require('../src/api/services/resolveTrackService');
@@ -435,4 +436,154 @@ test('LX 目录 IPC 通道在契约中登记', () => {
   }
   assert.equal(METHODS.sourcePluginsCatalogList, 'source-plugins-catalog-list');
   assert.equal(METHODS.sourcePluginsCatalogInstall, 'source-plugins-catalog-install');
+});
+
+
+// ── LX 搜索扩展（可搜索的独立 LX 音源） ─────────────────────
+
+const LX_SEARCH_FIXTURE = `/*!
+ * @name 测试 LX 搜索源
+ * @version v1.0.0
+ * @author tester
+ */
+const { EVENT_NAMES, on, send } = globalThis.lx
+on(EVENT_NAMES.request, function (event) {
+  if (event.action === 'search') {
+    return Promise.resolve([
+      { name: '晴天', singer: '周杰伦', albumName: '叶惠美', id: 'search-1', source: 'wy', interval: '04:29', img: 'https://img.example.com/1.jpg' },
+      { title: '缺 id 应被丢弃' },
+    ])
+  }
+  if (event.action === 'musicUrl') {
+    const mid = event.info.musicInfo.songmid || event.info.musicInfo.id
+    return Promise.resolve('https://cdn.example.com/' + mid + '.mp3')
+  }
+  return Promise.reject(new Error('bad action'))
+})
+send(EVENT_NAMES.inited, {
+  status: true,
+  sources: {
+    wy: { name: '网易', type: 'music', actions: ['musicUrl', 'search'], qualitys: ['128k', '320k'] },
+  },
+})
+`;
+
+test('LX 搜索动作：识别 search/musicSearch 声明并归一化 musicInfo 形状的结果', async () => {
+  const built = buildLxRuntime({ script: LX_SEARCH_FIXTURE, request: okRequest, logger: null });
+  assert.equal(built.ok, true, built.errors && built.errors.join(';'));
+  assert.equal(built.runtime.platforms.wy.searchAction, 'search');
+  assert.equal(built.runtime.platforms.wy.canPlay, true);
+
+  const list = await built.runtime.search('wy', '晴天', 1);
+  assert.equal(list.length, 1, '缺 id 的条目被丢弃');
+  assert.equal(list[0].id, 'search-1');
+  assert.equal(list[0].title, '晴天');
+  assert.equal(list[0].artist, '周杰伦');
+  assert.equal(list[0].album, '叶惠美');
+  assert.equal(list[0].duration, 269000, 'interval "04:29" 折算为毫秒');
+  assert.equal(list[0].musicInfo.songmid, 'search-1');
+  assert.equal(list[0].musicInfo.name, '晴天');
+
+  // musicSearch 动作名同样支持
+  const alt = LX_SEARCH_FIXTURE.replace("event.action === 'search'", "event.action === 'musicSearch'")
+    .replace("actions: ['musicUrl', 'search']", "actions: ['musicUrl', 'musicSearch']");
+  const built2 = buildLxRuntime({ script: alt, request: okRequest, logger: null });
+  assert.equal(built2.ok, true, built2.errors && built2.errors.join(';'));
+  assert.equal(built2.runtime.platforms.wy.searchAction, 'musicSearch');
+  assert.equal((await built2.runtime.search('wy', '晴天', 1)).length, 1);
+
+  await assert.rejects(() => built.runtime.search('kg', 'x', 1), /不支持平台/);
+  built.runtime.destroy();
+  built2.runtime.destroy();
+});
+
+test('LX 搜索歌曲 id 可内嵌并还原 musicInfo；搜索插件搜索/取流端到端可用', async () => {
+  const info = { songmid: 'search-1', name: '晴天', singer: '周杰伦', id: 'search-1' };
+  const id = encodeLxSongId('wy', info);
+  assert.match(id, /^lxq:wy\./);
+  assert.deepEqual(decodeLxSongId(id), { platform: 'wy', musicInfo: info });
+  assert.equal(decodeLxSongId('not-valid'), null);
+  assert.equal(decodeLxSongId('lxq:wy.@@@'), null);
+
+  const built = buildLxRuntime({ script: LX_SEARCH_FIXTURE, request: okRequest, logger: null });
+  const plugin = createLxSearchPlugin(built.runtime);
+  assert.ok(plugin);
+  assert.equal(plugin.id, `lx:${built.runtime.id}`);
+  assert.equal(plugin.policies.fallbackSource, true);
+  assert.equal(plugin.policies.aggregateLimit, 20);
+
+  const songs = await plugin.search('晴天', 1);
+  assert.equal(songs.length, 1);
+  assert.equal(songs[0].source, plugin.id);
+  assert.equal(songs[0].title, '晴天');
+  assert.equal(songs[0].duration, 269000);
+  assert.match(songs[0].id, /^lxq:wy\./);
+
+  const url = await plugin.getUrl(songs[0].id, 'hq');
+  assert.equal(url.url, 'https://cdn.example.com/search-1.mp3');
+  assert.equal(url.ext, 'mp3');
+  const bad = await plugin.getUrl('garbage', 'hq');
+  assert.ok(bad.error);
+  built.runtime.destroy();
+});
+
+test('管理器把可搜索 LX 源注册成独立音源（进搜索/换源候选），仅取流源不注册', async () => {
+  clearLxProviders();
+  const tmp1 = tmpDir();
+  const registry = new PluginRegistry();
+  const request = makeRequest(() => ({ status: 200, headers: {}, data: '' }));
+  const mgr = new SourcePluginManager({ userDataDir: tmp1, registry, request, hostVersion: '1.0.0' });
+
+  // 仅取流 LX 源（既有格式）：不注册进 pluginRegistry
+  const plain = mgr.install(LX_FIXTURE);
+  assert.equal(plain.success, true, JSON.stringify(plain.errors));
+  assert.equal(registry.has(`lx:${plain.id}`), false);
+  assert.equal(mgr.list().user.find((u) => u.id === plain.id).searchable, false);
+
+  // 可搜索 LX 源：注册为 lx:<id>，caps 含 search/getUrl，可进换源候选
+  const searched = mgr.install(LX_SEARCH_FIXTURE, { id: 'lx-testsearch' });
+  assert.equal(searched.success, true, JSON.stringify(searched.errors));
+  const item = mgr.list().user.find((u) => u.id === 'lx-testsearch');
+  assert.equal(item.searchable, true);
+  assert.deepEqual(item.searchPlatforms, ['wy']);
+  assert.ok(item.caps.includes('search'));
+  assert.ok(item.caps.includes('getUrl'));
+
+  const pluginId = 'lx:lx-testsearch';
+  assert.equal(registry.has(pluginId), true);
+  assert.ok(registry.getFallbackSources().includes(pluginId));
+  const found = await registry.get(pluginId).search('晴天', 1);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].source, pluginId);
+  const got = await registry.get(pluginId).getUrl(found[0].id, 'standard');
+  assert.equal(got.url, 'https://cdn.example.com/search-1.mp3');
+
+  // 停用/启用会同时注销/重新注册
+  assert.equal(mgr.setEnabled('lx-testsearch', false).success, true);
+  assert.equal(registry.has(pluginId), false);
+  assert.equal(mgr.setEnabled('lx-testsearch', true).success, true);
+  assert.equal(registry.has(pluginId), true);
+
+  // 重启恢复（重新 load）后仍注册
+  clearLxProviders();
+  const mgr2 = new SourcePluginManager({ userDataDir: tmp1, registry, request, hostVersion: '1.0.0' });
+  const loaded = mgr2.load();
+  assert.equal(loaded.failed, 0);
+  assert.equal(registry.has(pluginId), true);
+
+  // 删除会同时注销搜索插件与取流提供者
+  assert.equal(mgr2.remove('lx-testsearch').success, true);
+  assert.equal(registry.has(pluginId), false);
+  assert.equal(mgr2.remove(plain.id).success, true);
+  clearLxProviders();
+  fs.rmSync(tmp1, { recursive: true, force: true });
+});
+
+test('仓库示例 LX 搜索源 examples/lx-search-source.example.js 可编译并声明搜索动作', () => {
+  const example = fs.readFileSync(path.join(__dirname, '..', 'examples', 'lx-search-source.example.js'), 'utf8');
+  const r = buildLxRuntime({ script: example, request: makeRequest(() => ({ status: 200, headers: {}, data: { list: [] } })) });
+  assert.equal(r.ok, true, r.errors && r.errors.join(';'));
+  assert.equal(r.runtime.platforms.wy.searchAction, 'musicSearch');
+  assert.ok(createLxSearchPlugin(r.runtime));
+  r.runtime.destroy();
 });

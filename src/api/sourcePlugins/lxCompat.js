@@ -136,6 +136,85 @@ function pickLxQuality(declared, lanyueQuality) {
   return null;
 }
 
+const MAX_SEARCH_RESULTS = 50;
+
+/**
+ * 解析时长字段（毫秒）。兼容毫秒数、秒数、"mm:ss" / "hh:mm:ss"。
+ * @param {unknown} value
+ * @returns {number}
+ */
+function parseLxDuration(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.floor(value >= 10000 ? value : value * 1000);
+  }
+  const s = String(value == null ? '' : value).trim();
+  if (!s) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Math.floor(n >= 10000 ? n : n * 1000);
+  }
+  const parts = s.split(':').map((x) => parseInt(x, 10) || 0);
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  return 0;
+}
+
+/**
+ * 把 LX 搜索动作返回的条目归一化为 lanyue 歌曲 + 可复用回 musicUrl 的 musicInfo。
+ * 兼容 lanyue 字段（title/artist/album/cover/duration）与 LX musicInfo 字段
+ * （name/singer/albumName/img/interval/songmid/hash/rid/copyrightId）。
+ * @param {string} lxPlatform
+ * @param {unknown} item
+ * @param {string} lanyueId
+ * @returns {{id:string, title:string, artist:string, album:string, cover:string, duration:number, musicInfo:Object}|null}
+ */
+function normalizeLxSearchResult(lxPlatform, item, lanyueId) {
+  if (!item || typeof item !== 'object') return null;
+  const src = /** @type {Record<string, any>} */ (item);
+  const rawId = src.id != null ? src.id
+    : (src.songmid != null ? src.songmid
+      : (src.rid != null ? src.rid : (src.hash != null ? src.hash : src.copyrightId)));
+  const id = String(rawId == null ? '' : rawId).trim();
+  const title = String(src.title != null ? src.title : (src.name != null ? src.name : (src.songName || ''))).trim().slice(0, 500);
+  if (!id || !title) return null;
+  const rawArtist = src.artist != null ? src.artist : (src.singer != null ? src.singer : src.artists);
+  const artist = Array.isArray(rawArtist)
+    ? rawArtist.map((a) => (a && typeof a === 'object' ? (a.name || '') : String(a || ''))).filter(Boolean).join(' / ')
+    : String(rawArtist == null ? '' : rawArtist).slice(0, 500);
+  const album = String(src.album != null ? src.album : (src.albumName != null ? src.albumName : '')).slice(0, 500);
+  const cover = String(src.cover != null ? src.cover : (src.img != null ? src.img : (src.pic || ''))).slice(0, 2000);
+  const duration = parseLxDuration(src.duration != null ? src.duration : src.interval);
+
+  const base = buildLxMusicInfo({
+    source: lanyueId,
+    id,
+    title,
+    artist,
+    album,
+    cover,
+    albumMid: src.albumMid != null ? String(src.albumMid) : '',
+    mid: src.mid != null ? String(src.mid) : '',
+    numId: src.numId != null ? String(src.numId) : '',
+    duration,
+  });
+  const fallbackInfo = base ? base.musicInfo : {};
+  const musicInfo = {
+    ...fallbackInfo,
+    ...(src.musicInfo && typeof src.musicInfo === 'object' ? src.musicInfo : {}),
+  };
+  if (src.name != null) musicInfo.name = String(src.name);
+  if (src.singer != null) musicInfo.singer = String(src.singer);
+  if (src.albumName != null) musicInfo.albumName = String(src.albumName);
+  if (src.songmid != null) musicInfo.songmid = String(src.songmid);
+  if (src.hash != null) musicInfo.hash = String(src.hash);
+  if (src.rid != null) musicInfo.rid = String(src.rid);
+  if (src.copyrightId != null) musicInfo.copyrightId = String(src.copyrightId);
+  if (src._types && typeof src._types === 'object') musicInfo._types = src._types;
+  if (!musicInfo.name) musicInfo.name = title;
+  if (!musicInfo.singer) musicInfo.singer = artist;
+  return { id, title, artist, album, cover, duration, musicInfo };
+}
+
 /**
  * 把 lanyue 歌曲对象转换为 LX 约定的 musicInfo。
  * 各平台字段口径参照 LX 桌面端 normalizeMusicInfo（见各 provider 读取的 ids）。
@@ -504,11 +583,19 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
     if (!decl || typeof decl !== 'object') continue;
     if (decl.type != null && decl.type !== 'music') continue;
     const actions = Array.isArray(decl.actions) ? decl.actions : ['musicUrl'];
-    if (!actions.includes('musicUrl')) continue;
+    const canPlay = actions.includes('musicUrl');
+    // 搜索是社区扩展动作：部分 LX 源声明 'search'，也兼容 'musicSearch'
+    const searchAction = actions.includes('search') ? 'search' : (actions.includes('musicSearch') ? 'musicSearch' : '');
+    if (!canPlay && !searchAction) continue;
     const declaredQ = Array.isArray(decl.qualitys) ? decl.qualitys : [];
     const qualitys = LX_QUALITY_ORDER.filter((q) => declaredQ.includes(q));
     if (!qualitys.length) continue;
-    platforms[lxCode] = Object.freeze({ lanyueId, qualitys: Object.freeze(qualitys) });
+    platforms[lxCode] = Object.freeze({
+      lanyueId,
+      qualitys: Object.freeze(qualitys),
+      canPlay,
+      searchAction: searchAction || null,
+    });
   }
   if (!Object.keys(platforms).length) {
     return { ok: false, errors: ['脚本未声明任何可用平台（wy/tx/kw/kg/mg）或音质'] };
@@ -547,6 +634,7 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       if (!active) throw new Error('LX 音源已停用');
       const decl = platforms[lxPlatform];
       if (!decl) throw new Error(`LX 音源不支持平台 ${lxPlatform}`);
+      if (!decl.canPlay) throw new Error(`LX 音源不支持该平台取流 ${lxPlatform}`);
       if (!decl.qualitys.includes(quality)) throw new Error(`LX 音源不支持音质 ${quality}`);
       const payload = JSON.stringify({
         source: lxPlatform,
@@ -565,6 +653,44 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       const url = value.trim();
       if (url.length > MAX_URL_LEN || !/^https?:\/\//i.test(url)) throw new Error('LX 音源返回的地址非法');
       return url;
+    },
+
+    /**
+     * 搜索（社区扩展动作 `search` / `musicSearch`）。
+     * @param {string} lxPlatform
+     * @param {string} keyword
+     * @param {number} page 1 起始
+     * @returns {Promise<Array<Object>>} 归一化后的搜索结果（含 xiMusicInfo）
+     */
+    async search(lxPlatform, keyword, page = 1) {
+      if (!active) throw new Error('LX 音源已停用');
+      const decl = platforms[lxPlatform];
+      if (!decl) throw new Error(`LX 音源不支持平台 ${lxPlatform}`);
+      if (!decl.searchAction) throw new Error(`LX 音源未声明搜索动作 ${lxPlatform}`);
+      const payload = JSON.stringify({
+        source: lxPlatform,
+        action: decl.searchAction,
+        info: { keyword: String(keyword || '').slice(0, 200), page: Math.max(1, parseInt(String(page), 10) || 1), limit: 20 },
+      });
+      sandbox.__lxArgsJson = payload;
+      let ret;
+      try {
+        ret = vm.runInContext('__lxInvoke(__lxArgsJson)', context, { timeout: callSyncT });
+      } catch (e) {
+        throw new Error(`LX 音源搜索执行失败: ${(e && e.message) || e}`);
+      }
+      const value = await raceTimeout(ret, callT);
+      const list = Array.isArray(value)
+        ? value
+        : (value && typeof value === 'object'
+          ? (Array.isArray(value.list) ? value.list : (Array.isArray(value.songs) ? value.songs : []))
+          : []);
+      const out = [];
+      for (const item of list.slice(0, MAX_SEARCH_RESULTS)) {
+        const norm = normalizeLxSearchResult(lxPlatform, item, decl.lanyueId);
+        if (norm) out.push(norm);
+      }
+      return out;
     },
 
     destroy() {
@@ -599,6 +725,8 @@ module.exports = {
   parseLxMeta,
   scanLxScript,
   pickLxQuality,
+  parseLxDuration,
+  normalizeLxSearchResult,
   buildLxMusicInfo,
   buildLxRuntime,
   LOAD_TIMEOUT_MS,
@@ -606,4 +734,5 @@ module.exports = {
   CALL_TIMEOUT_MS,
   MAX_URL_LEN,
   MAX_SCRIPT_BYTES,
+  MAX_SEARCH_RESULTS,
 };
