@@ -101,12 +101,12 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   应用内 AI 助手 3（tools/plan/tool-call）、AI 关联 4（get-song-story / get-taste-profile /
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
-  assert.strictEqual(MAIN_INVOKE.size, 95); // 2026-12-30：+import-audio-files / +drain-opened-files（文件关联 + 拖拽导入）
+  assert.strictEqual(MAIN_INVOKE.size, 103); // 2026-12-31：+8 scrobble-*（Last.fm + ListenBrainz 听歌记录）
   assert.strictEqual(MAIN_SEND.size, 16);
   assert.strictEqual(MAIN_RECEIVE.size, 24); // 2026-12-30：+open-audio-files（文件关联打开事件）
   assert.strictEqual(SEC_SEND.size, 8); // +desktop-stage-hit（舞台关闭钮的点击孔，仅 secondary）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 99); // 2026-12-30：+importAudioFiles / +drainOpenedFiles
+  assert.strictEqual(Object.keys(METHODS).length, 107); // 2026-12-31：+8 scrobble 方法
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {

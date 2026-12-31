@@ -80,6 +80,14 @@ export interface BridgeMethods {
   "savePlayQueue": (data?: unknown) => Promise<unknown>;
   "saveUserPlaylist": (playlist?: Record<string, unknown>) => Promise<unknown>;
   "scanLocalLibrary": (dirPath?: string) => Promise<unknown>;
+  "scrobbleLastfmAuthFinish": () => Promise<unknown>;
+  "scrobbleLastfmAuthStart": () => Promise<unknown>;
+  "scrobbleLastfmDisconnect": () => Promise<unknown>;
+  "scrobbleListenbrainzConnect": (token?: string) => Promise<unknown>;
+  "scrobbleListenbrainzDisconnect": () => Promise<unknown>;
+  "scrobbleSave": (cfg?: { "lastfmEnabled"?: boolean; "listenbrainzEnabled"?: boolean; "lastfmApiKey"?: string; "lastfmApiSecret"?: string }) => Promise<unknown>;
+  "scrobbleStatus": () => Promise<unknown>;
+  "scrobbleTrack": (event?: { "type": "playing_now" | "scrobble"; "title": string; "artist": string; "album"?: string; "albumArtist"?: string; "duration"?: number; "timestamp"?: number }) => Promise<unknown>;
   "searchAlbum": (keyword?: string, source?: string, page?: number) => Promise<unknown>;
   "searchMusic": (keyword?: string, source?: string, page?: number) => Promise<unknown>;
   "searchSinger": (keyword?: string, source?: string, page?: number) => Promise<unknown>;
