@@ -34,7 +34,8 @@ test('歌单空态有专用提示和跳转搜索入口，SongTable 支持自定�
 });
 
 test('无死样式、无双绑事件、无重复卡片表面声明', () => {
-  assert.match(read('views', 'DiscoverView.vue'), /:deep\(\.ly-row\)/);
+  assert.doesNotMatch(read('views', 'DiscoverView.vue'), /:deep\(\.ly-row\)/);
+  assert.doesNotMatch(read('views', 'DiscoverView.vue'), /:deep\(\.ly-card:hover\)/);
   assert.doesNotMatch(read('views', 'SearchView.vue'), /@dblclick="onAlbumRow/);
   assert.doesNotMatch(read('views', 'LibraryView.vue'), /backdrop-filter: blur\(var\(--glass-blur\)\)/);
   assert.doesNotMatch(read('views', 'RecentView.vue'), /backdrop-filter: blur\(var\(--glass-blur\)\)/);

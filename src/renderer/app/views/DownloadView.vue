@@ -337,9 +337,9 @@ function dropBrokenImg(e: Event): void {
 .pnum { width: 38px; flex-shrink: 0; font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
 .pmeta { font-size: var(--fs-2xs); color: var(--ink-3); white-space: nowrap; }
 .qdone .pmeta { display: block; margin-top: 5px; font-size: var(--fs-2xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qerr { margin-top: 5px; font-size: var(--fs-xs); color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qerr { margin-top: 5px; font-size: var(--fs-xs); color: var(--danger-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qact, .hact { display: flex; gap: 0; flex-shrink: 0; }
-.qact .danger:hover, .hact .danger:hover { color: var(--danger); background: rgba(229, 72, 77, .1); }
+.qact .danger:hover, .hact .danger:hover { color: var(--danger-ink); background: rgba(229, 72, 77, .1); }
 
 .htools { display: flex; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .hkw { flex: 1; min-width: 220px; }

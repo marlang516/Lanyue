@@ -284,6 +284,7 @@ function dropBrokenImg(e: Event): void {
               {{ search.detail.kind === 'album' ? t('search.album') : t('search.singer') }} ·
               {{ platformName(search.detail.source) }}
             </p>
+            <p v-else-if="search.keyword && search.loading">{{ t('search.searching') }}</p>
             <p v-else-if="search.keyword">{{ t('search.resultCount', { n: search.total, type: search.type === 'song' ? t('search.single') : search.type === 'album' ? t('search.album') : t('search.singer') }) }}</p>
             <p v-else>{{ t('search.emptyHint') }}</p>
           </div>
@@ -446,7 +447,7 @@ function dropBrokenImg(e: Event): void {
         </template>
 
         <p v-if="search.failedSources.length && (search.songs.length || search.albums.length)" class="partial" role="status">
-          {{ t('search.partialFailed', { names: search.failedSources.map(platformName).join('、') }) }}
+          {{ t('search.partialFailed', { names: search.failedSources.map(platformName).join(t('common.listSep')) }) }}
         </p>
       </div>
 
@@ -471,7 +472,7 @@ function dropBrokenImg(e: Event): void {
 
 <style scoped>
 .sv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap-app); }
-.bar { flex-shrink: 0; padding: var(--sp-3) var(--sp-4); }
+.bar { flex-shrink: 0; padding: var(--sp-2) var(--sp-3); }
 .row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .types button { display: inline-flex; align-items: center; gap: 4px; }
 .input-wrap { flex: 1; min-width: 260px; }
@@ -480,7 +481,8 @@ function dropBrokenImg(e: Event): void {
   z-index: var(--z-popover);
   padding: var(--sp-3);
   border-radius: var(--r-md);
-  background: var(--glass-3); backdrop-filter: blur(20px);
+  background: var(--surface-popover); backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
   border: 1px solid var(--stroke); box-shadow: var(--shadow-pop);
 }
 .input-wrap { position: relative; }
@@ -496,18 +498,18 @@ function dropBrokenImg(e: Event): void {
 }
 .hbtn:hover { background: var(--glass-2); color: var(--ink); }
 .hdel { width: 24px; height: 24px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink-3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.hdel:hover { color: var(--danger); background: rgba(229, 72, 77, .1); }
-.src { width: 128px; flex-shrink: 0; height: 36px; }
-.q { width: 128px; flex-shrink: 0; height: 36px; }
+.hdel:hover { color: var(--danger-ink); background: rgba(229, 72, 77, .1); }
+.src { width: auto; min-width: 92px; max-width: 168px; flex: 0 1 auto; height: 34px; }
+.q { width: auto; min-width: 92px; max-width: 160px; flex: 0 1 auto; height: 34px; }
 
-.res { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; }
-.res-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); padding-bottom: var(--sp-3); }
+.res { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-3) var(--sp-4); overflow: hidden; }
+.res-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding-bottom: var(--sp-2); }
 .rh-tx { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
-.rh-tx h2 { font-size: var(--fs-xl); font-weight: var(--fw-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rh-tx h2 { font-size: var(--fs-lg); font-weight: var(--fw-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
 .rh-tx p { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-3); }
 .rh-acts { display: flex; gap: var(--sp-2); flex-shrink: 0; }
 .detail-tabs { display: flex; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hairline); }
-.res-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-3); overflow-y: auto; }
+.res-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--sp-2); overflow-y: auto; }
 .partial {
   margin: var(--sp-2) var(--sp-3) 0;
   color: var(--ink-3);
@@ -559,17 +561,18 @@ function dropBrokenImg(e: Event): void {
 .pchip:hover { color: var(--ink); border-color: var(--accent-line); background: var(--accent-soft); }
 .preset-radio { align-self: center; margin-top: var(--sp-1); }
 
-.pager { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); font-size: var(--fs-sm); color: var(--ink-2); }
+.pager { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-4); padding-top: var(--sp-2); border-top: 1px solid var(--hairline); font-size: var(--fs-sm); color: var(--ink-2); }
 .batch {
   flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3);
   padding-top: var(--sp-3); border-top: 1px solid var(--hairline);
 }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.batch input { accent-color: var(--au-1); }
+.batch input { accent-color: var(--au-1-ink); }
 
 @media (max-width: 1100px) {
   .input-wrap { flex: 1 1 100%; order: -1; }
-  .src, .q { width: 112px; }
+  .src, .q { max-width: 132px; }
+  .types button { padding: 0 10px; }
 }
 @media (max-width: 920px) {
   .res-head { flex-wrap: wrap; }

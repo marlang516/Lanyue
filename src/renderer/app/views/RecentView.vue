@@ -29,7 +29,7 @@ async function onClear() {
   <div class="rv">
     <section class="head ly-card">
       <div class="htx">
-        <div class="tag">RECENTLY PLAYED</div>
+        <div class="tag">{{ t('recent.kicker') }}</div>
         <h2 class="ly-accent-text">{{ t('nav.recent') }}</h2>
         <p>{{ t('recent.hint', { n: recent.items.length, max: 50 }) }}</p>
       </div>
@@ -52,7 +52,7 @@ async function onClear() {
 /* 卡片表面与渐变标题统一复用 .ly-card / .ly-accent-text 原语 */
 .head { flex-shrink: 0; display: flex; align-items: flex-end; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); }
 .htx { flex: 1; }
-.tag { font-size: var(--fs-2xs); letter-spacing: .28em; color: var(--au-1); font-weight: var(--fw-bold); }
+.tag { font-size: var(--fs-2xs); letter-spacing: .28em; color: var(--au-1-ink); font-weight: var(--fw-bold); }
 h2 { margin-top: var(--sp-2); font-size: var(--fs-2xl); font-weight: var(--fw-black); }
 p { margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--ink-3); }
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5); overflow: hidden; }

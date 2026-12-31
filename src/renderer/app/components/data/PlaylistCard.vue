@@ -75,7 +75,7 @@ function dropBrokenImg(e: Event): void {
   position: absolute; right: 9px; bottom: 9px;
   width: 34px; height: 34px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: var(--au-grad); color: #fff;
+  background: var(--au-grad-btn); color: #fff;
   box-shadow: var(--glow-accent);
   opacity: 0; transform: translateY(6px) scale(.9);
   transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease-emph);

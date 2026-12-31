@@ -53,6 +53,38 @@ function _app() {
   return require('electron').app;
 }
 
+/**
+ * 应用根目录：打包后是 <app>/app.asar，开发态是仓库根。
+ * 二级窗口的页面与 preload 在构建产物里固定位于 <root>/dist 下，不能按
+ * 源文件目录（src/main/ipc）或打包后入口目录（dist/main）的相对层级去拼。
+ */
+function appRoot() {
+  const a = _app();
+  if (a && typeof a.getAppPath === 'function') {
+    try {
+      const p = a.getAppPath();
+      if (p) return p;
+    } catch (_e) { /* 单测或启动早期取不到时走回退 */ }
+  }
+  return path.resolve(__dirname, '../..');
+}
+
+function rendererPagePath(name) {
+  return path.join(appRoot(), 'dist', 'renderer', name);
+}
+
+function secondaryPreloadPath() {
+  return path.join(appRoot(), 'dist', 'preload', 'preload-secondary.js');
+}
+
+/** 页面加载失败时留下可排查的日志，避免静默白窗 */
+function watchPageLoad(win, label) {
+  if (!win || !win.webContents || typeof win.webContents.on !== 'function') return;
+  win.webContents.on('did-fail-load', (_event, code, desc, url) => {
+    logger.warn(`[window] ${label} 页面加载失败 (${code} ${desc}): ${url}`);
+  });
+}
+
 let miniPlayerWin = null;
 let desktopLyricWin = null;
 /** @type {'lyric' | 'stage'} */
@@ -198,7 +230,7 @@ function createDesktopLyric(mode) {
       sandbox: true,
       // C4/M2: 本窗口渲染远端歌词 —— 用最小 preload（只含歌词通道），
       // 不再暴露主窗口的 delete-file/save-cookie 等特权 IPC
-      preload: path.join(__dirname, '../../preload/preload-secondary.js'),
+      preload: secondaryPreloadPath(),
       // sandbox preload 不能 require 应用文件：IPC 契约经 argv 序列化注入
       additionalArguments: [buildContractArg('secondary')],
     },
@@ -222,7 +254,8 @@ function createDesktopLyric(mode) {
   // will-navigate 不覆盖服务端 30x，跳转由 will-redirect 触发（m-5）。
   desktopLyricWin.webContents.on('will-redirect', (event) => event.preventDefault());
   desktopLyricWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  desktopLyricWin.loadFile(path.join(__dirname, '../../renderer/desktop-lyric.html'));
+  watchPageLoad(desktopLyricWin, 'desktop-lyric');
+  desktopLyricWin.loadFile(rendererPagePath('desktop-lyric.html'));
   desktopLyricWin.webContents.on('did-finish-load', () => {
     // 通知主窗口推送当前播放状态（含 parsedLyrics）到歌词窗口
     const main = getMainWindow();
@@ -291,7 +324,7 @@ function createMiniPlayer() {
       contextIsolation: true,
       sandbox: true,
       // C4/M2: 迷你播放器渲染远端歌名/封面 —— 只暴露播放控制最小通道
-      preload: path.join(__dirname, '../../preload/preload-secondary.js'),
+      preload: secondaryPreloadPath(),
       // sandbox preload 不能 require 应用文件：IPC 契约经 argv 序列化注入
       additionalArguments: [buildContractArg('secondary')],
     },
@@ -300,7 +333,8 @@ function createMiniPlayer() {
   miniPlayerWin.webContents.on('will-navigate', (event) => event.preventDefault());
   miniPlayerWin.webContents.on('will-redirect', (event) => event.preventDefault());
   miniPlayerWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  miniPlayerWin.loadFile(path.join(__dirname, '../../renderer/mini-player.html'));
+  watchPageLoad(miniPlayerWin, 'mini-player');
+  miniPlayerWin.loadFile(rendererPagePath('mini-player.html'));
   miniPlayerWin.webContents.on('did-finish-load', () => {
     // 通知主窗口推送当前播放状态到迷你播放器
     const main = getMainWindow();
@@ -537,5 +571,5 @@ function register(opts = {}) {
 
 module.exports = {
   register, setWindowPort, syncMiniPlayer, createMiniPlayer, createDesktopLyric,
-  desktopStageSpec, presentDesktopLyric,
+  desktopStageSpec, presentDesktopLyric, rendererPagePath, secondaryPreloadPath,
 };

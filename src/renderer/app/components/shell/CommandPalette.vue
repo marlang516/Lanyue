@@ -89,7 +89,7 @@ function onKey(e: KeyboardEvent): void {
 <style scoped>
 .mask {
   position: fixed; inset: 0; z-index: var(--z-modal);
-  background: rgba(12, 16, 28, .34);
+  background: rgba(12, 16, 28, .45);
   backdrop-filter: blur(var(--glass-blur));
   -webkit-backdrop-filter: blur(var(--glass-blur));
   display: flex; align-items: flex-start; justify-content: center;
@@ -100,6 +100,9 @@ function onKey(e: KeyboardEvent): void {
   max-height: 64vh;
   display: flex; flex-direction: column;
   overflow: hidden;
+  background: var(--surface-popover);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
   box-shadow: var(--shadow-pop);
 }
 .psearch {
@@ -124,7 +127,7 @@ function onKey(e: KeyboardEvent): void {
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .pitem.on { background: var(--accent-soft); color: var(--ink); }
-.pico { width: 22px; display: flex; justify-content: center; color: var(--au-1); opacity: .7; }
+.pico { width: 22px; display: flex; justify-content: center; color: var(--au-1-ink); opacity: .7; }
 .ptx { display: flex; align-items: baseline; gap: var(--sp-3); min-width: 0; }
 .ptx b { font-size: var(--fs-sm); font-weight: var(--fw-med); }
 .ptx small { font-size: var(--fs-2xs); color: var(--ink-3); letter-spacing: .06em; }

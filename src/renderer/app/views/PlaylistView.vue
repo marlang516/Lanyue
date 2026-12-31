@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, computed } from 'vue';
+import { onMounted, computed, ref } from 'vue';
 import {
   playlists, activePlaylist, activeSongs, selectedCount, loadPlaylists, loadTrash,
   selectPlaylist, createPlaylist, renamePlaylist, removePlaylist, restorePlaylist, purgePlaylist,
@@ -78,6 +78,13 @@ function onReorder(from: number, to: number) {
 }
 
 const MOVE_NEW_ID = '__new__';
+
+/** 次要操作收进「更多」菜单，避免歌单头部按钮堆满 */
+const moreOpen = ref(false);
+function runMore(fn: () => void): void {
+  moreOpen.value = false;
+  fn();
+}
 
 /** 批量移动到歌单：选目标（现有歌单或新建）后原子迁移 */
 async function onMoveSelected() {
@@ -219,23 +226,39 @@ function dropBrokenImg(e: Event): void {
           <div class="hacts">
             <button class="ly-btn ly-btn-primary" @click="playAll"><Icon name="play" :size="12" /> {{ t('pl.playAll') }}</button>
             <button class="ly-btn" @click="downloadActive"><Icon name="download" :size="14" /> {{ t('pl.downloadAll') }}</button>
-            <button class="ly-btn" :title="t('pl.dedupe')" @click="dedupeActive"><Icon name="layers" :size="14" /> {{ t('pl.dedupe') }}</button>
-            <button class="ly-btn" :title="t('pl.exportTitle')" @click="onExport"><Icon name="copy" :size="14" /> {{ t('pl.export') }}</button>
-            <button
-              v-if="isFavorites" class="ly-btn"
-              :class="{ 'ly-btn-primary': playlists.aggregate.active }"
-              :aria-pressed="playlists.aggregate.active" :disabled="playlists.aggregate.loading"
-              :title="t('pl.aggregateHint')" @click="toggleAggregateFavorites"
-            ><Icon name="layers" :size="14" /> {{ playlists.aggregate.loading ? t('pl.aggregateLoading') : t('pl.aggregateToggle') }}</button>
-            <button v-if="!activePlaylist.system" class="ly-btn" @click="renamePlaylist(activePlaylist)"><Icon name="edit" :size="14" /> {{ t('pl.rename') }}</button>
-            <button
-              v-if="!activePlaylist.system" class="ly-btn ly-btn-danger"
-              :aria-label="t('pl.deleteLabel', { name: activePlaylist.name })" :title="t('pl.deleteLabel', { name: activePlaylist.name })"
-              @click="removePlaylist(activePlaylist)"
-            ><Icon name="trash" :size="14" /></button>
-            <button v-if="!playlists.aggregate.active" class="ly-btn" :class="{ 'ly-btn-primary': playlists.batchMode }" @click="playlists.batchMode = !playlists.batchMode; playlists.selected.clear()">
-              <Icon name="check" :size="14" /> {{ t('download.select') }}
-            </button>
+            <div class="more-wrap" @mouseleave="moreOpen = false">
+              <button
+                class="ly-btn" :class="{ 'ly-btn-primary': moreOpen }"
+                :title="t('pl.moreActions')" :aria-label="t('pl.moreActions')"
+                :aria-expanded="moreOpen" @click="moreOpen = !moreOpen"
+              ><Icon name="more" :size="14" /></button>
+              <div v-if="moreOpen" class="hmore ly-card" role="menu">
+                <button type="button" role="menuitem" @click="runMore(dedupeActive)">
+                  <Icon name="layers" :size="14" /> {{ t('pl.dedupe') }}
+                </button>
+                <button type="button" role="menuitem" :title="t('pl.exportTitle')" @click="runMore(onExport)">
+                  <Icon name="copy" :size="14" /> {{ t('pl.export') }}
+                </button>
+                <button
+                  v-if="isFavorites" type="button" role="menuitem"
+                  :class="{ on: playlists.aggregate.active }" :aria-pressed="playlists.aggregate.active"
+                  :disabled="playlists.aggregate.loading" @click="runMore(toggleAggregateFavorites)"
+                >
+                  <Icon name="layers" :size="14" /> {{ playlists.aggregate.loading ? t('pl.aggregateLoading') : t('pl.aggregateToggle') }}
+                </button>
+                <button v-if="!playlists.aggregate.active" type="button" role="menuitem" :class="{ on: playlists.batchMode }" @click="runMore(() => { playlists.batchMode = !playlists.batchMode; playlists.selected.clear(); })">
+                  <Icon name="check" :size="14" /> {{ t('download.select') }}
+                </button>
+                <button v-if="!activePlaylist.system" type="button" role="menuitem" @click="runMore(() => renamePlaylist(activePlaylist))">
+                  <Icon name="edit" :size="14" /> {{ t('pl.rename') }}
+                </button>
+                <button
+                  v-if="!activePlaylist.system" type="button" role="menuitem" class="danger ly-btn-danger"
+                  :aria-label="t('pl.deleteLabel', { name: activePlaylist.name })" :title="t('pl.deleteLabel', { name: activePlaylist.name })"
+                  @click="runMore(() => removePlaylist(activePlaylist))"
+                ><Icon name="trash" :size="14" /> {{ t('pl.deleteLabel', { name: activePlaylist.name }) }}</button>
+              </div>
+            </div>
           </div>
         </header>
         <header v-else class="head"><h2>{{ t('pl.card.empty') }}</h2></header>
@@ -254,7 +277,7 @@ function dropBrokenImg(e: Event): void {
         <div class="body">
           <p v-if="playlists.aggregate.active" class="agg-note">{{ t('pl.aggregateHint') }}</p>
           <p v-if="playlists.aggregate.error" class="agg-note err">{{ playlists.aggregate.error }}</p>
-          <p v-if="playlists.aggregate.active && playlists.aggregate.failed.length" class="agg-note err">{{ t('pl.aggregatePartial', { names: playlists.aggregate.failed.map(platformName).join('、') }) }}</p>
+          <p v-if="playlists.aggregate.active && playlists.aggregate.failed.length" class="agg-note err">{{ t('pl.aggregatePartial', { names: playlists.aggregate.failed.map(platformName).join(t('common.listSep')) }) }}</p>
           <SongTable
             :songs="playable" :active-key="currentKey"
             :selected="playlists.batchMode && !playlists.aggregate.active ? playlists.selected : null"
@@ -302,7 +325,7 @@ function dropBrokenImg(e: Event): void {
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--glass-3); color: var(--ink-2);
 }
-.plico.fav { background: linear-gradient(135deg, rgba(255, 95, 176, .22), rgba(124, 92, 255, .2)); color: var(--au-3); }
+.plico.fav { background: linear-gradient(135deg, rgba(255, 95, 176, .22), rgba(124, 92, 255, .2)); color: var(--au-3-ink); }
 .pltx { min-width: 0; display: flex; flex-direction: column; }
 .pltx b { font-size: var(--fs-sm); font-weight: var(--fw-med); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pltx small { font-size: var(--fs-2xs); color: var(--ink-3); margin-top: 1px; }
@@ -315,12 +338,33 @@ function dropBrokenImg(e: Event): void {
   overflow: hidden; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); color: var(--ink-3);
 }
-.cover.fav { color: var(--au-3); background: linear-gradient(135deg, rgba(255, 95, 176, .25), rgba(124, 92, 255, .22)); }
+.cover.fav { color: var(--au-3-ink); background: linear-gradient(135deg, rgba(255, 95, 176, .25), rgba(124, 92, 255, .22)); }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .htx { flex: 1; min-width: 0; }
 .htx h2 { font-size: var(--fs-2xl); font-weight: var(--fw-black); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .htx p { margin-top: 3px; font-size: var(--fs-xs); color: var(--ink-3); }
-.hacts { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
+.hacts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
+.more-wrap { position: relative; display: inline-flex; }
+.hmore {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-popover);
+  min-width: 190px; max-width: 280px; padding: var(--sp-1);
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface-popover);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+.hmore button {
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: 34px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink-2); font-size: var(--fs-sm);
+  text-align: left; cursor: pointer; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.hmore button:hover { background: var(--glass-3); color: var(--ink); }
+.hmore button.on { color: var(--au-1-ink); background: var(--accent-soft); }
+.hmore button.danger { color: var(--danger-ink); }
+.hmore button.danger:hover { background: rgba(229, 72, 77, .1); }
 
 .tools { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hairline); }
 .kw { flex: 1; min-width: 200px; }
@@ -330,7 +374,7 @@ function dropBrokenImg(e: Event): void {
 .empty-cta { display: flex; justify-content: center; padding: 0 0 var(--sp-4); }
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.batch input { accent-color: var(--au-1); }
+.batch input { accent-color: var(--au-1-ink); }
 
 .trash-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .trash-row { display: flex; align-items: center; gap: var(--sp-3); padding: 10px var(--sp-3); border-radius: var(--r-md); }

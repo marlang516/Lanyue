@@ -303,26 +303,27 @@ function focusRow(index: number): void {
 .row.sel { background: var(--accent-soft); }
 /* 键盘高亮：沿用选中那套令牌，不另起视觉风格 */
 .row.kb { background: var(--accent-soft); }
-.row.kb .t { color: var(--au-1); }
+.row.kb .t { color: var(--au-1-ink); }
 .row.on { background: linear-gradient(95deg, rgba(124, 92, 255, .14), rgba(0, 198, 255, .1)); box-shadow: inset 0 0 0 1px var(--accent-line); }
 
 .idx { width: 26px; flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .pick { width: 26px; flex-shrink: 0; display: flex; justify-content: center; }
-.pick input { width: 14px; height: 14px; accent-color: var(--au-1); cursor: pointer; }
+.pick input { width: 14px; height: 14px; accent-color: var(--au-1-ink); cursor: pointer; }
 .cover { width: 38px; height: 38px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover.nocover { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .meta { flex: 1; min-width: 0; }
 .t { font-size: var(--fs-sm); font-weight: var(--fw-med); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.on .t { color: var(--au-1); }
+.row.on .t { color: var(--au-1-ink); }
 .a { font-size: var(--fs-xs); color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ext { flex-shrink: 0; width: 52px; justify-content: center; }
-.ext.warn { color: var(--danger); border-color: rgba(229, 72, 77, .35); }
+.ext.warn { color: var(--danger-ink); border-color: rgba(229, 72, 77, .35); }
 .num { flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .br { width: 52px; }
 .sz { width: 68px; }
 .dur { width: 50px; }
 .act { display: flex; flex-shrink: 0; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
-.row:hover .act, .row.on .act { opacity: 1; }
-.act .danger:hover { color: var(--danger); background: rgba(229, 72, 77, .1); }
+.row:hover .act, .row.on .act, .row:focus-within .act { opacity: 1; }
+@media (hover: none) { .act { opacity: 1; } }
+.act .danger:hover { color: var(--danger-ink); background: rgba(229, 72, 77, .1); }
 </style>

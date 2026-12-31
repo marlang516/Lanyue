@@ -12,10 +12,18 @@
   --au-3: #ff5fb0;   /* 品红 */
   --au-4: #37e6a8;   /* 薄荷 */
   --au-grad: linear-gradient(135deg, var(--au-1), var(--au-2));
+  /* 白字按钮/选中态专用：深一档，两端对白字都 ≥ 4.5:1（WCAG AA） */
+  --au-grad-btn: linear-gradient(135deg, #5a3ee8, #007a9e);
   --au-grad-3: conic-gradient(from 200deg, var(--au-1), var(--au-2), var(--au-4), var(--au-3), var(--au-1));
+  /* 文字前景专用深色变体（小字/图标对 --bg 达到 AA） */
+  --au-1-ink: #5a3ee8;
+  --au-2-ink: #075d7a;
+  --au-3-ink: #c2277f;
 
   /* 表面（浅色默认） */
   --bg: #f2f4f9;
+  /* 瞬时浮层（菜单/命令面板）实底表面，避免底层文字穿透 */
+  --surface-popover: rgba(252, 253, 255, .97);
   --glass: rgba(255, 255, 255, .55);
   --glass-2: rgba(255, 255, 255, .72);
   --glass-3: rgba(255, 255, 255, .85);
@@ -32,6 +40,9 @@
   --ok: #17b26a;
   --warn: #ff9433;
   --danger: #e5484d;
+  --ok-ink: #0b6b3d;
+  --warn-ink: #8a4700;
+  --danger-ink: #a91f25;
   --on-accent: #ffffff;
 
   /* 光斑（body 背景四角极光） */
@@ -66,7 +77,7 @@
 
   /* 布局骨架 */
   --rail-w: 78px;
-  --player-h: 78px;
+  --player-h: 70px;
   --gap-app: 18px;
 
   /* z 层级 */
@@ -76,6 +87,7 @@
 /* 深色派生：只改表面与光斑，渐变四色不动（品牌连续性） */
 [data-theme="dark"] {
   --bg: #0d1020;
+  --surface-popover: rgba(28, 33, 56, .97);
   --glass: rgba(24, 28, 48, .55);
   --glass-2: rgba(24, 28, 48, .72);
   --glass-3: rgba(30, 35, 58, .88);
@@ -85,6 +97,12 @@
   --ink-2: #9aa7c4;
   /* 深色次要文字满足 WCAG AA（对 --bg #0d1020 为 6.04:1） */
   --ink-3: #8492b0;
+  --au-1-ink: #a68cff;
+  --au-2-ink: #6fd6ff;
+  --au-3-ink: #ff8ec8;
+  --ok-ink: #5ee6a0;
+  --warn-ink: #ffb366;
+  --danger-ink: #ff8b8f;
   --blob-1: rgba(124, 92, 255, .30);
   --blob-2: rgba(0, 198, 255, .22);
   --blob-3: rgba(255, 95, 176, .18);
@@ -211,6 +229,10 @@ button { font: inherit; color: inherit; }
 /* 旧层 7 套主题别名：新层只认 light/dark，挂错值时不至于整站无样式 */
 [data-theme="cyber"], [data-theme="aurora"], [data-theme="sunset"],
 [data-theme="forest"], [data-theme="void"] { color-scheme: dark; }
+
+/* 语言相关的字体回退：英文优先西文字体，繁中补上正体字形 */
+html[lang="en"] { --font-ui: "Segoe UI", "Inter", system-ui, sans-serif; }
+html[lang="zh-Hant"] { --font-ui: "Microsoft JhengHei", "PingFang TC", "HarmonyOS Sans TC", system-ui, sans-serif; }
 
 /* ── 响应式骨架：窗口最小 900×600，窄窗统一收紧全局骨架（各视图断点由此派生） ── */
 @media (max-width: 1100px) {

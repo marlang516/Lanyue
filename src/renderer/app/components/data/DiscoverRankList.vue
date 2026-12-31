@@ -285,7 +285,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   align-items: flex-end;
   padding: 12px;
   color: var(--on-accent);
-  background: var(--au-grad);
+  background: var(--au-grad-btn);
   font-size: 40px;
   font-weight: var(--fw-black);
   letter-spacing: -.06em;
@@ -296,7 +296,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   font-size: 11px;
   font-weight: var(--fw-black);
   letter-spacing: .18em;
-  color: var(--au-1);
+  color: var(--au-1-ink);
 }
 .hero-copy h3 {
   margin: 6px 0 0;
@@ -326,7 +326,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--au-1);
+  color: var(--au-1-ink);
   font: inherit;
   font-size: var(--fs-sm);
   text-align: left;
@@ -354,7 +354,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   padding: 0 16px;
   border-radius: var(--r-full);
   color: var(--on-accent);
-  background: var(--au-grad);
+  background: var(--au-grad-btn);
   font-weight: var(--fw-bold);
   box-shadow: var(--glow-accent);
 }
@@ -397,7 +397,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.rank-list .hit:nth-child(-n + 3) .no { color: var(--au-1); }
+.rank-list .hit:nth-child(-n + 3) .no { color: var(--au-1-ink); }
 .art {
   width: 40px;
   height: 40px;
@@ -412,7 +412,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   justify-content: flex-end;
   padding: 4px;
   color: var(--on-accent);
-  background: var(--au-grad);
+  background: var(--au-grad-btn);
   font-size: 13px;
   font-weight: var(--fw-black);
   line-height: 1;
@@ -443,7 +443,7 @@ function openMenu(e: MouseEvent, song: Song, index: number): void {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--au-1);
+  color: var(--au-1-ink);
   font: inherit;
   font-size: 11px;
   text-decoration: underline;

@@ -138,27 +138,28 @@ export async function openDownloadDir(): Promise<void> {
 function command(
   id: string,
   title: () => string,
-  sub: string,
+  subKey: string,
   keys: () => string,
   run: () => void,
 ): CommandItem {
-  const item = { id, sub, run } as CommandItem;
+  const item = { id, run } as CommandItem;
   Object.defineProperty(item, 'title', { get: title, enumerable: true });
+  Object.defineProperty(item, 'sub', { get: () => t(subKey), enumerable: true });
   Object.defineProperty(item, 'keys', { get: keys, enumerable: true });
   return item;
 }
 
 export const COMMANDS: readonly CommandItem[] = Object.freeze([
-  command('go-home', () => t('common.goTo', { name: t('nav.home') }), 'Discover', () => t('cmd.keys.goHome'), () => setView('home')),
-  command('go-search', () => t('common.goTo', { name: t('nav.search') }), 'Search', () => t('cmd.keys.goSearch'), () => setView('search')),
-  command('go-radio', () => t('common.goTo', { name: t('nav.radio') }), 'Radio', () => t('cmd.keys.goRadio'), () => setView('radio')),
-  command('go-library', () => t('common.goTo', { name: t('nav.library') }), 'Library', () => t('cmd.keys.goLibrary'), () => setView('library')),
-  command('go-recent', () => t('common.goTo', { name: t('nav.recent') }), 'Recent', () => t('cmd.keys.goRecent'), () => setView('recent')),
-  command('go-download', () => t('common.goTo', { name: t('nav.download') }), 'Downloads', () => t('cmd.keys.goDownload'), () => setView('download')),
-  command('go-playlist', () => t('common.goTo', { name: t('nav.playlist') }), 'Playlists', () => t('cmd.keys.goPlaylist'), () => setView('playlist')),
-  command('go-settings', () => t('common.goTo', { name: t('settings.title') }), 'Settings', () => t('cmd.keys.goSettings'), () => setView('settings')),
-  command('toggle-theme', () => t('common.toggleTheme'), 'Theme', () => t('cmd.keys.toggleTheme'), () => toggleTheme()),
-  command('open-download-dir', () => t('nav.openDownloadDir'), 'Folder', () => t('cmd.keys.openDownloadDir'), () => { void openDownloadDir(); }),
+  command('go-home', () => t('common.goTo', { name: t('nav.home') }), 'cmd.sub.nav', () => t('cmd.keys.goHome'), () => setView('home')),
+  command('go-search', () => t('common.goTo', { name: t('nav.search') }), 'cmd.sub.nav', () => t('cmd.keys.goSearch'), () => setView('search')),
+  command('go-radio', () => t('common.goTo', { name: t('nav.radio') }), 'cmd.sub.nav', () => t('cmd.keys.goRadio'), () => setView('radio')),
+  command('go-library', () => t('common.goTo', { name: t('nav.library') }), 'cmd.sub.nav', () => t('cmd.keys.goLibrary'), () => setView('library')),
+  command('go-recent', () => t('common.goTo', { name: t('nav.recent') }), 'cmd.sub.nav', () => t('cmd.keys.goRecent'), () => setView('recent')),
+  command('go-download', () => t('common.goTo', { name: t('nav.download') }), 'cmd.sub.nav', () => t('cmd.keys.goDownload'), () => setView('download')),
+  command('go-playlist', () => t('common.goTo', { name: t('nav.playlist') }), 'cmd.sub.nav', () => t('cmd.keys.goPlaylist'), () => setView('playlist')),
+  command('go-settings', () => t('common.goTo', { name: t('settings.title') }), 'cmd.sub.nav', () => t('cmd.keys.goSettings'), () => setView('settings')),
+  command('toggle-theme', () => t('common.toggleTheme'), 'cmd.sub.theme', () => t('cmd.keys.toggleTheme'), () => toggleTheme()),
+  command('open-download-dir', () => t('nav.openDownloadDir'), 'cmd.sub.folder', () => t('cmd.keys.openDownloadDir'), () => { void openDownloadDir(); }),
 ]);
 
 export function matchCommands(keyword: unknown): CommandItem[] {

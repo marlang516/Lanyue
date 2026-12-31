@@ -225,7 +225,7 @@ export function readFailedSources(r: { failed?: unknown } | null | undefined): s
 }
 
 export function failedSourceNotice(ids: string[]): string {
-  const names = ids.map((id) => platformName(id)).join('、');
+  const names = ids.map((id) => platformName(id)).join(t('common.listSep'));
   return t('search.partialFailed', { names });
 }
 

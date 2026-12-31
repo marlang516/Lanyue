@@ -238,7 +238,7 @@ function openStage(): void {
           </button>
         </div>
         <p v-if="sourcesWithoutCharts.length" class="no-charts">
-          {{ t('home.noCharts', { names: sourcesWithoutCharts.map((id) => platformLabel(id)).join('、') }) }}
+          {{ t('home.noCharts', { names: sourcesWithoutCharts.map((id) => platformLabel(id)).join(t('common.listSep')) }) }}
         </p>
 
         <div class="chips">
@@ -392,7 +392,7 @@ function openStage(): void {
 .ptab:hover { color: var(--ink); background: var(--glass-3); }
 .ptab:active { transform: scale(.97); }
 .ptab.on {
-  color: var(--on-accent); background: var(--au-grad);
+  color: var(--on-accent); background: var(--au-grad-btn);
   box-shadow: 0 4px 12px rgba(124, 92, 255, .35);
 }
 
@@ -407,7 +407,7 @@ function openStage(): void {
 .chip:hover { color: var(--ink-2); background: var(--glass-3); }
 .chip:active { transform: scale(.95); }
 .chip.on {
-  color: var(--au-1); background: var(--accent-soft); border-color: var(--accent-line);
+  color: var(--au-1-ink); background: var(--accent-soft); border-color: var(--accent-line);
   box-shadow: 0 2px 8px rgba(124, 92, 255, .15);
 }
 .chip.ghost { width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -535,20 +535,6 @@ function openStage(): void {
   .line { transition: none; }
 }
 
-/* ── 榜单行 hover 向右位移 + active 内发光（极光风行态）── */
-/* 目标元素在子组件内，必须用 :deep() 穿透 scoped，否则规则完全不生效 */
-:deep(.ly-row) {
-  transition: transform var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
-}
-:deep(.ly-row:hover) { transform: translateX(4px); background: var(--glass-3); }
-:deep(.ly-row.is-active) {
-  background: linear-gradient(95deg, rgba(124, 92, 255, .13), rgba(0, 198, 255, .1));
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-}
-
-/* ── 卡片 hover 升起 ── */
-:deep(.ly-card) { transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
-:deep(.ly-card:hover) { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
 
 /* 窄窗：侧栏舞台逐级收窄，最小窗优先保证榜单可读（舞台可由播放条进全屏歌词） */
 @media (max-width: 1100px) {

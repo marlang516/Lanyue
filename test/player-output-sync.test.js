@@ -28,8 +28,8 @@ test('播放条：音量条约 140px 且不在 1080px 就藏起来，打开窗�
   assert.match(src, /height:\s*28px/);
   assert.match(src, /setVolume\(Number\(e\.target\.value\)\s*\/\s*100\)/);
   assert.match(src, /forceSyncOutputs\(\)/);
-  const at1080 = src.slice(src.indexOf('@media (max-width: 1080px)'));
-  const until820 = at1080.slice(0, at1080.indexOf('@media (max-width: 820px)'));
-  assert.doesNotMatch(until820, /\.vol input\s*\{\s*display:\s*none/);
-  assert.match(src, /@media \(max-width:\s*820px\)[\s\S]*\.vol input\s*\{\s*display:\s*none/);
+  const at1180 = src.slice(src.indexOf('@media (max-width: 1180px)'));
+  const until1020 = at1180.slice(0, at1180.indexOf('@media (max-width: 1020px)'));
+  assert.doesNotMatch(until1020, /\.vol input\s*\{\s*display:\s*none/);
+  assert.match(src, /@media \(max-width:\s*1020px\)[\s\S]*\.vol input\s*\{\s*display:\s*none/);
 });

@@ -36,6 +36,9 @@ export const currentLangLabel = computed<string>(
 
 export function loadLanguage(code: string | null | undefined): void {
   i18n.lang = code && PACKS[code] ? code : 'zh';
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = i18n.lang === 'zh' ? 'zh-CN' : i18n.lang === 'zh-Hant' ? 'zh-Hant' : 'en';
+  }
 }
 
 export function getLang(): string {

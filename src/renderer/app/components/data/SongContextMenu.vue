@@ -308,6 +308,9 @@ function doInfo(): void {
   min-width: 196px; max-width: 264px; padding: var(--sp-1);
   max-height: calc(100vh - 16px); overflow-y: auto;
   border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+  background: var(--surface-popover);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
   display: flex; flex-direction: column; gap: 2px;
 }
 .ctx-menu:focus { outline: none; }
@@ -319,9 +322,9 @@ function doInfo(): void {
 }
 .menu-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--glass-3); color: var(--ink); outline: none; }
-.menu-item.fav { color: var(--au-1); }
+.menu-item.fav { color: var(--au-1-ink); }
 .menu-item.fav :deep(svg) { fill: currentColor; }
-.menu-item.danger { color: var(--danger); }
+.menu-item.danger { color: var(--danger-ink); }
 .menu-item.danger:hover, .menu-item.danger:focus-visible { background: rgba(229, 72, 77, .1); }
 .menu-item .arrow { margin-left: auto; opacity: .6; }
 .sep { height: 1px; margin: 3px var(--sp-2); background: var(--hairline); }

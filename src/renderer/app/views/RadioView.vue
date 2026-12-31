@@ -134,15 +134,16 @@ function onQueue(song: SongLike) {
 <style scoped>
 .rv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap-app); overflow-y: auto; }
 .hero {
-  flex-shrink: 0; padding: var(--sp-4) var(--sp-5);
+  flex-shrink: 0; padding: var(--sp-3) var(--sp-4);
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
 }
-.hero-tx h1 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xl); font-weight: var(--fw-bold); }
-.hero-tx p { margin-top: 4px; font-size: var(--fs-sm); color: var(--ink-2); }
+.hero-tx { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.hero-tx h1 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.hero-tx p { font-size: var(--fs-xs); color: var(--ink-2); }
 .on-air {
   flex-shrink: 0; padding: 4px 12px; border-radius: var(--r-full);
   font-size: var(--fs-xs); font-weight: var(--fw-med); color: #fff;
-  background: var(--au-grad); box-shadow: var(--glow-accent);
+  background: var(--au-grad-btn); box-shadow: var(--glow-accent);
 }
 
 .station { flex-shrink: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -153,12 +154,12 @@ function onQueue(song: SongLike) {
 .st-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .st-loading { display: flex; flex-direction: column; gap: var(--sp-2); }
 
-.pick { flex-shrink: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
-.pick-group h3 { font-size: var(--fs-sm); font-weight: var(--fw-med); color: var(--ink-2); margin-bottom: var(--sp-2); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: var(--sp-3); }
+.pick { flex-shrink: 0; padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+.pick-group h3 { font-size: var(--fs-xs); font-weight: var(--fw-med); color: var(--ink-2); margin-bottom: var(--sp-1); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-2); }
 .pcard {
   display: flex; align-items: center; gap: var(--sp-2);
-  padding: 10px 12px; border-radius: var(--r-md);
+  padding: 6px 10px; border-radius: var(--r-md);
   border: 1px solid var(--stroke); background: var(--glass-2);
   color: var(--ink-2); text-align: left; cursor: pointer;
   transition: transform var(--dur-0) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
@@ -167,12 +168,12 @@ function onQueue(song: SongLike) {
 .pcard:active { transform: scale(.97); }
 .pcard.on {
   color: var(--on-accent); border-color: transparent;
-  background: var(--au-grad); box-shadow: var(--glow-accent);
+  background: var(--au-grad-btn); box-shadow: var(--glow-accent);
 }
 .pico {
-  width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px;
+  width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-soft); color: var(--au-2);
+  background: var(--accent-soft); color: var(--au-2-ink);
 }
 .pcard.on .pico { background: rgba(255, 255, 255, .22); color: #fff; }
 .plabel { min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-med); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

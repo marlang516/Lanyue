@@ -14,7 +14,7 @@
  * offsetHeight 与相邻两行顶边之差，得到：
  *
  *   LocalSongTable   行盒 52px  行距 1px  ⇒ 步距 53px
- *   SongTable        行盒 62px  行距 2px  ⇒ 步距 64px
+ *   SongTable        行盒 56px  行距 2px  ⇒ 步距 58px
  *   SongTable compact 行盒 46px 行距 2px  ⇒ 步距 48px
  *
  * 行盒高度由 min-height 决定（内容比它矮），因此换语言、换标题都不会
@@ -35,7 +35,7 @@ export interface RowMetrics {
 export const LOCAL_ROW: RowMetrics = { box: 52, gap: 1, pitch: 53 };
 
 /** 通用歌曲表行度量（实测） */
-export const SONG_ROW: RowMetrics = { box: 62, gap: 2, pitch: 64 };
+export const SONG_ROW: RowMetrics = { box: 56, gap: 2, pitch: 58 };
 
 /** 通用歌曲表 compact 变体行度量（实测） */
 export const SONG_ROW_COMPACT: RowMetrics = { box: 46, gap: 2, pitch: 48 };

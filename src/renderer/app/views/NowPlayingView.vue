@@ -222,7 +222,7 @@ async function onDownload() {
   flex: 1; min-height: 0; width: 100%;
   display: flex; flex-direction: column;
 }
-.hero-err { font-size: var(--fs-xs); color: var(--danger); text-align: center; padding: 0 var(--sp-4); }
+.hero-err { font-size: var(--fs-xs); color: var(--danger-ink); text-align: center; padding: 0 var(--sp-4); }
 .ly { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; }
 
 .ctr {
@@ -248,13 +248,13 @@ async function onDownload() {
 .btns { display: flex; align-items: center; gap: var(--sp-2); }
 .pp {
   width: 48px; height: 48px; border: 0; border-radius: 50%;
-  background: var(--au-grad); color: #fff; box-shadow: var(--glow-accent);
+  background: var(--au-grad-btn); color: #fff; box-shadow: var(--glow-accent);
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: transform var(--dur-1) var(--ease);
 }
 .pp:hover { transform: scale(1.06); }
 .vol { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--ink-3); }
-.vol input { width: 110px; height: 4px; accent-color: var(--au-1); cursor: pointer; }
+.vol input { width: 110px; height: 4px; accent-color: var(--au-1-ink); cursor: pointer; }
 
 .np-enter-active, .np-leave-active { transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease-emph); }
 .np-enter-from, .np-leave-to { opacity: 0; transform: translateY(30px) scale(.985); }
