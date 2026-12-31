@@ -252,6 +252,8 @@ const CHANNELS = {
   'desktop-lyric-set-ignore-mouse': { send: BOTH, args: [['ignore', t.bool()]] },
   // 只给桌面歌词窗。true 打开舞台关闭钮的点击孔；其它值回到穿透并继续转发移动。
   'desktop-stage-hit': { send: ['secondary'], args: [['open', t.bool()]] },
+  // 桌面歌词窗 A-/A+：主进程把方向转给主窗口渲染层，由它统一写 lyricFontScale 偏好
+  'desktop-lyric-font-step': { send: BOTH, receive: MAIN, args: [['dir', t.enum(['up', 'down'], 'up')]] },
   'tray-update-play-state': { send: MAIN, args: [['state', t.any()]] },
   'set-global-shortcuts':   { send: MAIN, args: [['enabled', t.bool()]] },
   'mini-next':       { send: BOTH, receive: MAIN },
@@ -419,6 +421,7 @@ const EVENTS = {
   onOpenAudioFiles: 'open-audio-files',
   onSyncMiniPlayer: 'sync-mini-player',
   onSyncDesktopLyric: 'sync-desktop-lyric',
+  onDesktopLyricFontStep: 'desktop-lyric-font-step',
   onMiniNext: 'mini-next',
   onMiniPrev: 'mini-prev',
   onMiniTogglePlay: 'mini-toggle-play',

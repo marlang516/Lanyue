@@ -8,7 +8,16 @@
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
 import { callSafe } from '../core/bridge';
-import { getPrefNumber, setPref } from '../core/prefs';
+import { getPrefNumber, getPrefString, setPref } from '../core/prefs';
+import {
+  DESKTOP_LYRIC_LAYOUT_DEFAULT,
+  LYRIC_FONT_FAMILY_DEFAULT,
+  LYRIC_FONT_SIZE_DEFAULT,
+  normalizeDesktopLyricLayout,
+  normalizeLyricFontFamily,
+  normalizeLyricFontSize,
+  stepLyricFontSize as stepFontSize,
+} from '../../../shared/lyricLook.mjs';
 import { t } from '../core/translate';
 import { createLru } from '../core/upcomingWarm';
 import type { SongLike } from '../core/song';
@@ -47,6 +56,49 @@ function lyricKey(song: SongLike): string {
 }
 
 export const hasLyrics: ComputedRef<boolean> = computed(() => lyrics.items.length > 0);
+
+/** 歌词外观：字号百分比、字体族 id、桌面歌词版式（single/double/scroll）。 */
+export interface LyricLookState {
+  fontSize: number;
+  fontFamily: string;
+  desktopLayout: string;
+}
+
+export const lyricLook = reactive<LyricLookState>({
+  fontSize: LYRIC_FONT_SIZE_DEFAULT,
+  fontFamily: LYRIC_FONT_FAMILY_DEFAULT,
+  desktopLayout: DESKTOP_LYRIC_LAYOUT_DEFAULT,
+});
+
+export async function loadLyricLook(): Promise<void> {
+  const [size, family, layout] = await Promise.all([
+    getPrefNumber('lyricFontScale', LYRIC_FONT_SIZE_DEFAULT),
+    getPrefString('lyricFontFamily', LYRIC_FONT_FAMILY_DEFAULT),
+    getPrefString('desktopLyricLayout', DESKTOP_LYRIC_LAYOUT_DEFAULT),
+  ]);
+  lyricLook.fontSize = normalizeLyricFontSize(size);
+  lyricLook.fontFamily = normalizeLyricFontFamily(family);
+  lyricLook.desktopLayout = normalizeDesktopLyricLayout(layout);
+}
+
+export async function setLyricFontSize(value: unknown): Promise<void> {
+  lyricLook.fontSize = normalizeLyricFontSize(value);
+  await setPref('lyricFontScale', lyricLook.fontSize);
+}
+
+export async function setLyricFontFamily(value: unknown): Promise<void> {
+  lyricLook.fontFamily = normalizeLyricFontFamily(value);
+  await setPref('lyricFontFamily', lyricLook.fontFamily);
+}
+
+export async function setDesktopLyricLayout(value: unknown): Promise<void> {
+  lyricLook.desktopLayout = normalizeDesktopLyricLayout(value);
+  await setPref('desktopLyricLayout', lyricLook.desktopLayout);
+}
+
+export async function stepLyricFontSize(direction: unknown): Promise<void> {
+  await setLyricFontSize(stepFontSize(lyricLook.fontSize, direction === 'down' ? 'down' : 'up'));
+}
 
 const TAG_RE = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const META_RE = /^\[(ar|ti|al|by|offset|length):(.*)\]$/i;

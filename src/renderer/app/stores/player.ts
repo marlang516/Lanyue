@@ -87,6 +87,7 @@ import { clampProgressSec, createResumePoint } from '../core/resumePoint';
 import type { HeartbeatSongLike, HeartbeatSongSlim } from '../core/heartbeatPick';
 import { toast } from '../core/toast';
 import { t } from '../core/translate';
+import { radioOwnsQueue, refillRadio } from './radio';
 import { loadFor as loadLyricsFor } from './lyrics';
 import { createOutputSync } from '../core/outputSync';
 import type { OutputSyncDeps } from '../core/outputSync';
@@ -2201,6 +2202,19 @@ async function showHeartbeatToast(n: number): Promise<void> {
  * 没有新歌（或开关没开）就照旧停下 —— 播完即停。
  */
 async function continueAfterQueueEnd(): Promise<void> {
+  // 场景电台：当前队列仍是这个电台的歌 → 从接下来的关键词/页续一批再接着播
+  if (radioOwnsQueue(player.queue)) {
+    const before = player.queue.length;
+    const fresh = await refillRadio();
+    const added = fresh.length ? appendToQueue(fresh) : 0;
+    if (added <= 0 || player.queue.length <= before) {
+      markStopped();
+      return;
+    }
+    player.queueIdx = before;
+    void playSong(player.queue[before], { index: before });
+    return;
+  }
   const enabled = await getPrefBool(HEARTBEAT_PREF_KEY, false);
   if (queueEndAction(enabled) === 'offer') {
     markStopped();
@@ -2302,7 +2316,11 @@ export function next(auto = false): void {
       length: player.queue.length,
     });
     if (action === 'continue-end') { void continueAfterQueueEnd(); return; }
-    if (action === 'stay') return;
+    if (action === 'stay') {
+      // 顺序模式手动按下一首正好在队尾：电台仍拥有队列时也续一批，而不是原地不动
+      if (radioOwnsQueue(player.queue)) void continueAfterQueueEnd();
+      return;
+    }
     if (action === 'restart') {
       if (!restartActive()) void playSong(player.queue[idx], { index: idx, forceHard: true });
       return;

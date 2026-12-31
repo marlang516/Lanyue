@@ -17,26 +17,37 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const LANG_DIR = path.join(ROOT, 'src/renderer/app/core/lang');
-const zh = JSON.parse(fs.readFileSync(path.join(LANG_DIR, 'zh.json'), 'utf8'));
-const en = JSON.parse(fs.readFileSync(path.join(LANG_DIR, 'en.json'), 'utf8'));
+const LANG_CODES = ['zh', 'en', 'zh-Hant'];
+const PACKS = Object.fromEntries(
+  LANG_CODES.map((code) => [code, JSON.parse(fs.readFileSync(path.join(LANG_DIR, code + '.json'), 'utf8'))]),
+);
+const zh = PACKS.zh;
+const en = PACKS.en;
 
-test('zh/en 键集合完全一致（缺键会让界面漏出 key）', () => {
-  const zhKeys = new Set(Object.keys(zh));
-  const enKeys = new Set(Object.keys(en));
-  const missingEn = [...zhKeys].filter((k) => !enKeys.has(k)).sort();
-  const missingZh = [...enKeys].filter((k) => !zhKeys.has(k)).sort();
-  assert.deepEqual(missingEn, [], 'en 缺这些键：' + missingEn.join(', '));
-  assert.deepEqual(missingZh, [], 'zh 缺这些键：' + missingZh.join(', '));
-});
+for (const code of LANG_CODES) {
+  if (code === 'zh') continue;
+  test(`${code} 与 zh 键集合完全一致（缺键会让界面漏出 key）`, () => {
+    const zhKeys = new Set(Object.keys(zh));
+    const otherKeys = new Set(Object.keys(PACKS[code]));
+    const missing = [...zhKeys].filter((k) => !otherKeys.has(k)).sort();
+    const extra = [...otherKeys].filter((k) => !zhKeys.has(k)).sort();
+    assert.deepEqual(missing, [], `${code} 缺这些键：` + missing.join(', '));
+    assert.deepEqual(extra, [], `${code} 多出这些键：` + extra.join(', '));
+  });
+}
 
-test('占位符两侧一致（{n} 只在一侧 = 界面原样显示 {n}）', () => {
+test('占位符各语言一致（{n} 只在一侧 = 界面原样显示 {n}）', () => {
   const ph = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
   const bad = [];
-  for (const k of Object.keys(zh)) {
-    if (typeof zh[k] !== 'string' || typeof en[k] !== 'string') continue;
-    if (ph(zh[k]) !== ph(en[k])) bad.push(k + '  zh{' + ph(zh[k]) + '}  en{' + ph(en[k]) + '}');
+  for (const code of LANG_CODES) {
+    if (code === 'zh') continue;
+    const pack = PACKS[code];
+    for (const k of Object.keys(zh)) {
+      if (typeof zh[k] !== 'string' || typeof pack[k] !== 'string') continue;
+      if (ph(zh[k]) !== ph(pack[k])) bad.push(`${k}  zh{${ph(zh[k])}}  ${code}{${ph(pack[k])}}`);
+    }
   }
-  assert.deepEqual(bad, [], '占位符两侧不一致：\n  ' + bad.join('\n  '));
+  assert.deepEqual(bad, [], '占位符不一致：\n  ' + bad.join('\n  '));
 });
 
 test('en 不含中文（漏翻译会直接印在英文界面上）', () => {
@@ -47,6 +58,8 @@ test('en 不含中文（漏翻译会直接印在英文界面上）', () => {
 });
 
 test('词条值非空（空串 = 界面上留一块空白）', () => {
-  const bad = Object.entries(zh).filter(([, v]) => typeof v === 'string' && v.trim() === '').map(([k]) => k);
-  assert.deepEqual(bad, [], '这些词条是空串：' + bad.join(', '));
+  for (const code of LANG_CODES) {
+    const bad = Object.entries(PACKS[code]).filter(([, v]) => typeof v === 'string' && v.trim() === '').map(([k]) => k);
+    assert.deepEqual(bad, [], `${code} 这些词条是空串：` + bad.join(', '));
+  }
 });

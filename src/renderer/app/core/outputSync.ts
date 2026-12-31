@@ -16,7 +16,10 @@ import {
   shouldPushPosition,
 } from './smtc';
 import type { PositionSnapshot } from './smtc';
-import { lyrics as lyricsState, forDesktop, activeLineIndex } from '../stores/lyrics';
+import {
+  lyrics as lyricsState, forDesktop, activeLineIndex, lyricLook, stepLyricFontSize,
+} from '../stores/lyrics';
+import { desktopLyricFontPx, lyricFontStack } from '../../../shared/lyricLook.mjs';
 import {
   lyricDisplaySeconds,
   shouldAttachDesktopLyrics,
@@ -66,6 +69,10 @@ interface DesktopLyricPayload {
   rate?: number;
   coverParticles?: boolean;
   spectrumAtmosphere?: boolean;
+  fontSize?: number;
+  fontFamily?: string;
+  fontStack?: string;
+  lyricLayout?: string;
 }
 
 function fmtClock(s: number): string {
@@ -250,6 +257,10 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
       stage: player.desktopStage,
       coverParticles: player.coverParticles,
       spectrumAtmosphere: player.spectrumAtmosphere,
+      fontSize: desktopLyricFontPx(lyricLook.fontSize),
+      fontFamily: lyricLook.fontFamily,
+      fontStack: lyricFontStack(lyricLook.fontFamily),
+      lyricLayout: lyricLook.desktopLayout,
     };
     if (player.desktopStage) {
       dl.cover = song?.cover || '';
@@ -314,6 +325,13 @@ export function createOutputSync(player: OutputPlayer, deps: OutputSyncDeps) {
       forceSyncOutputs();
     });
     on('onSyncMiniPlayer', () => forceSyncOutputs());
+    on('onDesktopLyricFontStep', (dir?: unknown) => {
+      void stepLyricFontSize(dir === 'down' ? 'down' : 'up');
+    });
+    watch(
+      () => [lyricLook.fontSize, lyricLook.fontFamily, lyricLook.desktopLayout],
+      () => { if (_outputSyncReady) syncOutputs(true); },
+    );
     on('onMiniNext', () => deps.next());
     on('onMiniPrev', () => deps.prev());
     on('onMiniTogglePlay', () => deps.togglePlay());

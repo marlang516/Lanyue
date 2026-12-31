@@ -23,6 +23,7 @@ import type { CommandItem, NavItem, ThemeMode } from './types';
 const NAV_SEED: readonly { id: string; label: string; icon: string }[] = [
   { id: 'home', label: 'nav.home', icon: 'home' },
   { id: 'search', label: 'nav.search', icon: 'search' },
+  { id: 'radio', label: 'nav.radio', icon: 'rss' },
   { id: 'library', label: 'nav.library', icon: 'library' },
   { id: 'recent', label: 'nav.recentShort', icon: 'clock' },
   { id: 'download', label: 'nav.downloadShort', icon: 'download' },
@@ -150,6 +151,7 @@ function command(
 export const COMMANDS: readonly CommandItem[] = Object.freeze([
   command('go-home', () => t('common.goTo', { name: t('nav.home') }), 'Discover', () => t('cmd.keys.goHome'), () => setView('home')),
   command('go-search', () => t('common.goTo', { name: t('nav.search') }), 'Search', () => t('cmd.keys.goSearch'), () => setView('search')),
+  command('go-radio', () => t('common.goTo', { name: t('nav.radio') }), 'Radio', () => t('cmd.keys.goRadio'), () => setView('radio')),
   command('go-library', () => t('common.goTo', { name: t('nav.library') }), 'Library', () => t('cmd.keys.goLibrary'), () => setView('library')),
   command('go-recent', () => t('common.goTo', { name: t('nav.recent') }), 'Recent', () => t('cmd.keys.goRecent'), () => setView('recent')),
   command('go-download', () => t('common.goTo', { name: t('nav.download') }), 'Downloads', () => t('cmd.keys.goDownload'), () => setView('download')),

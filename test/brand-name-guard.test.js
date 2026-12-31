@@ -59,6 +59,7 @@ const MUST_HAVE = new Map([
   ['package.json', /揽乐|Lanyue/],
   ['build/config.cjs', /揽乐|Lanyue/],
   ['src/renderer/app/core/lang/zh.json', /揽乐/],
+  ['src/renderer/app/core/lang/zh-Hant.json', /攬樂/],
   ['src/renderer/app/core/lang/en.json', /Lanyue/],
 ]);
 
