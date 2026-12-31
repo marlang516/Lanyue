@@ -45,6 +45,20 @@ const gateway = createPlatformGateway({
 // 推荐域同样注入 gateway，消灭它原先的平台直连 + 手写分派
 recommendations.setGateway(gateway);
 
+// ── 用户音源插件（导入脚本 → 沙箱校验 → 与内置源同构注册）──────
+// 启动时由主进程调用 initUserSources 加载并注册已启用音源；
+// 未初始化时（如单测直接 require api）零副作用，内置 8 源行为不变。
+function initUserSources({ userDataDir, hostVersion }) {
+  const sourcePlugins = require('./sourcePlugins');
+  return sourcePlugins.initSourcePlugins({
+    userDataDir,
+    registry: _registry,
+    request,
+    hostVersion: hostVersion || '0.0.0',
+    logger,
+  });
+}
+
 function setCookieStore(store) {
   cookieStore = store;
   if (store) {
@@ -357,6 +371,8 @@ module.exports = {
   setCookieStore,
   getCookie,
   updateCookie,
+  // 用户音源
+  initUserSources,
   // 推荐
   getHomeRecommendations,
   getHomeSection,

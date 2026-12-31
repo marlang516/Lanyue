@@ -210,6 +210,19 @@ class PluginRegistry {
   }
 
   /**
+   * 注销插件（用户音源停用 / 卸载时使用）。
+   * 内置源注册后不会被注销；重复注销是幂等的。
+   * @param {string} id
+   * @returns {boolean}
+   */
+  unregister(id) {
+    if (!this._plugins.has(id)) return false;
+    this._plugins.delete(id);
+    this._loadOrder = this._loadOrder.filter((x) => x !== id);
+    return true;
+  }
+
+  /**
    * 获取插件
    * @param {string} id
    * @returns {PlatformManifest|undefined}

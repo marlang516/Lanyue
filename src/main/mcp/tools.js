@@ -79,6 +79,10 @@ const AGENT_TOOLS = [
     name: 'source_health', channel: 'get-source-health', risk: 'read',
     description: '各音源近期可用性健康度（真实下载/探测的滑动窗口统计）。',
   },
+  {
+    name: 'list_source_plugins', channel: 'source-plugins-list', risk: 'read',
+    description: '列出内置音源与已导入的用户音源插件（能力标签、启用状态、错误信息）。导入/删除仅限应用内操作，不对 Agent 开放。',
+  },
   // ── 曲库/历史查询 ─────────────────────────────────
   {
     name: 'query_history', channel: 'query-history', risk: 'read',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import {
-  settings, TABS, loadSettings, setTab,
+  settings, TABS, loadSettings, setTab, builtinPlatforms,
   chooseTheme, chooseLanguage, chooseQuality, changeVolume, changeRate,
   changeHandoff, changeGapless, changeCoverParticles, changeSpectrumAtmosphere, changeHeartbeat, changeLyricOffset, chooseSaveDir,
   toggleCookieEditor, saveCookie, verifyCookie, clearCookie, openLogin,
@@ -9,6 +9,7 @@ import {
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
   saveWebdav, syncWebdav, runSourceProbe,
+  importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile,
   saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
   connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
 } from '../stores/settings';
@@ -110,6 +111,34 @@ const webdavLastSyncText = computed(() => (
 /** 音量滑杆：取值按 HTMLInputElement 收窄 */
 function onVolumeInput(e: Event) {
   if (e.target instanceof HTMLInputElement) changeVolume(e.target.value);
+}
+
+/** 能力位 → 本地化标签；未知能力原样展示 */
+const SOURCE_CAP_LABEL_KEYS: Readonly<Record<string, string>> = {
+  search: 'settings.sources.capSearch',
+  getUrl: 'settings.sources.capUrl',
+  lyrics: 'settings.sources.capLyrics',
+  lyricsByTitle: 'settings.sources.capLyrics',
+  album: 'settings.sources.capAlbum',
+  albumSongs: 'settings.sources.capAlbum',
+  singer: 'settings.sources.capSinger',
+  singerSongs: 'settings.sources.capSinger',
+  singerAlbums: 'settings.sources.capSinger',
+  linkDetail: 'settings.sources.capLink',
+  cookie: 'settings.sources.capCookie',
+  playlistSongs: 'settings.sources.capPlaylist',
+  playlistDetail: 'settings.sources.capPlaylist',
+  topList: 'settings.sources.capDiscover',
+  recommendPlaylists: 'settings.sources.capDiscover',
+  categoryPlaylists: 'settings.sources.capDiscover',
+  newSongs: 'settings.sources.capDiscover',
+  radioStations: 'settings.sources.capDiscover',
+  hotSingers: 'settings.sources.capDiscover',
+  ranking: 'settings.sources.capDiscover',
+};
+function sourceCapLabel(cap: string): string {
+  const key = SOURCE_CAP_LABEL_KEYS[cap];
+  return key ? t(key) : cap;
 }
 
 const EQ_PRESET_LABEL_KEYS: Readonly<Record<string, string>> = {
@@ -478,7 +507,7 @@ function replayGainLabel(mode: string): string {
         </div>
 
         <div class="accounts">
-          <div v-for="p in settings.platforms" :key="p.id" class="acc">
+          <div v-for="p in builtinPlatforms" :key="p.id" class="acc">
             <div class="acc-head">
               <div class="acc-name">
                 <b>{{ p.name }}</b>
@@ -500,6 +529,83 @@ function replayGainLabel(mode: string): string {
               </div>
             </div>
           </div>
+        </div>
+      </template>
+
+      <!-- 音源插件：内置源 + 用户导入源 -->
+      <template v-else-if="settings.tab === 'sources'">
+        <h3>{{ t('settings.sources.title') }}</h3>
+        <p class="hint">{{ t('settings.sources.hint') }}</p>
+
+        <div class="group">
+          <h4>{{ t('settings.sources.builtinTitle') }}</h4>
+          <div class="accounts">
+            <div v-for="s in settings.sourcePlugins.builtin" :key="s.id" class="acc">
+              <div class="acc-head">
+                <div class="acc-name">
+                  <b>{{ platformName(s.id) }}</b>
+                  <span class="ly-tag ly-tag-ok">{{ t('settings.sources.builtinBadge') }}</span>
+                </div>
+                <div class="acc-acts">
+                  <span v-for="c in s.caps" :key="c" class="ly-tag">{{ sourceCapLabel(c) }}</span>
+                </div>
+              </div>
+            </div>
+            <div v-if="!settings.sourcePlugins.builtin.length" class="hint">{{ t('settings.sources.emptyBuiltin') }}</div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.sources.userTitle') }}</h4>
+          <p class="hint">{{ t('settings.sources.userHint') }}</p>
+          <div class="accounts">
+            <div v-for="u in settings.sourcePlugins.user" :key="u.id" class="acc">
+              <div class="acc-head">
+                <div class="acc-name">
+                  <b>{{ u.name }}</b>
+                  <span class="ly-tag">{{ u.id }} v{{ u.version }}</span>
+                  <span class="ly-tag" :class="u.active ? 'ly-tag-ok' : (u.enabled ? 'ly-tag-danger' : '')">
+                    {{ u.active ? t('settings.sources.statusActive') : (u.enabled ? t('settings.sources.statusError') : t('settings.sources.statusDisabled')) }}
+                  </span>
+                </div>
+                <div class="acc-acts">
+                  <button class="ly-btn ly-btn-sm" @click="toggleUserSource(u.id, !u.enabled)">
+                    {{ u.enabled ? t('settings.sources.disable') : t('settings.sources.enable') }}
+                  </button>
+                  <button class="ly-btn ly-btn-sm ly-btn-danger" @click="removeUserSource(u.id)">{{ t('settings.sources.remove') }}</button>
+                </div>
+              </div>
+              <div class="row wrap">
+                <span v-for="c in u.caps" :key="c" class="ly-tag">{{ sourceCapLabel(c) }}</span>
+                <span v-for="o in u.origins" :key="o" class="ly-tag">{{ o }}</span>
+              </div>
+              <p v-if="u.error" class="hint">{{ u.error }}</p>
+            </div>
+            <div v-if="!settings.sourcePlugins.user.length" class="hint">{{ t('settings.sources.emptyUser') }}</div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.sources.importTitle') }}</h4>
+          <p class="hint">{{ t('settings.sources.importHint') }}</p>
+          <textarea
+            v-model="settings.sourceDraft"
+            class="ly-input"
+            rows="10"
+            spellcheck="false"
+            :placeholder="t('settings.sources.importPlaceholder')"
+          ></textarea>
+          <div class="row wrap">
+            <button class="ly-btn ly-btn-primary" :disabled="settings.sourceBusy" @click="importUserSource">
+              <Icon name="upload" :size="14" />
+              {{ settings.sourceBusy ? t('settings.sources.importing') : t('settings.sources.importButton') }}
+            </button>
+            <button class="ly-btn ly-btn-sm" :disabled="settings.sourceBusy" @click="pickUserSourceFile">
+              {{ t('settings.sources.pickFile') }}
+            </button>
+          </div>
+          <p v-if="settings.sourceMsg" class="hint">{{ settings.sourceMsg }}</p>
+          <p class="hint">{{ t('settings.sources.complianceHint') }}</p>
         </div>
       </template>
 
