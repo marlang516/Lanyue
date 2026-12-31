@@ -163,3 +163,20 @@ mg: ['musicUrl'], local: ['musicUrl', 'lyric', 'pic'] }`，没有搜索动作；
 - 未声明搜索动作的 LX 源行为完全不变：仍只作为内置平台取流失败后的同平台兜底。
 - 设置 →「音源插件」的 LX 条目显示「可搜索 / 仅取流」徽标。
 - 示例见 `examples/lx-search-source.example.js`（演示 `musicSearch` 与 `musicUrl` 的响应格式）。
+
+## 8. 仅取流 LX 源的代理搜索（可开关）
+
+对**未声明** `search` / `musicSearch`、但声明了平台（`sources.wy/tx/kw/kg/mg`）的 LX 源，
+当开关「让仅取流的 LX 源也可被搜索」开启（默认开）时，注册同名插件 `lx:<recordId>`
+作为**代理搜索插件**：
+
+- `search(keyword, page)`：按该 LX 源声明且可播放的平台，调用现有内置平台搜索
+  （`gateway.search`），把结果 id 编成 `lxq:<lxPlatform>.<base64url(musicInfo)>`
+  并把 `source` 标成该 LX 源；结果带该源徽标。
+- `getUrl(id, quality)`：解码 id 后走该 LX 源的 `musicUrl` 取流。
+- 策略：`aggregateLimit = 0`（**不进入「全部」默认聚合**，避免与内置平台结果重复刷屏）、
+  `fallbackSource = false`（不作为跨源换源候选；需要时由内置源候选兜底）。只在用户
+  在搜索页显式选择该 LX 源时才能搜到。
+- 开关持久化在 `user-sources.json` 的 `proxySearch` 字段；通道
+  `source-plugins-set-proxy-search`，设置 → 音源插件 页提供开关。
+- 自带搜索动作的 LX 源不受该开关影响（仍注册直接搜索插件）。

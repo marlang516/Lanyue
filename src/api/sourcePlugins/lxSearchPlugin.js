@@ -12,7 +12,7 @@
 'use strict';
 
 const { asSong } = require('../songShape');
-const { pickLxQuality } = require('./lxCompat');
+const { pickLxQuality, buildLxMusicInfo } = require('./lxCompat');
 const { extFromLxUrl } = require('./lxProviders');
 
 const MAX_RESULTS = 50;
@@ -128,27 +128,115 @@ function createLxSearchPlugin(runtime, logger = null) {
       return out;
     },
 
-    async getUrl(id, quality) {
-      const decoded = decodeLxSongId(id);
-      if (!decoded) return { error: '无效的 LX 搜索歌曲 id' };
-      const decl = runtime.platforms[decoded.platform];
-      if (!decl || !decl.canPlay) return { error: '该 LX 音源不支持此平台取流' };
-      const lxQuality = pickLxQuality(decl.qualitys, quality);
-      if (!lxQuality) return { error: '该 LX 音源不支持所选音质' };
-      try {
-        const url = await runtime.resolveUrl(decoded.platform, lxQuality, decoded.musicInfo);
-        return { url, ext: extFromLxUrl(url) };
-      } catch (e) {
-        return { error: (e && e.message) || 'LX 音源取流失败' };
-      }
-    },
+    getUrl: makeGetUrl(runtime),
   };
 
   return plugin;
 }
 
+/**
+ * 生成共享的 getUrl：id 解码 → LX musicUrl 取流。
+ * @param {Object} runtime
+ */
+function makeGetUrl(runtime) {
+  return async function getUrl(id, quality) {
+    const decoded = decodeLxSongId(id);
+    if (!decoded) return { error: '无效的 LX 搜索歌曲 id' };
+    const decl = runtime.platforms[decoded.platform];
+    if (!decl || !decl.canPlay) return { error: '该 LX 音源不支持此平台取流' };
+    const lxQuality = pickLxQuality(decl.qualitys, quality);
+    if (!lxQuality) return { error: '该 LX 音源不支持所选音质' };
+    try {
+      const url = await runtime.resolveUrl(decoded.platform, lxQuality, decoded.musicInfo);
+      return { url, ext: extFromLxUrl(url) };
+    } catch (e) {
+      return { error: (e && e.message) || 'LX 音源取流失败' };
+    }
+  };
+}
+
+/**
+ * 为「仅声明取流能力」的 LX 源构造代理搜索插件：
+ * search 阶段按它声明的平台走内置平台搜索（searchFn = gateway.search），
+ * 结果 id 内嵌 musicInfo 并把 source 标成该 LX 源；getUrl 走该 LX 源的 musicUrl。
+ *
+ * 不参与「全部」聚合（aggregateLimit=0，避免同一平台结果重复刷屏），
+ * 也不作为跨源换源候选（fallbackSource=false）；只在用户显式选该源时搜索。
+ *
+ * @param {Object} runtime
+ * @param {{searchFn: (platformId:string, keyword:string, page:number)=>Promise<Array>, logger?:Object}} opts
+ * @returns {Object|null}
+ */
+function createLxProxySearchPlugin(runtime, { searchFn, logger = null } = /** @type {any} */ ({})) {
+  if (!runtime || !runtime.platforms || typeof searchFn !== 'function') return null;
+  const playable = Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].canPlay);
+  if (!playable.length) return null;
+  const pluginId = `lx:${runtime.id}`;
+
+  return {
+    id: pluginId,
+    name: runtime.name,
+    nameEn: runtime.name,
+    icon: '🔍',
+    badge: { ...LX_SEARCH_BADGE },
+    hosts: { origins: [] },
+    policies: {
+      order: 310,
+      fallbackSource: false,
+      probeable: false,
+      aggregateLimit: 0,
+    },
+
+    async search(keyword, page = 1) {
+      const kw = capStr(keyword, 200).trim();
+      const pg = Math.max(1, Math.min(99, parseInt(String(page), 10) || 1));
+      if (!kw) return [];
+      const groups = await Promise.all(playable.map(async (platform) => {
+        const decl = runtime.platforms[platform];
+        try {
+          const songs = await searchFn(decl.lanyueId, kw, pg);
+          const out = [];
+          for (const song of (Array.isArray(songs) ? songs : [])) {
+            if (!song || typeof song !== 'object') continue;
+            const base = buildLxMusicInfo(song);
+            if (!base) continue;
+            out.push({ platform, song, musicInfo: base.musicInfo });
+          }
+          return out;
+        } catch (e) {
+          try { if (logger && typeof logger.warn === 'function') logger.warn(`[lx-source:${runtime.id}] 代理搜索 ${decl.lanyueId} 失败: ${(e && e.message) || e}`); } catch (_e) { /* 忽略 */ }
+          return [];
+        }
+      }));
+      const out = [];
+      const seen = new Set();
+      for (const group of groups) {
+        for (const { platform, song, musicInfo } of group) {
+          const key = `${platform}:${song.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(asSong({
+            id: encodeLxSongId(platform, musicInfo),
+            title: capStr(song.title, 500),
+            artist: capStr(song.artist, 500),
+            album: capStr(song.album, 500),
+            cover: capStr(song.cover, 2000),
+            duration: Number(song.duration) || 0,
+            source: pluginId,
+          }));
+          if (out.length >= MAX_RESULTS) return out;
+        }
+      }
+      return out;
+    },
+
+    getUrl: makeGetUrl(runtime),
+  };
+}
+
 module.exports = {
   createLxSearchPlugin,
+  createLxProxySearchPlugin,
   encodeLxSongId,
   decodeLxSongId,
   LX_SEARCH_BADGE,

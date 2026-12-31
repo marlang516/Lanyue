@@ -82,6 +82,14 @@ function register() {
     }
   });
 
+  handle('source-plugins-set-proxy-search', (_, enabled) => {
+    try {
+      return _mgr().setProxySearchEnabled(enabled === true);
+    } catch (e) {
+      return { success: false, errors: [(e && e.message) || '切换失败'] };
+    }
+  });
+
   handle('source-plugins-catalog-list', () => {
     try {
       return _mgr().catalogList();

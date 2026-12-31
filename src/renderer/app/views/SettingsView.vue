@@ -9,7 +9,7 @@ import {
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
   saveWebdav, syncWebdav, runSourceProbe,
-  importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile, installCatalogSource, refreshSourceCatalog,
+  importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile, installCatalogSource, refreshSourceCatalog, setProxySearchEnabled,
   saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
   connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
 } from '../stores/settings';
@@ -536,6 +536,23 @@ function replayGainLabel(mode: string): string {
       <template v-else-if="settings.tab === 'sources'">
         <h3>{{ t('settings.sources.title') }}</h3>
         <p class="hint">{{ t('settings.sources.hint') }}</p>
+
+        <div class="group">
+          <h4>{{ t('settings.sources.proxySearchLabel') }}</h4>
+          <p class="hint">{{ t('settings.sources.proxySearchHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.sources.proxySearchLabel')">
+            <button
+              :class="{ on: !settings.sourcePlugins.proxySearchEnabled }"
+              :aria-pressed="!settings.sourcePlugins.proxySearchEnabled"
+              @click="setProxySearchEnabled(false)"
+            >{{ t('settings.playback.off') }}</button>
+            <button
+              :class="{ on: settings.sourcePlugins.proxySearchEnabled }"
+              :aria-pressed="settings.sourcePlugins.proxySearchEnabled"
+              @click="setProxySearchEnabled(true)"
+            >{{ t('settings.playback.on') }}</button>
+          </div>
+        </div>
 
         <div class="group">
           <h4>{{ t('settings.sources.builtinTitle') }}</h4>

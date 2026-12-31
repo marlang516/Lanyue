@@ -11,7 +11,7 @@ let _manager = null;
 
 /**
  * 初始化并加载已启用用户音源。由主进程启动时调用一次。
- * @param {{userDataDir:string, registry:Object, request:Function, hostVersion?:string, logger?:Object}} deps
+ * @param {{userDataDir:string, registry:Object, request:Function, hostVersion?:string, logger?:Object, searchFn?:Function}} deps
  */
 function initSourcePlugins(deps) {
   _manager = new SourcePluginManager(deps);

@@ -160,6 +160,7 @@ export interface SourcePluginsList {
   builtin: BuiltinSourceInfo[];
   user: UserSourceInfo[];
   catalog: SourceCatalogEntry[];
+  proxySearchEnabled: boolean;
   error?: string;
 }
 
@@ -258,7 +259,7 @@ export const settings = reactive<SettingsState>({
   probeBusy: false,
   probeResults: [],
   probeMsg: '',
-  sourcePlugins: { builtin: [], user: [], catalog: [] },
+  sourcePlugins: { builtin: [], user: [], catalog: [], proxySearchEnabled: true },
   sourceDraft: '',
   sourceBusy: false,
   sourceCatalogBusy: '',
@@ -817,7 +818,8 @@ function normalizeSourcePlugins(raw: unknown): SourcePluginsList {
   const builtin = Array.isArray(o.builtin) ? o.builtin as BuiltinSourceInfo[] : [];
   const user = Array.isArray(o.user) ? o.user as UserSourceInfo[] : [];
   const catalog = Array.isArray(o.catalog) ? o.catalog as SourceCatalogEntry[] : [];
-  return { builtin, user, catalog, ...(typeof o.error === 'string' ? { error: o.error } : {}) };
+  const proxySearchEnabled = o.proxySearchEnabled !== false;
+  return { builtin, user, catalog, proxySearchEnabled, ...(typeof o.error === 'string' ? { error: o.error } : {}) };
 }
 
 export async function loadSourcePlugins(): Promise<void> {
@@ -828,6 +830,20 @@ export async function loadSourcePlugins(): Promise<void> {
   const merged = normalizeSourcePlugins(r);
   if (Array.isArray(catalog) && catalog.length) merged.catalog = catalog;
   settings.sourcePlugins = merged;
+}
+
+export async function setProxySearchEnabled(enabled: boolean): Promise<void> {
+  const r = await callSafe<{ success?: boolean; errors?: string[] }, null>(
+    'sourcePluginsSetProxySearch', [enabled], null,
+  );
+  if (r && r.success) {
+    toast.success(t(enabled ? 'settings.sources.proxySearchOnToast' : 'settings.sources.proxySearchOffToast'));
+    await refreshPlatformsAfterSourceChange();
+  } else {
+    const errs = r && Array.isArray(r.errors) ? r.errors : [];
+    toast.error(errs.length ? errs.join('；') : t('settings.sources.toggleFailed'));
+  }
+  await loadSourcePlugins();
 }
 
 export async function refreshSourceCatalog(): Promise<void> {
