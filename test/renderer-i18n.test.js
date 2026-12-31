@@ -80,6 +80,7 @@ const CN_EXEMPT = [
     why: '错误码 → 词条键的映射表，以及上游中文兜底句的对照表（句子取自语言包，取不到才用表里的中文兜底）',
   },
   { file: 'core/lyricMotion.js', why: '歌词占位单字（不是词条）' },
+  { file: 'core/radioPresets.ts', why: '预设搜索词是发给音乐平台的检索词（数据），界面显示名走 radio.preset.* 词条' },
 ];
 
 /** 整文件豁免（文件里所有中文都在上面写明的范围内） */

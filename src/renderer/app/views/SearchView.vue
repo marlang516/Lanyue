@@ -11,7 +11,9 @@ import {
 import type { SearchAlbum, SearchSinger } from '../stores/types';
 import type { SongLike } from '../core/song';
 import { player, currentKey, setQuality, playFromList, appendToQueue } from '../stores/player';
-import { ui } from '../stores/ui';
+import { ui, setView } from '../stores/ui';
+import { GENRE_PRESETS, SCENE_PRESETS, presetQuery } from '../core/radioPresets';
+import type { RadioPreset } from '../core/radioPresets';
 import { fmtDuration, platformName } from '../core/format';
 import { t } from '../core/i18n';
 import { toast } from '../core/toast';
@@ -84,6 +86,20 @@ function submit() {
   search.keyword = kw;
   showHistory.value = false;
   doSearch(1);
+}
+
+/** 搜索预设：点一下曲风/场景词条，立刻用它的检索词搜一轮 */
+function applyPreset(preset: RadioPreset) {
+  const kw = presetQuery(preset);
+  if (!kw) return;
+  kwInput.value = kw;
+  showHistory.value = false;
+  search.keyword = kw;
+  doSearch(1);
+}
+
+function openRadio() {
+  setView('radio');
 }
 
 function switchType(t: string) {
@@ -356,6 +372,33 @@ function dropBrokenImg(e: Event): void {
             <div class="quick">
               <button v-for="w in QUICK_KEYWORDS" :key="w" class="ly-btn ly-btn-sm" @click="kwInput = w; submit()">{{ w }}</button>
             </div>
+            <div class="presets">
+              <div class="pg">
+                <span class="pg-label">{{ t('search.preset.genre') }}</span>
+                <div class="pchips">
+                  <button
+                    v-for="p in GENRE_PRESETS" :key="p.id" type="button"
+                    class="pchip" @click="applyPreset(p)"
+                  >
+                    <Icon :name="p.icon" :size="13" /> {{ t(p.labelKey) }}
+                  </button>
+                </div>
+              </div>
+              <div class="pg">
+                <span class="pg-label">{{ t('search.preset.scene') }}</span>
+                <div class="pchips">
+                  <button
+                    v-for="p in SCENE_PRESETS" :key="p.id" type="button"
+                    class="pchip" @click="applyPreset(p)"
+                  >
+                    <Icon :name="p.icon" :size="13" /> {{ t(p.labelKey) }}
+                  </button>
+                </div>
+              </div>
+              <button class="ly-btn ly-btn-sm preset-radio" type="button" @click="openRadio">
+                <Icon name="rss" :size="13" /> {{ t('search.preset.openRadio') }}
+              </button>
+            </div>
           </div>
 
           <SongTable
@@ -502,6 +545,19 @@ function dropBrokenImg(e: Event): void {
 
 .welcome { margin: auto; }
 .quick { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
+.presets { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); width: min(680px, 100%); }
+.pg { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pg-label { font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: .04em; }
+.pchips { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
+.pchip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border-radius: var(--r-full);
+  border: 1px solid var(--stroke); background: var(--glass-2);
+  color: var(--ink-2); font-size: var(--fs-sm); cursor: pointer;
+  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.pchip:hover { color: var(--ink); border-color: var(--accent-line); background: var(--accent-soft); }
+.preset-radio { align-self: center; margin-top: var(--sp-1); }
 
 .pager { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); font-size: var(--fs-sm); color: var(--ink-2); }
 .batch {
