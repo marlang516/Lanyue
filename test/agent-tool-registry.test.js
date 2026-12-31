@@ -27,21 +27,22 @@ test('工具名唯一、通道也唯一（两条工具指向同一通道就是�
   assert.strictEqual(new Set(chans).size, chans.length, '两条工具指向同一通道');
 });
 
-test('改造不许悄悄改面：今天恰 39 条（P3 落地后的 44 减去随功能移除的 5 条）', () => {
+test('改造不许悄悄改面：今天恰 40 条（P3 落地后的 44 减去随功能移除的 5 条，再加 list_source_plugins）', () => {
   const defs = toolsFromContract();
   // P1 基线 21 → P2 38 → P3 44（再加 6 条 app 工具）。
   // AI 自然语言找歌（ai_search_music）与订阅（list_subscriptions / subscribe_add /
   // subscribe_mark_seen / unsubscribe）这 5 条工具随功能一起从代码层删除 ⇒ 44 - 5 = 39。
-  // 这条钉的意义是「扩面/缩面都必须有人过目」：所以钉死当前值 39，
+  // 2026-12-31：+1 list_source_plugins（音源插件只读列表；导入/删除不向 Agent 开放）。
+  // 这条钉的意义是「扩面/缩面都必须有人过目」：所以钉死当前值 40，
   // 再增删一条工具都必须显式改这一行（不许用「至少 N 条」把它放宽）。
-  assert.strictEqual(defs.length, 39, `工具面数量飘了：${defs.length}`);
+  assert.strictEqual(defs.length, 40, `工具面数量飘了：${defs.length}`);
 });
 
 test('destructive 恰 6 条，且都进不了外部 Agent 的面（订阅的 unsubscribe 随功能移除）', () => {
   const defs = toolsFromContract();
   // 总数 39（见上一枚）；destructive 从 7 条降到 6 条 —— 少的那条是订阅的 unsubscribe，
   // 它随订阅功能一起删除，不是风险分层改了。
-  assert.strictEqual(defs.length, 39);
+  assert.strictEqual(defs.length, 40);
   const destructive = defs.filter((d) => d.risk === 'destructive').map((d) => d.name).sort();
   assert.deepStrictEqual(destructive, [
     'clear_all_downloads', 'clear_finished_downloads', 'clear_history', 'delete_download_template',

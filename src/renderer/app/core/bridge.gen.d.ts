@@ -99,6 +99,11 @@ export interface BridgeMethods {
   "setQueuePaused": (paused?: boolean) => Promise<unknown>;
   "setSearchHistory": (history?: unknown[]) => Promise<unknown>;
   "setUpdateChannel": (beta?: boolean) => Promise<unknown>;
+  "sourcePluginsImport": (script?: string) => Promise<unknown>;
+  "sourcePluginsList": () => Promise<unknown>;
+  "sourcePluginsPickFile": () => Promise<unknown>;
+  "sourcePluginsRemove": (id?: string) => Promise<unknown>;
+  "sourcePluginsSetEnabled": (id?: string, enabled?: boolean) => Promise<unknown>;
   "syncDesktopLyric": (data?: unknown) => Promise<unknown>;
   "syncMiniPlayer": (data?: unknown) => Promise<unknown>;
   "systemPower": (action?: "shutdown" | "sleep" | "quit") => Promise<unknown>;

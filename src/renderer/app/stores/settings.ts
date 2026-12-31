@@ -123,6 +123,37 @@ export interface ScrobbleState extends ScrobbleStatus {
   message: string;
 }
 
+/** 内置音源（音源插件页展示） */
+export interface BuiltinSourceInfo {
+  id: string;
+  name: string;
+  nameEn?: string;
+  icon?: string;
+  caps: string[];
+  order?: number;
+}
+
+/** 用户导入的音源插件 */
+export interface UserSourceInfo {
+  id: string;
+  fullId: string;
+  name: string;
+  version: string;
+  enabled: boolean;
+  active: boolean;
+  error: string | null;
+  caps: string[];
+  origins: string[];
+  installedAt: number;
+  updatedAt: number;
+}
+
+export interface SourcePluginsList {
+  builtin: BuiltinSourceInfo[];
+  user: UserSourceInfo[];
+  error?: string;
+}
+
 /** 源可用性实测（R-06）单条结果 */
 export interface ProbeResultItem {
   source: string;
@@ -158,6 +189,11 @@ interface SettingsState {
   probeBusy: boolean;
   probeResults: ProbeResultItem[];
   probeMsg: string;
+  /** 音源插件：内置源与用户导入源 */
+  sourcePlugins: SourcePluginsList;
+  sourceDraft: string;
+  sourceBusy: boolean;
+  sourceMsg: string;
   checking: boolean;
   updateMsg: string;
   busy: string;
@@ -197,6 +233,10 @@ export const settings = reactive<SettingsState>({
   probeBusy: false,
   probeResults: [],
   probeMsg: '',
+  sourcePlugins: { builtin: [], user: [] },
+  sourceDraft: '',
+  sourceBusy: false,
+  sourceMsg: '',
   checking: false,
   updateMsg: '',
   busy: '',
@@ -246,12 +286,18 @@ export const TABS: readonly SettingsTab[] = Object.freeze([
   { id: 'playback', labelKey: 'settings.playback', icon: 'equalizer' },
   { id: 'download', labelKey: 'settings.download', icon: 'download' },
   { id: 'accounts', labelKey: 'settings.accounts', icon: 'cloud' },
+  { id: 'sources', labelKey: 'settings.sources', icon: 'layers' },
   { id: 'scrobble', labelKey: 'settings.integrations', icon: 'rss' },
   { id: 'advanced', labelKey: 'settings.advanced', icon: 'shield' },
   { id: 'about', labelKey: 'settings.about', icon: 'info' },
 ]);
 
 export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => settings.platforms);
+
+/** 设置页「账号」只展示内置平台：用户音源没有 Cookie 登录体系 */
+export const builtinPlatforms: ComputedRef<PlatformInfo[]> = computed(
+  () => settings.platforms.filter((p) => !String(p.id || '').startsWith('user:')),
+);
 
 export async function loadSettings(): Promise<void> {
   settings.loading = true;
@@ -280,6 +326,7 @@ export async function loadSettings(): Promise<void> {
     lyrics.offsetMs = Number(off) || 0;
     await loadWebdavConfig();
     await loadScrobbleStatus();
+    await loadSourcePlugins();
   } catch (_e) { /* 各字段独立兜底 */ } finally {
     settings.loading = false;
   }
@@ -732,6 +779,106 @@ export async function runSourceProbe(): Promise<void> {
   } finally {
     settings.probeBusy = false;
   }
+}
+
+/* ── 音源插件（内置源 + 用户导入源） ───────────────────────── */
+
+function normalizeSourcePlugins(raw: unknown): SourcePluginsList {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const builtin = Array.isArray(o.builtin) ? o.builtin as BuiltinSourceInfo[] : [];
+  const user = Array.isArray(o.user) ? o.user as UserSourceInfo[] : [];
+  return { builtin, user, ...(typeof o.error === 'string' ? { error: o.error } : {}) };
+}
+
+export async function loadSourcePlugins(): Promise<void> {
+  const r = await callSafe<SourcePluginsList, null>('sourcePluginsList', [], null);
+  settings.sourcePlugins = normalizeSourcePlugins(r);
+}
+
+/** 导入后刷新平台清单（用户源注册进 registry 后搜索/换源下拉立即出现） */
+async function refreshPlatformsAfterSourceChange(): Promise<void> {
+  const platforms = await callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []);
+  settings.platforms = Array.isArray(platforms) ? platforms : [];
+  rememberPlatformNames(settings.platforms);
+}
+
+export async function pickUserSourceFile(): Promise<void> {
+  const r = await callSafe<{ ok?: boolean; canceled?: boolean; name?: string; script?: string; error?: string }, null>(
+    'sourcePluginsPickFile', [], null,
+  );
+  if (!r || r.canceled) return;
+  if (r.ok && typeof r.script === 'string') {
+    settings.sourceDraft = r.script;
+    settings.sourceMsg = t('settings.sources.fileLoaded', { name: r.name || '' });
+  } else {
+    settings.sourceMsg = r.error || t('settings.sources.fileReadFailed');
+    toast.error(settings.sourceMsg);
+  }
+}
+
+export async function importUserSource(): Promise<void> {
+  if (settings.sourceBusy) return;
+  const script = settings.sourceDraft.trim();
+  if (!script) {
+    settings.sourceMsg = t('settings.sources.emptyScript');
+    toast.warn(settings.sourceMsg);
+    return;
+  }
+  settings.sourceBusy = true;
+  settings.sourceMsg = '';
+  try {
+    const r = await callSafe<{ success?: boolean; id?: string; name?: string; updated?: boolean; errors?: string[] }, null>(
+      'sourcePluginsImport', [script], null,
+    );
+    if (r && r.success) {
+      settings.sourceDraft = '';
+      settings.sourceMsg = t(r.updated ? 'settings.sources.importedUpdated' : 'settings.sources.imported', { name: r.name || r.id || '' });
+      toast.success(settings.sourceMsg);
+      await refreshPlatformsAfterSourceChange();
+    } else {
+      const errs = r && Array.isArray(r.errors) ? r.errors : [];
+      settings.sourceMsg = errs.length ? errs.join('；') : t('settings.sources.importFailed');
+      toast.error(settings.sourceMsg);
+    }
+  } catch (e) {
+    settings.sourceMsg = errText(e);
+    toast.error(settings.sourceMsg);
+  } finally {
+    settings.sourceBusy = false;
+    await loadSourcePlugins();
+  }
+}
+
+export async function removeUserSource(id: string): Promise<void> {
+  if (!id) return;
+  const ok = await confirmDialog({
+    title: t('settings.sources.removeTitle'),
+    body: t('settings.sources.removeConfirm', { name: id }),
+    danger: true,
+    okText: t('settings.sources.remove'),
+  });
+  if (!ok) return;
+  const r = await callSafe<{ success?: boolean; errors?: string[] }, null>('sourcePluginsRemove', [id], null);
+  if (r && r.success) {
+    toast.success(t('settings.sources.removed'));
+    await refreshPlatformsAfterSourceChange();
+  } else {
+    const errs = r && Array.isArray(r.errors) ? r.errors : [];
+    toast.error(errs.length ? errs.join('；') : t('settings.sources.removeFailed'));
+  }
+  await loadSourcePlugins();
+}
+
+export async function toggleUserSource(id: string, enabled: boolean): Promise<void> {
+  const r = await callSafe<{ success?: boolean; errors?: string[] }, null>('sourcePluginsSetEnabled', [id, enabled], null);
+  if (r && r.success) {
+    toast.success(t(enabled ? 'settings.sources.enabledToast' : 'settings.sources.disabledToast', { name: id }));
+    await refreshPlatformsAfterSourceChange();
+  } else {
+    const errs = r && Array.isArray(r.errors) ? r.errors : [];
+    toast.error(errs.length ? errs.join('；') : t('settings.sources.toggleFailed'));
+  }
+  await loadSourcePlugins();
 }
 
 /* ── MCP 本地服务（AI Agent 接入） ─────────────────────────── */

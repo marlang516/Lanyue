@@ -110,6 +110,12 @@ const CHANNELS = {
   'get-platforms':  { invoke: MAIN },
   'get-source-health': { invoke: MAIN },
   'probe-sources':  { invoke: MAIN },
+  // 音源插件体系：内置源清单 + 用户导入音源（脚本经静态分析与沙箱执行后才注册）
+  'source-plugins-list':         { invoke: MAIN },
+  'source-plugins-pick-file':    { invoke: MAIN },
+  'source-plugins-import':       { invoke: MAIN, args: [['script', t.str(200000)]] },
+  'source-plugins-remove':       { invoke: MAIN, args: [['id', t.str(64)]] },
+  'source-plugins-set-enabled':  { invoke: MAIN, args: [['id', t.str(64)], ['enabled', t.bool()]] },
 
   // ── 下载（invoke） ────────────────────────────────
   // id/source 的最终合法性判定仍留在 handler（safeId/safeToken，错误文案是产品约定）
@@ -424,6 +430,11 @@ const METHODS = {
   getSourceHealth: 'get-source-health',
   probeSources: 'probe-sources',
   getPlatforms: 'get-platforms',
+  sourcePluginsList: 'source-plugins-list',
+  sourcePluginsPickFile: 'source-plugins-pick-file',
+  sourcePluginsImport: 'source-plugins-import',
+  sourcePluginsRemove: 'source-plugins-remove',
+  sourcePluginsSetEnabled: 'source-plugins-set-enabled',
 };
 
 // ── 主窗口订阅事件：方法名 → receive 通道 ────────────────────

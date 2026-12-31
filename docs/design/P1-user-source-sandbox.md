@@ -1,6 +1,6 @@
 # P1 · 用户自定义音源插件机制设计
 
-> 状态：**部分实现**（静态分析器 + hostApi 白名单已完成，沙箱运行时待做）
+> 状态：**已按现状重新实现**（2026-12-31，见 `docs/design/user-source-plugins.md`；旧静态分析器与 hostApi 已随 R-10 删除，新实现改为 `src/api/sourcePlugins/`，运行时采用 vm 沙箱 + origin 白名单 + 调用超时，取舍说明见新文档）
 > 参考：GitHub 项目 lx-music-desktop 的隐藏窗口脚本沙箱（已读其源码）
 > 依据：Lanyue v1.0.35 的 manifest 插件体系 + IPC 契约 + MCP 工具面的实际代码
 >

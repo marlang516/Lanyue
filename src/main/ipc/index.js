@@ -67,6 +67,8 @@ function registerAllIpcHandlers(deps = {}) {
   ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
   require('./openFiles')({ openFiles });
   ipcPrefs.register();
+  // 音源插件（内置源清单 + 用户音源导入/启停/删除）
+  require('./sourcePlugins').register();
   // 听歌记录（Last.fm / ListenBrainz）：凭证与出网都留在主进程
   require('./scrobble').register();
   ipcCheckLocal.register();

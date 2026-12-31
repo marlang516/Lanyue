@@ -258,6 +258,17 @@ app.whenReady().then(async () => {
   // 初始化 prefs（用户偏好持久化）
   prefs.init(app.getPath('userData'));
 
+  // 用户音源插件：加载已启用的导入音源并注册进平台 registry。
+  // 失败只记日志，不阻断启动（坏脚本会在列表里显示错误）。
+  try {
+    api.initUserSources({
+      userDataDir: app.getPath('userData'),
+      hostVersion: app.getVersion(),
+    });
+  } catch (e) {
+    logger.warn('[main] 用户音源初始化失败:', (e && e.message) || e);
+  }
+
   // 启用日志落盘（P3-1）：生产环境控制台只留 error，而 155 处 logger.warn
   // 记录的正是所有降级路径（镜像兜底失败、队列丢脏记录、目录模板回落…）——
   // 用户报障时现场需要这些上下文。落盘异步 + 定时合并，不冻结主进程。
