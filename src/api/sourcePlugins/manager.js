@@ -353,23 +353,49 @@ class SourcePluginManager {
     const entry = getCatalogEntry(String(entryId || ''));
     if (!entry) return { success: false, errors: ['目录中没有该音源'] };
     if (!this._request) return { success: false, errors: ['未配置出网通道'] };
-    let script;
-    try {
-      const res = await this._request(entry.url, {
-        timeout: 20000,
-        maxBytes: MAX_CATALOG_SCRIPT_BYTES,
-        retries: 1,
-        headers: { Accept: '*/*' },
-      });
-      script = typeof res === 'string' ? res : '';
-    } catch (e) {
-      return { success: false, errors: [`下载脚本失败：${(e && e.message) || e}`] };
+    const urls = Array.isArray(entry.urls) && entry.urls.length ? entry.urls : [entry.url];
+    const errors = [];
+    let script = '';
+    for (const url of urls) {
+      let host = '镜像';
+      try { host = new URL(url).hostname; } catch (_e) { /* 保留默认标签 */ }
+      try {
+        const res = await this._request(url, {
+          timeout: 20000,
+          maxBytes: MAX_CATALOG_SCRIPT_BYTES,
+          retries: 0,
+          headers: { Accept: '*/*' },
+        });
+        const text = typeof res === 'string' ? res : '';
+        if (!text || !text.trim()) {
+          errors.push(`${host}: 空响应`);
+          continue;
+        }
+        if (text.length > MAX_SCRIPT_BYTES) {
+          errors.push(`${host}: 脚本超过大小上限`);
+          continue;
+        }
+        const head = text.trimStart().slice(0, 200).toLowerCase();
+        if (head.startsWith('<')) {
+          errors.push(`${host}: 返回的不是脚本（疑似错误页）`);
+          continue;
+        }
+        if (!isLxScript(text)) {
+          errors.push(`${host}: 不是有效的 LX 音源脚本`);
+          continue;
+        }
+        script = text;
+        break;
+      } catch (e) {
+        errors.push(`${host}: ${(e && e.message) || e}`.slice(0, 160));
+      }
     }
-    if (!script || !script.trim()) return { success: false, errors: ['下载的脚本为空'] };
-    if (script.length > MAX_SCRIPT_BYTES) return { success: false, errors: ['脚本超过大小上限'] };
-    const head = script.trimStart().slice(0, 200).toLowerCase();
-    if (head.startsWith('<')) return { success: false, errors: ['目录地址返回的不是脚本（疑似错误页）'] };
-    if (!isLxScript(script)) return { success: false, errors: ['下载内容不是有效的 LX 音源脚本'] };
+    if (!script) {
+      return {
+        success: false,
+        errors: [`下载脚本失败（已尝试 ${urls.length} 个镜像）：${errors.join('；')}`],
+      };
+    }
     return this.install(script, { id: `lx-${entry.id}`, catalogId: entry.id });
   }
 

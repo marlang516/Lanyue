@@ -11,14 +11,33 @@
 
 const MAX_CATALOG_SCRIPT_BYTES = 2 * 1024 * 1024;
 
-const LX_CATALOG = Object.freeze([
+/**
+ * 为仓库文件生成镜像候选链（按本网络可达性排序）：
+ * fastly.jsdelivr.net → cdn.jsdelivr.net → ghproxy.net → raw.githubusercontent.com。
+ * @param {string} repo owner/repo
+ * @param {string} branch
+ * @param {string} filePath 仓库内路径
+ * @returns {string[]}
+ */
+function buildMirrorUrls(repo, branch, filePath) {
+  const gh = `gh/${repo}@${branch}/${filePath}`;
+  return [
+    `https://fastly.jsdelivr.net/${gh}`,
+    `https://cdn.jsdelivr.net/${gh}`,
+    `https://ghproxy.net/https://raw.githubusercontent.com/${repo}/${branch}/${filePath}`,
+    `https://raw.githubusercontent.com/${repo}/${branch}/${filePath}`,
+  ];
+}
+
+const RAW_CATALOG = [
   Object.freeze({
     id: 'pdone-allinone',
     name: '仓库音源整合',
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js',
+    branch: 'main',
+    path: 'allinone/latest.js',
     description: '把 pdone 仓库里可用的多个来源合成一个：播放时自动寻找可用直链，失效自动切换。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -28,7 +47,8 @@ const LX_CATALOG = Object.freeze([
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/xinghai/latest.js',
+    branch: 'main',
+    path: 'xinghai/latest.js',
     description: '星海聚合接口音源，五平台支持，高音质优先。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -38,7 +58,8 @@ const LX_CATALOG = Object.freeze([
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/doubao/latest.js',
+    branch: 'main',
+    path: 'doubao/latest.js',
     description: '豆包定制的五平台聚合音源。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -48,7 +69,8 @@ const LX_CATALOG = Object.freeze([
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js',
+    branch: 'main',
+    path: 'huibq/latest.js',
     description: '轻量的 Huibq lxmusic 源，五平台。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -58,7 +80,8 @@ const LX_CATALOG = Object.freeze([
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/suyin/latest.js',
+    branch: 'main',
+    path: 'suyin/latest.js',
     description: '溯音音源，支持网易/QQ/酷我/咪咕四平台。',
     platforms: ['wy', 'tx', 'kw', 'mg'],
   }),
@@ -68,7 +91,8 @@ const LX_CATALOG = Object.freeze([
     author: 'pdone',
     repo: 'pdone/lx-music-source',
     homepage: 'https://github.com/pdone/lx-music-source',
-    url: 'https://raw.githubusercontent.com/pdone/lx-music-source/main/qingliang/latest.js',
+    branch: 'main',
+    path: 'qingliang/latest.js',
     description: '四平台多源并行解析，体积小、启动快。',
     platforms: ['wy', 'tx', 'kw', 'kg'],
   }),
@@ -78,7 +102,8 @@ const LX_CATALOG = Object.freeze([
     author: 'cdyUuu',
     repo: 'cdyUuu/lx-music-xinghai-source',
     homepage: 'https://github.com/cdyUuu/lx-music-xinghai-source',
-    url: 'https://raw.githubusercontent.com/cdyUuu/lx-music-xinghai-source/main/xinghai-music-source.js',
+    branch: 'main',
+    path: 'xinghai-music-source.js',
     description: '聚合 GDAPI / ChKSz 接口的星海音乐源，网易/酷狗/QQ 高音质。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -88,7 +113,8 @@ const LX_CATALOG = Object.freeze([
     author: 'Lincoln',
     repo: 'Lingeng27/lx-music-1010-source',
     homepage: 'https://github.com/Lingeng27/lx-music-1010-source',
-    url: 'https://raw.githubusercontent.com/Lingeng27/lx-music-1010-source/main/1010.js',
+    branch: 'main',
+    path: '1010.js',
     description: '五大平台聚合直链音源，带直链音频校验与链路健康度排序。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
@@ -98,11 +124,18 @@ const LX_CATALOG = Object.freeze([
     author: 'lyswhut',
     repo: 'lyswhut/lx-music-source',
     homepage: 'https://github.com/lyswhut/lx-music-source',
-    url: 'https://raw.githubusercontent.com/lyswhut/lx-music-source/master/dist/lx-music-source.js',
+    branch: 'master',
+    path: 'dist/lx-music-source.js',
     description: '洛雪音乐官方示例音源，需要自备网易云 token 才能播放 VIP 歌曲。',
     platforms: ['wy', 'tx', 'kw', 'kg', 'mg'],
   }),
-]);
+];
+
+const LX_CATALOG = Object.freeze(RAW_CATALOG.map((entry) => Object.freeze({
+  ...entry,
+  url: buildMirrorUrls(entry.repo, entry.branch, entry.path)[0],
+  urls: Object.freeze(buildMirrorUrls(entry.repo, entry.branch, entry.path)),
+})));
 
 function getCatalogEntry(id) {
   return LX_CATALOG.find((e) => e.id === id) || null;
@@ -111,5 +144,6 @@ function getCatalogEntry(id) {
 module.exports = {
   LX_CATALOG,
   getCatalogEntry,
+  buildMirrorUrls,
   MAX_CATALOG_SCRIPT_BYTES,
 };
