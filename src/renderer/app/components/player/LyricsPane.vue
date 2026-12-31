@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { lyrics, setOffset } from '../../stores/lyrics';
+import { lyrics, lyricLook, setOffset } from '../../stores/lyrics';
+import { lyricFontStack } from '../../../../shared/lyricLook.mjs';
 import { player, seekTo } from '../../stores/player';
 import Icon from '../common/Icon.vue';
 import { t } from '../../core/i18n';
@@ -363,6 +364,11 @@ watch(shownWords, () => {
   nextTick(() => fitLine());
 });
 
+watch(
+  [() => lyricLook.fontSize, () => lyricLook.fontFamily],
+  () => { nextTick(() => fitLine()); },
+);
+
 watch(nowBand, (el, prev) => {
   if (!ro) ro = new ResizeObserver(() => fitLine());
   if (prev) ro.unobserve(prev);
@@ -449,6 +455,12 @@ const lyricStageStyle = computed(() => {
   return style;
 });
 
+/** 歌词外观：字体族来自共享字体栈，字号以百分比缩放同时作用于当前句与上下文行。 */
+const lyricLookStyle = computed(() => ({
+  fontFamily: lyricFontStack(lyricLook.fontFamily),
+  '--lyric-scale': String(lyricLook.fontSize / 100),
+}));
+
 onBeforeUnmount(() => {
   alive = false;
   coverGen += 1;
@@ -499,7 +511,7 @@ onBeforeUnmount(() => {
       ref="stageEl"
       class="stage"
       :class="{ snap: visualSnap || reduced || stagePlan.projecting, cheap: stagePlan.projecting }"
-      :style="lyricStageStyle"
+      :style="[lyricStageStyle, lyricLookStyle]"
       :data-lyric-role="frame.role"
       :data-lyric-motion="frame.motion"
     >
@@ -559,6 +571,7 @@ onBeforeUnmount(() => {
 .state .ly-skeleton { border-radius: var(--r-sm); }
 
 .stage {
+  --lyric-scale: 1;
   flex: 1; min-height: 0; width: 100%;
   display: flex; flex-direction: column; align-items: stretch; justify-content: center;
   gap: var(--sp-6);
@@ -584,7 +597,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
-  font-size: var(--fs-xl);
+  font-size: calc(var(--fs-xl) * var(--lyric-scale, 1));
   line-height: 1.45;
   color: var(--ink-3);
   opacity: 0;
@@ -596,7 +609,7 @@ onBeforeUnmount(() => {
   max-width: none;
   white-space: nowrap;
   text-align: center;
-  font-size: clamp(var(--fs-hero), 6.4vw, 4.75rem);
+  font-size: calc(clamp(var(--fs-hero), 6.4vw, 4.75rem) * var(--lyric-scale, 1));
   font-weight: var(--fw-med);
   line-height: 1.35;
   color: var(--ink);

@@ -17,8 +17,11 @@ import {
   player, eqPresetName, applyEqPreset, setEqBand, setEqBypass, resetEq, setReplayGainMode,
 } from '../stores/player';
 import { EQ_PRESET_NAMES, EQ_BAND_LABELS, EQ_GAIN_MIN, EQ_GAIN_MAX, EQ_PRESET_CUSTOM } from '../core/eq';
+import {
+  lyrics, lyricLook, setLyricFontSize, setLyricFontFamily, setDesktopLyricLayout,
+} from '../stores/lyrics';
+import { lyricFontStack } from '../../../shared/lyricLook.mjs';
 import { REPLAY_GAIN_MODES } from '../core/replayGain';
-import { lyrics } from '../stores/lyrics';
 import { promptDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
@@ -27,6 +30,31 @@ import McpPanel from '../components/settings/McpPanel.vue';
 onMounted(loadSettings);
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** 歌词字号档位（百分比，与 shared/lyricLook.mjs 的 5% 档对齐） */
+const LYRIC_SIZES = [
+  { value: 85, labelKey: 'settings.playback.lyricSizeSmall' },
+  { value: 100, labelKey: 'settings.playback.lyricSizeNormal' },
+  { value: 120, labelKey: 'settings.playback.lyricSizeLarge' },
+  { value: 140, labelKey: 'settings.playback.lyricSizeHuge' },
+];
+/** 歌词字体族（id 进 shared/lyricLook.mjs，落到系统字体栈） */
+const LYRIC_FAMILIES = [
+  { id: 'default', labelKey: 'settings.playback.lyricFontDefault' },
+  { id: 'sans', labelKey: 'settings.playback.lyricFontSans' },
+  { id: 'serif', labelKey: 'settings.playback.lyricFontSerif' },
+  { id: 'kai', labelKey: 'settings.playback.lyricFontKai' },
+  { id: 'round', labelKey: 'settings.playback.lyricFontRound' },
+];
+/** 桌面歌词版式：单行 / 双行 / 滚动 */
+const DESKTOP_LAYOUTS = [
+  { id: 'single', labelKey: 'settings.playback.desktopLayoutSingle' },
+  { id: 'double', labelKey: 'settings.playback.desktopLayoutDouble' },
+  { id: 'scroll', labelKey: 'settings.playback.desktopLayoutScroll' },
+];
+function lyricFontPreview(id: string): string {
+  return lyricFontStack(id);
+}
 
 /**
  * 当前音质 → 词典文案。
@@ -330,6 +358,43 @@ function replayGainLabel(mode: string): string {
             <span class="val">{{ (lyrics.offsetMs / 1000).toFixed(1) }}s</span>
             <button class="ly-btn ly-btn-sm" @click="changeLyricOffset(500)">+0.5s</button>
             <span class="hint">{{ t('settings.playback.lyricOffsetHint') }}</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.playback.lyricStyle') }}</h4>
+          <p class="hint">{{ t('settings.playback.lyricStyleHint') }}</p>
+          <div class="row" role="group" :aria-label="t('settings.playback.lyricFontSize')">
+            <button
+              v-for="opt in LYRIC_SIZES" :key="opt.value"
+              class="ly-btn ly-btn-sm"
+              :class="{ 'ly-btn-primary': lyricLook.fontSize === opt.value }"
+              :aria-pressed="lyricLook.fontSize === opt.value"
+              @click="setLyricFontSize(opt.value)"
+            >{{ t(opt.labelKey) }}</button>
+          </div>
+          <div class="row" role="group" :aria-label="t('settings.playback.lyricFontFamily')">
+            <button
+              v-for="opt in LYRIC_FAMILIES" :key="opt.id"
+              class="ly-btn ly-btn-sm"
+              :class="{ 'ly-btn-primary': lyricLook.fontFamily === opt.id }"
+              :aria-pressed="lyricLook.fontFamily === opt.id"
+              :style="{ fontFamily: lyricFontPreview(opt.id) }"
+              @click="setLyricFontFamily(opt.id)"
+            >{{ t(opt.labelKey) }}</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.playback.desktopLyricLayout') }}</h4>
+          <p class="hint">{{ t('settings.playback.desktopLyricLayoutHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.desktopLyricLayout')">
+            <button
+              v-for="opt in DESKTOP_LAYOUTS" :key="opt.id"
+              :class="{ on: lyricLook.desktopLayout === opt.id }"
+              :aria-pressed="lyricLook.desktopLayout === opt.id"
+              @click="setDesktopLyricLayout(opt.id)"
+            >{{ t(opt.labelKey) }}</button>
           </div>
         </div>
       </template>
