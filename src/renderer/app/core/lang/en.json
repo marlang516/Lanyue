@@ -766,6 +766,8 @@
   "settings.sources.importing": "Validating and importing…",
   "settings.sources.localFormatBadge": "lanyue",
   "settings.sources.lxBadge": "LX source",
+  "settings.sources.lxSearchable": "Searchable",
+  "settings.sources.lxUrlOnly": "URL only",
   "settings.sources.pickFile": "Load from file",
   "settings.sources.remove": "Remove",
   "settings.sources.removeConfirm": "Remove source {name}? It will stop taking part in search and playback.",

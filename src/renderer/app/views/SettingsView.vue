@@ -606,6 +606,9 @@ function replayGainLabel(mode: string): string {
                 <div class="acc-name">
                   <b>{{ u.name }}</b>
                   <span class="ly-tag">{{ u.kind === 'lx' ? t('settings.sources.lxBadge') : t('settings.sources.localFormatBadge') }}</span>
+                  <span v-if="u.kind === 'lx'" class="ly-tag" :class="u.searchable ? 'ly-tag-ok' : ''">
+                    {{ u.searchable ? t('settings.sources.lxSearchable') : t('settings.sources.lxUrlOnly') }}
+                  </span>
                   <span class="ly-tag">{{ u.id }} v{{ u.version }}</span>
                   <span class="ly-tag" :class="u.active ? 'ly-tag-ok' : (u.enabled ? 'ly-tag-danger' : '')">
                     {{ u.active ? t('settings.sources.statusActive') : (u.enabled ? t('settings.sources.statusError') : t('settings.sources.statusDisabled')) }}

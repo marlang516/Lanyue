@@ -17,6 +17,7 @@ const path = require('path');
 const { atomicWriteJson, safeReadJson } = require('../../utils/atomicFile');
 const { buildRuntimePlugin } = require('./runtime');
 const { buildLxRuntime, isLxScript, MAX_SCRIPT_BYTES } = require('./lxCompat');
+const { createLxSearchPlugin } = require('./lxSearchPlugin');
 const { LX_CATALOG, getCatalogEntry, MAX_CATALOG_SCRIPT_BYTES } = require('./lxCatalog');
 const {
   registerLxProvider,
@@ -158,7 +159,13 @@ class SourcePluginManager {
   _registerBuilt(built, rec) {
     if (built.kind === 'lx') {
       registerLxProvider(built.runtime);
-      this._compiled.set(rec.id, { kind: 'lx', runtime: built.runtime, meta: built.meta });
+      // 声明了 search/musicSearch 动作的 LX 源同时注册成一等搜索/取流插件
+      const searchPlugin = createLxSearchPlugin(built.runtime, this._logger);
+      if (searchPlugin) {
+        if (this._registry.has(searchPlugin.id)) this._registry.unregister(searchPlugin.id);
+        this._registry.register(searchPlugin);
+      }
+      this._compiled.set(rec.id, { kind: 'lx', runtime: built.runtime, meta: built.meta, plugin: searchPlugin || null });
       return;
     }
     const { plugin, meta } = built;
@@ -177,6 +184,10 @@ class SourcePluginManager {
       }
     }
     unregisterLxProvider(id);
+    const lxSearchId = `lx:${id}`;
+    if (this._registry.has(lxSearchId)) {
+      try { this._registry.unregister(lxSearchId); } catch (_e) { /* registry 已无该源 */ }
+    }
     this._compiled.delete(id);
   }
 
@@ -214,6 +225,9 @@ class SourcePluginManager {
     const runtime = compiled && compiled.runtime ? compiled.runtime : null;
     const isLx = rec.kind === 'lx';
     const entry = rec.catalogId ? LX_CATALOG.find((e) => e.id === rec.catalogId) : null;
+    const searchPlatforms = runtime && runtime.platforms
+      ? Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].searchAction)
+      : [];
     const author = runtime && runtime.author ? runtime.author : (entry ? entry.author : '');
     const homepage = runtime && runtime.homepage ? runtime.homepage : (entry ? entry.homepage : '');
     return {
@@ -225,7 +239,11 @@ class SourcePluginManager {
       enabled: !!rec.enabled,
       active: !!(plugin || runtime),
       error: rec.lastError || null,
-      caps: isLx ? (runtime || rec.enabled ? ['getUrl'] : []) : capabilityList(plugin),
+      caps: isLx
+        ? (runtime ? [...(searchPlatforms.length ? ['search'] : []), 'getUrl'] : [])
+        : capabilityList(plugin),
+      searchable: isLx ? searchPlatforms.length > 0 : false,
+      searchPlatforms,
       origins: plugin && plugin.hosts ? [...plugin.hosts.origins] : [],
       platforms: lxPlatformList(runtime),
       catalogId: rec.catalogId || null,

@@ -150,6 +150,8 @@ export interface UserSourceInfo {
   author?: string;
   homepage?: string;
   repo?: string;
+  searchable?: boolean;
+  searchPlatforms?: string[];
   installedAt: number;
   updatedAt: number;
 }
@@ -320,7 +322,10 @@ export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => setti
 
 /** 设置页「账号」只展示内置平台：用户音源没有 Cookie 登录体系 */
 export const builtinPlatforms: ComputedRef<PlatformInfo[]> = computed(
-  () => settings.platforms.filter((p) => !String(p.id || '').startsWith('user:')),
+  () => settings.platforms.filter((p) => {
+    const id = String(p.id || '');
+    return !id.startsWith('user:') && !id.startsWith('lx:');
+  }),
 );
 
 export async function loadSettings(): Promise<void> {

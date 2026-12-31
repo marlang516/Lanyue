@@ -140,3 +140,26 @@ JSON 或文本。
   owner/repo/branch/path 均已用 fastly 镜像实测返回 200。
 - 目录通道：`source-plugins-catalog-list`、`source-plugins-catalog-install`
   （导入属于高权限写操作，仍不向 MCP 开放）。
+
+## 7. LX 音源搜索扩展（可搜索的独立 LX 音源）
+
+**调研结论**：洛雪官方自定义源协议（`lx-music-desktop` 的 `renderer/preload.js`）只允许
+`supportActions = { kw: ['musicUrl'], kg: ['musicUrl'], tx: ['musicUrl'], wy: ['musicUrl'],
+mg: ['musicUrl'], local: ['musicUrl', 'lyric', 'pic'] }`，没有搜索动作；但社区已有源自行扩展：
+例如「溯音音源」在 `sources.kw.actions` 声明 `['musicUrl', 'search']`，响应
+`action: 'search'` 的请求，`info: { keyword, page, limit }`，返回歌曲数组
+（`name / singer / albumName / id / source / interval`）。因此采用**向后兼容的可选扩展**：
+
+- `sources[lxPlatform].actions` 额外声明 `'search'` 或 `'musicSearch'` 即视为支持搜索；
+  宿主发送 `{ source: lxPlatform, action: 'search' | 'musicSearch', info: { keyword, page, limit } }`。
+- 返回数组或 `{ list: [...] }` / `{ songs: [...] }`；条目兼容 lanyue 字段
+  （`title/artist/album/cover/duration`）与 LX musicInfo 字段
+  （`name/singer/albumName/img/interval/songmid/hash/rid/copyrightId`），可附带 `musicInfo`。
+  时长支持毫秒、秒与 `"mm:ss"` / `"hh:mm:ss"`。
+- 声明搜索的 LX 源会被编译成 registry 插件（id `lx:<recordId>`），能力包含 `search`
+  （若同时声明 `musicUrl` 还可 `getUrl`），`policies.fallbackSource=true`：
+  与内置源一起参与「全部」聚合搜索、去重、搜索页来源筛选、跨源换源与健康度。
+  搜索结果 id 内嵌 `musicInfo`（`lxq:<lxPlatform>.<base64url>`），`getUrl` 无需服务端状态即可取流。
+- 未声明搜索动作的 LX 源行为完全不变：仍只作为内置平台取流失败后的同平台兜底。
+- 设置 →「音源插件」的 LX 条目显示「可搜索 / 仅取流」徽标。
+- 示例见 `examples/lx-search-source.example.js`（演示 `musicSearch` 与 `musicUrl` 的响应格式）。
