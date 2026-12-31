@@ -110,6 +110,18 @@ export interface SavePlaylistResult {
   [key: string]: unknown;
 }
 
+/** move-to-user-playlist 回包（skipped 是跳过重复的「首数」，与 MutationResult.skipped 布尔语义不同） */
+export interface MovePlaylistResult {
+  success?: boolean;
+  error?: string;
+  moved?: number;
+  added?: number;
+  skipped?: number;
+  source?: UserPlaylist;
+  target?: UserPlaylist;
+  [key: string]: unknown;
+}
+
 /* ── 下载队列 / 历史 ─────────────────────────────────────── */
 
 export type DownloadStatus = 'pending' | 'downloading' | 'done' | 'error';

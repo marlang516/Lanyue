@@ -18,6 +18,12 @@ export interface SongMenuExtra {
   run: () => void;
 }
 
+/** 歌单视图的「移动到歌单」上下文：源歌单 + 本次要移动的歌（单选=1 首，批量选择时=全部选中） */
+export interface SongMoveContext {
+  sourceId: string;
+  songs: SongLike[];
+}
+
 export interface SongMenuState {
   open: boolean;
   /** 每次打开递增，菜单据此重置子视图与位置 */
@@ -29,6 +35,8 @@ export interface SongMenuState {
   local: boolean;
   onPlay: (() => void) | null;
   extra: SongMenuExtra[];
+  /** 歌单视图里非空：菜单多出「移动到歌单」子菜单 */
+  moveFrom: SongMoveContext | null;
 }
 
 export const songMenu = reactive<SongMenuState>({
@@ -40,6 +48,7 @@ export const songMenu = reactive<SongMenuState>({
   local: false,
   onPlay: null,
   extra: [],
+  moveFrom: null,
 });
 
 export interface OpenSongMenuOptions {
@@ -49,6 +58,7 @@ export interface OpenSongMenuOptions {
   local?: boolean;
   onPlay?: () => void;
   extra?: SongMenuExtra[];
+  moveFrom?: SongMoveContext | null;
 }
 
 export function openSongMenu(opts: OpenSongMenuOptions): void {
@@ -58,6 +68,7 @@ export function openSongMenu(opts: OpenSongMenuOptions): void {
   songMenu.local = !!opts.local;
   songMenu.onPlay = opts.onPlay || null;
   songMenu.extra = Array.isArray(opts.extra) ? opts.extra : [];
+  songMenu.moveFrom = opts.moveFrom || null;
   songMenu.seq += 1;
   songMenu.open = true;
 }

@@ -223,6 +223,8 @@ export interface AudibleSlots {
   applyEq(gains: readonly number[], bypass?: boolean, opts?: { ensure?: boolean }): void;
   /** 曲线有效时给指定槽补建音频图 */
   ensureEq(id?: string): void;
+  /** 写入某槽的 ReplayGain 线性增益（池还没建时先记住） */
+  applyReplayGain(id: string, linear: number, opts?: { ensure?: boolean }): void;
 }
 
 /**
@@ -239,6 +241,7 @@ export function createAudibleSlots({
   let eqGains: readonly number[] = [];
   let eqBypass = false;
   let eqSet = false;
+  const pendingTrackGain = new Map<string, number>();
 
   function attach(id: string, el: HTMLAudioElement): boolean {
     if (!id || !el) return false;
@@ -250,9 +253,17 @@ export function createAudibleSlots({
         applyOutput,
       });
       if (eqSet) pool.applyEq(eqGains, eqBypass);
+      for (const [slotId, linear] of pendingTrackGain) pool.applyReplayGain(slotId, linear);
+      pendingTrackGain.delete(id);
       return true;
     }
     return pool.attach(id, el);
+  }
+
+  function applyReplayGain(id: string, linear: number, opts: { ensure?: boolean } = {}): void {
+    if (!id) return;
+    if (pool) pool.applyReplayGain(id, linear, opts);
+    else pendingTrackGain.set(id, linear);
   }
 
   function applyEq(gains: readonly number[], bypass = false, opts: { ensure?: boolean } = {}): void {
@@ -299,5 +310,5 @@ export function createAudibleSlots({
     return true;
   }
 
-  return { attach, hiddenWarmup, handoff, copyFrequency, applyEq, ensureEq };
+  return { attach, hiddenWarmup, handoff, copyFrequency, applyEq, ensureEq, applyReplayGain };
 }

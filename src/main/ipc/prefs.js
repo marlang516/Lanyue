@@ -60,6 +60,8 @@ const ALLOWED_PREF_KEYS = new Set([
   'globalShortcuts', 'shortcutPlayPause', 'shortcutPrev', 'shortcutNext', 'shortcutShowHide',
   // EQ 预设 / 增益 / 旁路（cloudSync 导入与 utils/dataMigration 读写）
   'eqPreset', 'eqGains', 'eqBypass',
+  // ReplayGain 响度均衡模式（off / track / album / smart）
+  'replayGainMode',
   // 播放进度映射（utils/fileRelink.js 重连本地文件时读）
   'playProgressMap',
   // 队列模板 / 搜索历史（主进程内部写入，但导入流程会经 set 写）
@@ -97,6 +99,8 @@ const READABLE_PREF_KEYS = new Set([
   'betaUpdatesEnabled',
   // EQ 三键：设置→播放 的 EQ 面板读取（写侧早已在 ALLOWED_PREF_KEYS）
   'eqPreset', 'eqGains', 'eqBypass',
+  // ReplayGain 响度均衡模式：设置→播放读，启动恢复
+  'replayGainMode',
 ]);
 
 function register() {
