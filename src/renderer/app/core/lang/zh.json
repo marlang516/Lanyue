@@ -703,5 +703,11 @@
   "toast.importedAudio": "已导入 {n} 首到播放队列",
   "toast.importedAudioPartial": "已导入 {n} 首，忽略 {ignored} 个非音频文件",
   "toast.importNoAudio": "没有可导入的音频文件",
-  "toast.importAudioFailed": "导入音频失败"
+  "toast.importAudioFailed": "导入音频失败",
+  "settings.playback.replayGain": "响度均衡",
+  "settings.playback.replayGainHint": "读取本地文件里的 ReplayGain 标签并按增益调整响度。「单曲」只用单曲增益，「专辑」只用专辑增益，「智能」优先单曲、缺失时回退专辑。在线流没有标签，保持原音量；带峰值的标签会自动限幅防削波。",
+  "settings.playback.replayGainTrack": "单曲",
+  "settings.playback.replayGainAlbum": "专辑",
+  "settings.playback.replayGainSmart": "智能",
+  "player.replayGainOn": "响度均衡：{gain} dB"
 }

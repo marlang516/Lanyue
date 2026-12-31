@@ -703,5 +703,11 @@
   "toast.importedAudio": "Added {n} tracks to the play queue",
   "toast.importedAudioPartial": "Added {n} tracks, ignored {ignored} non-audio files",
   "toast.importNoAudio": "No audio files to import",
-  "toast.importAudioFailed": "Failed to import audio files"
+  "toast.importAudioFailed": "Failed to import audio files",
+  "settings.playback.replayGain": "Loudness normalization",
+  "settings.playback.replayGainHint": "Adjusts playback volume from ReplayGain tags stored in local files. Track uses only the track gain, Album only the album gain, Smart prefers track and falls back to album. Online streams have no tags and stay unchanged; peak tags are used to prevent clipping.",
+  "settings.playback.replayGainTrack": "Track",
+  "settings.playback.replayGainAlbum": "Album",
+  "settings.playback.replayGainSmart": "Smart",
+  "player.replayGainOn": "Loudness normalization: {gain} dB"
 }

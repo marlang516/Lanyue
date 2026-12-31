@@ -201,6 +201,33 @@ test('libraryIndex: 文件 mtime 变新时判定为已修改并重读', async ()
   fs.rmSync(libDir, { recursive: true, force: true });
 });
 
+test('libraryIndex: 老索引缺 metaVersion 时一次性重读已入库文件（补齐 ReplayGain 等新字段）', async () => {
+  const userData = makeTempDir();
+  const libDir = makeTempDir();
+  const files = touchFiles(libDir, ['a.mp3', 'b.mp3']);
+  init(userData);
+  // 模拟升级前落盘的旧索引：有歌曲条目、mtime 与文件一致，但没有 metaVersion
+  const oldSongs = files.map((fp) => ({ filePath: fp, title: 'old', mtime: fs.statSync(fp).mtimeMs }));
+  fs.writeFileSync(
+    path.join(userData, 'library-index.json'),
+    JSON.stringify({ dirPath: libDir, songs: oldSongs, lastScan: 1 }),
+  );
+
+  const c1 = newCounters();
+  const r1 = await incrementalScan(libDir, makeScanStub(files, c1), makeMetaStub(c1), null);
+  assert.strictEqual(c1.meta[files[0]], 1, '旧索引条目必须重读一次');
+  assert.strictEqual(c1.meta[files[1]], 1);
+  assert.strictEqual(r1.updated, 2);
+  assert.strictEqual(r1.added, 0);
+
+  const c2 = newCounters();
+  await incrementalScan(libDir, makeScanStub(files, c2), makeMetaStub(c2), null);
+  const decodes = Object.values(c2.meta).reduce((a, b) => a + b, 0);
+  assert.strictEqual(decodes, 0, '迁移落盘后下一轮恢复增量命中，不再重读');
+  fs.rmSync(userData, { recursive: true, force: true });
+  fs.rmSync(libDir, { recursive: true, force: true });
+});
+
 test('libraryIndex: 文件消失时从索引中移除', async () => {
   const userData = makeTempDir();
   const libDir = makeTempDir();
