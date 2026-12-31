@@ -9,6 +9,7 @@
 import { reactive, computed } from 'vue';
 import zh from './lang/zh.json';
 import en from './lang/en.json';
+import zhHant from './lang/zh-Hant.json';
 import { callSafe } from './bridge';
 
 /** 语言包在编译期按 JSON 字面量推导；词条值为中文串或分组对象 */
@@ -17,7 +18,7 @@ type LangPack = Record<string, unknown>;
 const ZH: LangPack = zh;
 const EN: LangPack = en;
 
-const PACKS: Record<string, LangPack | undefined> = { zh: ZH, en: EN };
+const PACKS: Record<string, LangPack | undefined> = { zh: ZH, en: EN, 'zh-Hant': zhHant };
 
 export const i18n = reactive({
   lang: 'zh',
@@ -25,6 +26,7 @@ export const i18n = reactive({
 
 export const availableLangs = [
   { code: 'zh', label: '简体中文' },
+  { code: 'zh-Hant', label: '繁體中文' },
   { code: 'en', label: 'English' },
 ];
 
