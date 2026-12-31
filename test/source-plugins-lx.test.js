@@ -228,7 +228,7 @@ test('管理器安装 LX 源：列表标记 kind/platforms、启用后参与同�
   const dir = tmpDir();
   const registry = new PluginRegistry();
   const request = makeRequest((url) => {
-    if (url.includes('api.example.com')) return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/lx.mp3' } };
+    if (new URL(url).hostname === 'api.example.com') return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/lx.mp3' } };
     return { status: 200, headers: {}, data: '' };
   });
   const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
@@ -280,7 +280,7 @@ test('管理器的在线目录：列出条目，一键安装时运行时下载�
   const dir = tmpDir();
   const registry = new PluginRegistry();
   const request = makeRequest((url) => {
-    if (url.includes('raw.githubusercontent.com')) return LX_FIXTURE;
+    if (new URL(url).hostname === 'raw.githubusercontent.com') return LX_FIXTURE;
     return { status: 200, headers: {}, data: { url: 'https://cdn.example.com/x.mp3' } };
   });
   const mgr = new SourcePluginManager({ userDataDir: dir, registry, request, hostVersion: '1.0.0' });
