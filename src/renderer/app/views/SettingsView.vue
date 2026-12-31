@@ -9,7 +9,7 @@ import {
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
   saveWebdav, syncWebdav, runSourceProbe,
-  importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile,
+  importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile, installCatalogSource, refreshSourceCatalog,
   saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
   connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
 } from '../stores/settings';
@@ -556,6 +556,48 @@ function replayGainLabel(mode: string): string {
         </div>
 
         <div class="group">
+          <h4>{{ t('settings.sources.catalogTitle') }}</h4>
+          <p class="hint">{{ t('settings.sources.catalogHint') }}</p>
+          <div class="row wrap">
+            <button class="ly-btn ly-btn-sm" :disabled="!!settings.sourceCatalogBusy" @click="refreshSourceCatalog">
+              {{ t('settings.sources.catalogRefresh') }}
+            </button>
+          </div>
+          <div class="accounts">
+            <div v-for="c in settings.sourcePlugins.catalog" :key="c.id" class="acc">
+              <div class="acc-head">
+                <div class="acc-name">
+                  <b>{{ c.name }}</b>
+                  <span class="ly-tag ly-tag-ok">{{ t('settings.sources.lxBadge') }}</span>
+                  <span class="ly-tag" :class="c.installed && c.enabled ? 'ly-tag-ok' : ''">
+                    {{ c.installed ? (c.enabled ? t('settings.sources.catalogInstalledTag') : t('settings.sources.catalogInstalledDisabled')) : t('settings.sources.catalogNotInstalled') }}
+                  </span>
+                </div>
+                <div class="acc-acts">
+                  <button
+                    class="ly-btn ly-btn-sm"
+                    :class="c.installed ? '' : 'ly-btn-primary'"
+                    :disabled="!!settings.sourceCatalogBusy"
+                    @click="installCatalogSource(c.id)"
+                  >
+                    {{ settings.sourceCatalogBusy === c.id
+                      ? t('settings.sources.importing')
+                      : (c.installed ? t('settings.sources.catalogUpdate') : t('settings.sources.catalogInstall')) }}
+                  </button>
+                </div>
+              </div>
+              <div class="row wrap">
+                <span v-for="pf in c.platforms" :key="pf" class="ly-tag">{{ pf }}</span>
+                <span class="ly-tag">{{ c.author }}</span>
+                <span class="ly-tag">{{ c.repo }}</span>
+              </div>
+              <p class="hint">{{ c.description }}</p>
+            </div>
+            <div v-if="!settings.sourcePlugins.catalog.length" class="hint">{{ t('settings.sources.catalogEmpty') }}</div>
+          </div>
+        </div>
+
+        <div class="group">
           <h4>{{ t('settings.sources.userTitle') }}</h4>
           <p class="hint">{{ t('settings.sources.userHint') }}</p>
           <div class="accounts">
@@ -563,6 +605,7 @@ function replayGainLabel(mode: string): string {
               <div class="acc-head">
                 <div class="acc-name">
                   <b>{{ u.name }}</b>
+                  <span class="ly-tag">{{ u.kind === 'lx' ? t('settings.sources.lxBadge') : t('settings.sources.localFormatBadge') }}</span>
                   <span class="ly-tag">{{ u.id }} v{{ u.version }}</span>
                   <span class="ly-tag" :class="u.active ? 'ly-tag-ok' : (u.enabled ? 'ly-tag-danger' : '')">
                     {{ u.active ? t('settings.sources.statusActive') : (u.enabled ? t('settings.sources.statusError') : t('settings.sources.statusDisabled')) }}
@@ -577,7 +620,10 @@ function replayGainLabel(mode: string): string {
               </div>
               <div class="row wrap">
                 <span v-for="c in u.caps" :key="c" class="ly-tag">{{ sourceCapLabel(c) }}</span>
+                <span v-for="pf in (u.platforms || [])" :key="pf" class="ly-tag">{{ pf }}</span>
                 <span v-for="o in u.origins" :key="o" class="ly-tag">{{ o }}</span>
+                <span v-if="u.author" class="ly-tag">{{ u.author }}</span>
+                <span v-if="u.repo" class="ly-tag">{{ u.repo }}</span>
               </div>
               <p v-if="u.error" class="hint">{{ u.error }}</p>
             </div>

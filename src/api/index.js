@@ -206,6 +206,8 @@ const resolveTrack = createResolveTrackService({
   searchFn: (platformId, keyword, page) => gateway.search(platformId, keyword, page),
   hasCookie: (platformId) => !!getCookie(platformId),
   findCandidates: findMatchedCandidates,
+  // 同平台 LX 音源兜底（音源插件页启用 LX 源后才生效；懒 require 避免模块初始化耦合）
+  resolveLxUrl: (song, quality) => require('./sourcePlugins/lxProviders').resolveLxUrl(song, quality),
   sourceHealth,
   // 候选直链预检：HEAD 被拒自动退化为 Range GET（见 request.testAudioLink）。
   // 第二参是取流结果。不带 Referer 时部分 CDN 回 200 且类型是 text，预检会把能播的

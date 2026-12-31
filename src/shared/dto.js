@@ -114,6 +114,9 @@ function normalizeSong(song) {
  * @property {number}  [status]      平台透出的 HTTP 状态码（换源判定用）
  * @property {boolean} [degradedLocal] true = 回退到本地同曲文件
  * @property {Object}  [localFile]    回退命中的本地曲目信息
+ * @property {boolean} [fromLxSource] true = 直链来自 LX 音源同平台兜底
+ * @property {string}  [lxSource]    命中的 LX 音源名称
+ * @property {string}  [lxId]        命中的 LX 音源记录 id
  */
 
 /**
