@@ -63,6 +63,14 @@ import {
   eqProfileActive,
   resolveStoredEq,
 } from '../core/eq';
+import {
+  REPLAY_GAIN_PREF_KEY,
+  effectiveReplayGainDb,
+  normalizeReplayGainMode,
+  replayGainActiveFor,
+  replayGainLinear,
+} from '../core/replayGain';
+import type { ReplayGainMode } from '../core/replayGain';
 import { normalizeSong, songKey } from '../core/song';
 import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
@@ -132,6 +140,8 @@ interface PlayerState {
   eqGains: number[];
   /** EQ 旁路：曲线保留，滤波器透明。 */
   eqBypass: boolean;
+  /** ReplayGain 响度均衡模式：off / track / album / smart */
+  replayGainMode: ReplayGainMode;
   /** 睡眠定时阶段：off 关 / counting 倒计时 / fading 淡出中 / ending 等当前曲播完 */
   sleepPhase: SleepPhase;
   /** 倒计时剩余毫秒（界面倒计时文案用） */
@@ -167,6 +177,7 @@ export const player = reactive<PlayerState>({
   playSource: '',
   eqGains: EQ_BANDS.map(() => 0),
   eqBypass: false,
+  replayGainMode: 'off',
   sleepPhase: 'off',
   sleepRemainingMs: 0,
   sleepMinutes: 0,
@@ -176,7 +187,7 @@ export const player = reactive<PlayerState>({
 const resumePoint = createResumePoint();
 
 export async function restorePlaybackPrefs(): Promise<void> {
-  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass, sleepLast] = await Promise.all([
+  const [quality, volume, rate, crossfade, handoff, coverParticles, spectrumAtmosphere, rawEqGains, rawEqPreset, rawEqBypass, sleepLast, rawReplayGain] = await Promise.all([
     getPrefString('quality', 'standard'),
     getPrefNumber('playerVolume', 0.8),
     getPrefNumber('playbackRate', 1),
@@ -188,6 +199,7 @@ export async function restorePlaybackPrefs(): Promise<void> {
     getPref('eqPreset'),
     getPref('eqBypass'),
     getPrefNumber(SLEEP_TIMER_PREF_KEY, 0),
+    getPrefString(REPLAY_GAIN_PREF_KEY, 'off'),
   ]);
   setQuality(String(quality || 'standard'), false);
   setVolume(Number(volume), false);
@@ -202,6 +214,7 @@ export async function restorePlaybackPrefs(): Promise<void> {
   audibleSlots.applyEq(player.eqGains, player.eqBypass);
   // 只恢复「上次选的档位」给菜单预填，定时本身不跨重启续跑。
   player.sleepLast = normalizeSleepPrefValue(sleepLast);
+  player.replayGainMode = normalizeReplayGainMode(rawReplayGain);
 }
 
 export const hasCurrent: ComputedRef<boolean> = computed(() => !!player.current);
@@ -706,7 +719,7 @@ function bufferedElement(song: Song, quality: string): HTMLAudioElement | null {
   return el;
 }
 
-async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
+async function activate(el: HTMLAudioElement, restart: boolean, song: Song | null = player.current): Promise<void> {
   if (xfade.active) collapseCrossfade('none');
   const prev = activeEl;
   activeEl = el;
@@ -721,9 +734,11 @@ async function activate(el: HTMLAudioElement, restart: boolean): Promise<void> {
   applyAudibleVolume(el);
   el.playbackRate = player.rate;
   ensureEqFor(el);
+  applyReplayGainFor(el, song);
   if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
   player.playing = true;
   await el.play();
+  applyReplayGainFor(el, gainSongOf(el, song));
 }
 
 /**
@@ -801,6 +816,7 @@ function beginHandoff(
   handoffSeal.begin();
   try {
     ensureEqFor(toEl);
+    applyReplayGainFor(toEl, song);
     const result = audibleSlots.handoff(elementId(fromEl), elementId(toEl), {
       prepare: (el) => {
         el.playbackRate = player.rate;
@@ -1003,6 +1019,7 @@ function beginCrossfade(
   gains.set(toEl, 0);
   applyAudibleVolume(toEl);
   ensureEqFor(toEl);
+  applyReplayGainFor(toEl, song);
   const pending = toEl.play();
   if (pending && typeof pending.then === 'function') {
     pending.catch((e) => {
@@ -1280,6 +1297,7 @@ async function activateOnSpare(
   fileUrl: string,
   key: string | null,
   reqId: number,
+  song: Song | null,
 ): Promise<boolean> {
   opening.begin(el, reqId);
   try {
@@ -1291,6 +1309,7 @@ async function activateOnSpare(
     applyAudibleVolume(el);
     el.playbackRate = player.rate;
     ensureEqFor(el);
+    applyReplayGainFor(el, song);
     try {
       if (el.currentTime !== 0) el.currentTime = 0;
     } catch { /* 还没有 metadata，play() 会从头开始 */ }
@@ -1308,6 +1327,8 @@ async function activateOnSpare(
       if (isPinned(prev)) parkElement(prev);
       else elements.recycleElement(prev);
     }
+    // 缓冲期间用户可能改过模式：出声前按最新模式再镜像一次
+    applyReplayGainFor(el, gainSongOf(el, song));
     el.muted = false;
     gains.set(el, 1);
     applyAudibleVolume(el);
@@ -1331,6 +1352,7 @@ async function activateOnSpare(
             if (isPinned(prev)) parkElement(prev);
             else elements.recycleElement(prev);
           }
+          applyReplayGainFor(el, gainSongOf(el, song));
           if (Number.isFinite(el.duration) && el.duration > 0) player.duration = el.duration;
           player.playing = true;
           return true;
@@ -1362,6 +1384,8 @@ async function playPreparedOrCold(
 ): Promise<boolean> {
   const switching = avoidSource.length > 0;
   const holdCurrent = opts.holdCurrent === true;
+  // 换源拿到的是另一个在线母带：原曲的本地 ReplayGain 标签不适用于它，按无标签（unity）处理
+  const gainSong: Song | null = switching ? null : s;
   const qualityAtStart = player.quality;
   const key = prepKey(s, qualityAtStart);
   let el: HTMLAudioElement | null = (!switching && key) ? bufferedElement(s, qualityAtStart) : null;
@@ -1374,7 +1398,7 @@ async function playPreparedOrCold(
       if (holdCurrent) {
         // 徽章等成功切过去再写，免得旧歌标题下闪一下新源。
         notePlaySource(s, hit, false);
-        return activateOnSpare(elements.elementFor(key), hit.fileUrl, key, reqId);
+        return activateOnSpare(elements.elementFor(key), hit.fileUrl, key, reqId, gainSong);
       }
       el = ensureActive();
       attachUrl(el, key, hit.fileUrl, false);
@@ -1419,7 +1443,7 @@ async function playPreparedOrCold(
     if (switching && activeEl && activeEl.src && !activeEl.error) {
       const prevEl = activeEl;
       const spare = elements.takeSpare();
-      const ok = await activateOnSpare(spare, resolved.fileUrl, null, reqId);
+      const ok = await activateOnSpare(spare, resolved.fileUrl, null, reqId, gainSong);
       if (!ok) return false;
       if (freshKey) elements.bindOwner(spare, freshKey);
       if (prevEl !== spare && !isPinned(prevEl)) elements.recycleElement(prevEl);
@@ -1429,7 +1453,7 @@ async function playPreparedOrCold(
     notePlaySource(s, resolved, !holdCurrent);
     if (holdCurrent) {
       const spare = freshKey ? elements.elementFor(freshKey) : elements.takeSpare();
-      return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId);
+      return activateOnSpare(spare, resolved.fileUrl, freshKey, reqId, gainSong);
     }
     el = (freshKey && bufferedElement(s, player.quality)) || ensureActive();
     if (elements.urlOf(el) !== resolved.fileUrl || !el.src) attachUrl(el, freshKey, resolved.fileUrl, false);
@@ -1437,7 +1461,7 @@ async function playPreparedOrCold(
 
   if (reqId !== _reqSeq) return false;
   // 已经预热好的元素：立刻硬切。holdCurrent 时也走这里——src 已在备用元素上，activate 只换主元素。
-  await activate(el, true);
+  await activate(el, true, gainSong);
   return reqId === _reqSeq;
 }
 
@@ -1660,6 +1684,60 @@ function persistEq(): void {
 /** 元素准备出声前补建音频图（曲线有效时），保证 EQ 对第一首也生效 */
 function ensureEqFor(el: HTMLAudioElement | null): void {
   if (el) audibleSlots.ensureEq(elementId(el));
+}
+
+/* ── ReplayGain 响度均衡 ──────────────────────────────── */
+
+/** 当前曲是否真的拿到了增益（播放条徽标用） */
+export const replayGainActive: ComputedRef<boolean> = computed(() => (
+  replayGainActiveFor(player.replayGainMode, player.current)
+));
+
+/** 当前曲按当前模式选中的增益（dB）；没标签 / 关闭时为 null */
+export const replayGainDb: ComputedRef<number | null> = computed(() => (
+  effectiveReplayGainDb(player.replayGainMode, player.current)
+));
+
+/** 每个元素当前真正在播的媒体的标签来源。null = 在线替换流等无标签媒体（恒 unity）。 */
+const replayGainSong = new WeakMap<HTMLAudioElement, Song | null>();
+
+/**
+ * 把这首歌在当前模式下的 ReplayGain 写到该元素自己的增益节点上。
+ * 与用户音量（el.volume）、睡眠淡出（sleepFade）、EQ 链串联叠加，互不覆盖。
+ */
+function applyReplayGainFor(el: HTMLAudioElement | null, song: Song | null, ensure = true): void {
+  if (!el) return;
+  replayGainSong.set(el, song);
+  const linear = replayGainLinear(player.replayGainMode, song);
+  audibleSlots.applyReplayGain(elementId(el), linear, { ensure });
+}
+
+/** 该元素实际媒体对应的标签来源；没有记录时退回 fallback。 */
+function gainSongOf(el: HTMLAudioElement | null, fallback: Song | null = player.current): Song | null {
+  if (!el) return fallback;
+  return replayGainSong.has(el) ? (replayGainSong.get(el) ?? null) : fallback;
+}
+
+/**
+ * 模式切换 / 恢复时，把新增益立刻镜像到正在出声的元素上。
+ * 用元素自己的标签来源，不拿当前曲的标签盖掉换源得来的无标签在线流。
+ */
+function refreshReplayGain(): void {
+  applyReplayGainFor(activeEl, gainSongOf(activeEl));
+  const session = xfade.current;
+  if (session) {
+    applyReplayGainFor(session.fromEl, gainSongOf(session.fromEl, session.fromSong ?? player.current));
+    applyReplayGainFor(session.toEl, gainSongOf(session.toEl, session.toSong));
+  }
+}
+
+/** 写入响度均衡模式并即时生效；持久化到 prefs.replayGainMode。 */
+export function setReplayGainMode(raw: unknown, persist = true): ReplayGainMode {
+  const next = normalizeReplayGainMode(raw);
+  player.replayGainMode = next;
+  if (persist) void setPref(REPLAY_GAIN_PREF_KEY, next);
+  refreshReplayGain();
+  return next;
 }
 
 /** 应用预设：选预设隐含 EQ 开启（cancel bypass） */
@@ -1925,6 +2003,7 @@ function restartActive(): boolean {
   gains.set(el, 1);
   el.muted = false;
   applyAudibleVolume(el);
+  applyReplayGainFor(el, gainSongOf(el));
   el.play().then(
     () => { if (activeEl === el) player.error = ''; },
     (e) => { if (!isBenignPlayError(e)) player.error = t('player.errorPlayFailed'); },
@@ -2167,6 +2246,10 @@ export async function persistQueue(): Promise<void> {
         id: s.id, source: s.source, title: s.title, artist: s.artist,
         album: s.album, duration: s.duration, cover: s.cover,
         ...(s.filePath ? { filePath: s.filePath } : {}),
+        ...(s.replayGainTrackDb != null ? { replayGainTrackDb: s.replayGainTrackDb } : {}),
+        ...(s.replayGainAlbumDb != null ? { replayGainAlbumDb: s.replayGainAlbumDb } : {}),
+        ...(s.replayGainTrackPeak != null ? { replayGainTrackPeak: s.replayGainTrackPeak } : {}),
+        ...(s.replayGainAlbumPeak != null ? { replayGainAlbumPeak: s.replayGainAlbumPeak } : {}),
         ...(altOk ? {
           _altSource: {
             source: String((alt as { source?: unknown }).source),

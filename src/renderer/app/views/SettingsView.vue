@@ -14,13 +14,14 @@ import { platformName } from '../core/format';
 import type { PlatformInfo } from '../stores/types';
 import { ui } from '../stores/ui';
 import {
-  player, eqPresetName, applyEqPreset, setEqBand, setEqBypass, resetEq,
+  player, eqPresetName, applyEqPreset, setEqBand, setEqBypass, resetEq, setReplayGainMode,
 } from '../stores/player';
 import { EQ_PRESET_NAMES, EQ_BAND_LABELS, EQ_GAIN_MIN, EQ_GAIN_MAX, EQ_PRESET_CUSTOM } from '../core/eq';
 import {
   lyrics, lyricLook, setLyricFontSize, setLyricFontFamily, setDesktopLyricLayout,
 } from '../stores/lyrics';
 import { lyricFontStack } from '../../../shared/lyricLook.mjs';
+import { REPLAY_GAIN_MODES } from '../core/replayGain';
 import { promptDialog } from '../core/dialog';
 import { t } from '../core/i18n';
 import Icon from '../components/common/Icon.vue';
@@ -125,6 +126,17 @@ function eqPresetLabel(name: string): string {
 }
 function onEqBand(index: number, e: Event) {
   if (e.target instanceof HTMLInputElement) setEqBand(index, Number(e.target.value));
+}
+
+const REPLAY_GAIN_LABEL_KEYS: Readonly<Record<string, string>> = {
+  track: 'settings.playback.replayGainTrack',
+  album: 'settings.playback.replayGainAlbum',
+  smart: 'settings.playback.replayGainSmart',
+};
+function replayGainLabel(mode: string): string {
+  if (mode === 'off') return t('settings.playback.off');
+  const key = REPLAY_GAIN_LABEL_KEYS[mode];
+  return key ? t(key) : mode;
 }
 
 </script>
@@ -245,6 +257,19 @@ function onEqBand(index: number, e: Event) {
             <button class="ly-btn ly-btn-sm" @click="resetEq()">{{ t('settings.playback.eqReset') }}</button>
           </div>
           <p class="hint">{{ t('settings.playback.eqBypassHint') }}</p>
+        </div>
+
+        <div class="group rg-panel">
+          <h4>{{ t('settings.playback.replayGain') }}</h4>
+          <p class="hint">{{ t('settings.playback.replayGainHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.replayGain')">
+            <button
+              v-for="mode in REPLAY_GAIN_MODES" :key="mode"
+              :class="{ on: player.replayGainMode === mode }"
+              :aria-pressed="player.replayGainMode === mode"
+              @click="setReplayGainMode(mode)"
+            >{{ replayGainLabel(mode) }}</button>
+          </div>
         </div>
 
         <!-- 单源交接：生产切歌始终硬切，交叉时长偏好仅内部兼容保留，不在界面暴露。 -->

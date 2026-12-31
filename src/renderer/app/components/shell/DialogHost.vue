@@ -45,11 +45,22 @@ useModalAccessibility(
             />
           </label>
 
+          <div v-if="dialogState.kind === 'pick'" class="opts" role="listbox" :aria-label="dialogState.title || t('shell.dialogLabel')">
+            <button
+              v-for="o in dialogState.options" :key="o.id" type="button" class="opt" role="option" :aria-selected="false"
+              @click="settleDialog(true, o.id)"
+            >
+              <span class="opt-label">{{ o.label }}</span>
+              <span v-if="o.hint" class="opt-hint">{{ o.hint }}</span>
+            </button>
+          </div>
+
           <div class="ft">
             <button v-if="dialogState.cancelText" class="ly-btn" @click="settleDialog(false)">
               {{ dialogState.cancelText }}
             </button>
             <button
+              v-if="dialogState.kind !== 'pick'"
               class="ly-btn" :class="dialogState.danger ? 'ly-btn-danger' : 'ly-btn-primary'"
               @click="settleDialog(true)"
             >
@@ -93,6 +104,16 @@ useModalAccessibility(
   margin: 0; font-size: var(--fs-sm); color: var(--ink);
   overflow-wrap: anywhere; line-height: 1.5;
 }
+.opts { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+.opt {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: 9px var(--sp-3); border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: transparent; color: inherit; text-align: left; cursor: pointer;
+  transition: background var(--dur-1), border-color var(--dur-1);
+}
+.opt:hover, .opt:focus-visible { background: var(--glass-3); border-color: var(--accent-line); outline: none; }
+.opt-label { font-size: var(--fs-sm); font-weight: var(--fw-med); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt-hint { flex-shrink: 0; font-size: var(--fs-2xs); color: var(--ink-3); }
 .field { display: block; margin-top: var(--sp-4); }
 .field > span { display: block; font-size: var(--fs-xs); color: var(--ink-3); margin-bottom: var(--sp-2); }
 .ft { margin-top: var(--sp-6); display: flex; justify-content: flex-end; gap: var(--sp-2); }

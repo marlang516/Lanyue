@@ -4,7 +4,7 @@ import {
   player, currentKey, togglePlay, next, prev, seekTo, setVolume, setRate,
   setQuality, cycleMode, forceSyncOutputs, setDesktopStage, openDesktopLyricWindow,
   switchPlaySource, acceptQueueContinue, dismissQueueContinue,
-  eqActive, eqPresetName,
+  eqActive, eqPresetName, replayGainActive, replayGainDb,
   armSleepTimer, armSleepEndOfTrack, cancelSleepTimer,
 } from '../../stores/player';
 import { EQ_PRESET_CUSTOM } from '../../core/eq';
@@ -71,6 +71,11 @@ function eqPresetLabel(name: string): string {
     default: return name;
   }
 }
+const rgTitle = computed(() => {
+  const db = replayGainDb.value ?? 0;
+  const gain = `${db > 0 ? '+' : ''}${db.toFixed(1)}`;
+  return t('player.replayGainOn', { gain });
+});
 
 function onScrub(e: MouseEvent): void {
   const track = e.currentTarget;
@@ -372,6 +377,7 @@ function onSleepCustom(): void {
         </div>
       </div>
       <span v-if="eqActive" class="ly-tag eq-badge" :title="eqTitle" :aria-label="eqTitle">EQ</span>
+      <span v-if="replayGainActive" class="ly-tag rg-badge" :title="rgTitle" :aria-label="rgTitle">RG</span>
       <span v-if="lyrics.items.length" class="ly-tag lyric-ok">LRC</span>
     </div>
   </footer>
@@ -491,6 +497,7 @@ function onSleepCustom(): void {
 }
 .lyric-ok { flex-shrink: 0; }
 .eq-badge { flex-shrink: 0; color: var(--au-1); }
+.rg-badge { flex-shrink: 0; color: var(--au-1); }
 .more-wrap { position: relative; display: inline-flex; }
 .more-menu {
   position: absolute; bottom: calc(100% + 8px); right: 0;
