@@ -17,6 +17,10 @@ export const LYRIC_FONT_FAMILY_DEFAULT = 'default';
 export const DESKTOP_LYRIC_LAYOUTS = Object.freeze(['single', 'double', 'scroll']);
 export const DESKTOP_LYRIC_LAYOUT_DEFAULT = 'scroll';
 
+/** 全屏沉浸歌词的两种模式：纯歌词 / 星尘舞台。 */
+export const IMMERSIVE_LYRIC_MODES = Object.freeze(['lyrics', 'starlight']);
+export const IMMERSIVE_LYRIC_MODE_DEFAULT = 'lyrics';
+
 /** 桌面歌词主行基准像素：最终 px = 基准 × 字号百分比。 */
 export const DESKTOP_LYRIC_BASE_PX = 28;
 export const DESKTOP_LYRIC_FONT_MIN_PX = 16;
@@ -52,6 +56,13 @@ export function normalizeDesktopLyricLayout(value) {
   return typeof value === 'string' && DESKTOP_LYRIC_LAYOUTS.includes(value)
     ? value
     : DESKTOP_LYRIC_LAYOUT_DEFAULT;
+}
+
+/** @param {unknown} value @returns {string} */
+export function normalizeImmersiveLyricMode(value) {
+  return typeof value === 'string' && IMMERSIVE_LYRIC_MODES.includes(value)
+    ? value
+    : IMMERSIVE_LYRIC_MODE_DEFAULT;
 }
 
 /** @param {unknown} family @returns {string} */

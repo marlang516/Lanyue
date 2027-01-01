@@ -11,9 +11,11 @@ import { callSafe } from '../core/bridge';
 import { getPrefNumber, getPrefString, setPref } from '../core/prefs';
 import {
   DESKTOP_LYRIC_LAYOUT_DEFAULT,
+  IMMERSIVE_LYRIC_MODE_DEFAULT,
   LYRIC_FONT_FAMILY_DEFAULT,
   LYRIC_FONT_SIZE_DEFAULT,
   normalizeDesktopLyricLayout,
+  normalizeImmersiveLyricMode,
   normalizeLyricFontFamily,
   normalizeLyricFontSize,
   stepLyricFontSize as stepFontSize,
@@ -57,28 +59,32 @@ function lyricKey(song: SongLike): string {
 
 export const hasLyrics: ComputedRef<boolean> = computed(() => lyrics.items.length > 0);
 
-/** 歌词外观：字号百分比、字体族 id、桌面歌词版式（single/double/scroll）。 */
+/** 歌词外观：字号百分比、字体族 id、桌面歌词版式（single/double/scroll）、沉浸歌词模式（lyrics/starlight）。 */
 export interface LyricLookState {
   fontSize: number;
   fontFamily: string;
   desktopLayout: string;
+  immersiveMode: string;
 }
 
 export const lyricLook = reactive<LyricLookState>({
   fontSize: LYRIC_FONT_SIZE_DEFAULT,
   fontFamily: LYRIC_FONT_FAMILY_DEFAULT,
   desktopLayout: DESKTOP_LYRIC_LAYOUT_DEFAULT,
+  immersiveMode: IMMERSIVE_LYRIC_MODE_DEFAULT,
 });
 
 export async function loadLyricLook(): Promise<void> {
-  const [size, family, layout] = await Promise.all([
+  const [size, family, layout, mode] = await Promise.all([
     getPrefNumber('lyricFontScale', LYRIC_FONT_SIZE_DEFAULT),
     getPrefString('lyricFontFamily', LYRIC_FONT_FAMILY_DEFAULT),
     getPrefString('desktopLyricLayout', DESKTOP_LYRIC_LAYOUT_DEFAULT),
+    getPrefString('immersiveLyricMode', IMMERSIVE_LYRIC_MODE_DEFAULT),
   ]);
   lyricLook.fontSize = normalizeLyricFontSize(size);
   lyricLook.fontFamily = normalizeLyricFontFamily(family);
   lyricLook.desktopLayout = normalizeDesktopLyricLayout(layout);
+  lyricLook.immersiveMode = normalizeImmersiveLyricMode(mode);
 }
 
 export async function setLyricFontSize(value: unknown): Promise<void> {
@@ -94,6 +100,11 @@ export async function setLyricFontFamily(value: unknown): Promise<void> {
 export async function setDesktopLyricLayout(value: unknown): Promise<void> {
   lyricLook.desktopLayout = normalizeDesktopLyricLayout(value);
   await setPref('desktopLyricLayout', lyricLook.desktopLayout);
+}
+
+export async function setImmersiveLyricMode(value: unknown): Promise<void> {
+  lyricLook.immersiveMode = normalizeImmersiveLyricMode(value);
+  await setPref('immersiveLyricMode', lyricLook.immersiveMode);
 }
 
 export async function stepLyricFontSize(direction: unknown): Promise<void> {

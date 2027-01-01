@@ -7,14 +7,33 @@ import type { PlayMode } from '../stores/types';
 import { useModalAccessibility } from '../composables/useModalAccessibility';
 import { fmtDuration, pct } from '../core/format';
 import { downloadSongs } from '../stores/search';
+import { lyricLook, setImmersiveLyricMode } from '../stores/lyrics';
+import { ui } from '../stores/ui';
 import { toast } from '../core/toast';
 import { t } from '../core/i18n';
 import LyricsPane from '../components/player/LyricsPane.vue';
+import StarlightStage from '../components/player/StarlightStage.vue';
 import CoverDustLayer from '../components/player/CoverDustLayer.vue';
 import SpectrumAtmosphereLayer from '../components/player/SpectrumAtmosphereLayer.vue';
 import Icon from '../components/common/Icon.vue';
 
 const progressPct = computed(() => pct(player.progress, player.duration));
+
+/** 沉浸歌词模式：lyrics = 满屏纯歌词；starlight = 星尘舞台（唱片 + 歌词）。 */
+const isStarlight = computed(() => lyricLook.immersiveMode === 'starlight');
+const modeToggleLabel = computed(() => t(isStarlight.value ? 'player.toLyricsMode' : 'player.toStarlightMode'));
+const darkStage = computed(() => ui.theme === 'dark');
+const starPalette = ref<{ a: string; b: string }>({ a: 'rgb(124, 92, 255)', b: 'rgb(0, 198, 255)' });
+const stageVars = computed(() => ({
+  '--star-a': starPalette.value.a,
+  '--star-b': starPalette.value.b,
+}));
+function onPalette(value: { a: string; b: string }): void {
+  starPalette.value = value;
+}
+function toggleImmersiveMode(): void {
+  void setImmersiveLyricMode(isStarlight.value ? 'lyrics' : 'starlight');
+}
 
 /** 播放模式图标与文案与播放条共用同一套映射，避免全屏页恒显示 repeat */
 const MODE_ICON: Readonly<Record<PlayMode, string>> = {
@@ -102,7 +121,9 @@ async function onDownload() {
   <Teleport to="body">
     <Transition name="np">
       <div
-        v-if="player.fullscreen" ref="nowEl" class="now" role="dialog" aria-modal="true"
+        v-if="player.fullscreen" ref="nowEl" class="now" :class="{ 'now-starlight': isStarlight }"
+        :style="isStarlight ? stageVars : undefined"
+        role="dialog" aria-modal="true"
         :aria-label="t('player.nowPlaying')" tabindex="-1" @click="onRootClick"
       >
         <div class="bg" :style="coverStyle"></div>
@@ -115,14 +136,40 @@ async function onDownload() {
             <Icon name="chevron-down" />
           </button>
           <span class="hd-title">{{ t('player.nowPlaying') }}</span>
+          <button
+            class="ly-icon-btn" data-immersive-toggle
+            :title="modeToggleLabel" :aria-label="modeToggleLabel"
+            :aria-pressed="isStarlight"
+            @click="toggleImmersiveMode"
+          >
+            <Icon :name="isStarlight ? 'quote' : 'sparkle'" />
+          </button>
           <button class="ly-icon-btn" :title="t('player.downloadCurrent')" :aria-label="t('player.downloadCurrent')" :disabled="!player.current" @click="onDownload">
             <Icon name="download" />
           </button>
         </header>
 
-        <main class="stage">
+        <main class="stage" :class="{ 'stage-starlight': isStarlight }">
           <p class="hero-err" v-if="player.error">{{ player.error }}</p>
-          <section class="ly">
+          <StarlightStage v-if="isStarlight" :active="isStarlight" :dark="darkStage" @palette="onPalette" />
+          <div v-if="isStarlight" class="starlight-wrap">
+            <section class="vinyl-pane">
+              <div class="disc-stage">
+                <div class="disc" :class="{ spinning: player.playing }" :style="coverStyle" aria-hidden="true">
+                  <i class="disc-hole"></i>
+                </div>
+              </div>
+              <div class="track-meta">
+                <h2 class="track-title">{{ player.current?.title || t('player.noSongYet') }}</h2>
+                <p class="track-artist">{{ player.current?.artist || t('common.unknownArtist') }}</p>
+                <p v-if="player.current?.album" class="track-album">{{ player.current.album }}</p>
+              </div>
+            </section>
+            <section class="ly">
+              <LyricsPane />
+            </section>
+          </div>
+          <section v-else class="ly">
             <LyricsPane />
           </section>
         </main>
@@ -224,6 +271,116 @@ async function onDownload() {
 }
 .hero-err { font-size: var(--fs-xs); color: var(--danger-ink); text-align: center; padding: 0 var(--sp-4); }
 .ly { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ── 星尘舞台（沉浸歌词第二种模式）──────────────────── */
+.now-starlight .bg { opacity: .52; }
+.stage-starlight { padding: 0 var(--sp-8); }
+.starlight-wrap {
+  position: relative; z-index: 1;
+  flex: 1; min-height: 0;
+  display: flex; align-items: stretch; gap: var(--sp-6);
+  padding: var(--sp-2) 0 var(--sp-4);
+}
+.vinyl-pane {
+  flex: 0 0 min(36%, 420px);
+  min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--sp-6);
+}
+.disc-stage { position: relative; display: grid; place-items: center; }
+.disc-stage::before {
+  content: ""; position: absolute; width: 122%; height: 122%; border-radius: 50%;
+  background: radial-gradient(circle,
+    color-mix(in srgb, var(--star-a) 40%, transparent) 0%,
+    color-mix(in srgb, var(--star-b) 24%, transparent) 44%,
+    transparent 72%);
+  filter: blur(28px);
+  pointer-events: none;
+}
+.disc {
+  position: relative;
+  width: min(34vh, 320px); aspect-ratio: 1;
+  border-radius: 50%;
+  background-color: var(--ink-3);
+  background-size: cover; background-position: center;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--star-a) 55%, transparent),
+    0 26px 60px color-mix(in srgb, var(--ink) 30%, transparent),
+    0 0 64px color-mix(in srgb, var(--star-a) 38%, transparent);
+  animation: disc-spin 26s linear infinite;
+  animation-play-state: paused;
+}
+.disc.spinning { animation-play-state: running; }
+.disc::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .10) 0 1px, transparent 1px 5px),
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .26), transparent 48%);
+  pointer-events: none;
+}
+.disc-hole {
+  position: absolute; inset: 43%; border-radius: 50%;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, .18),
+    0 0 0 8px color-mix(in srgb, var(--ink) 62%, transparent);
+}
+@keyframes disc-spin {
+  to { transform: rotate(360deg); }
+}
+.track-meta { text-align: center; max-width: 100%; min-width: 0; }
+.track-title {
+  font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: 1.3;
+  text-shadow: 0 0 18px color-mix(in srgb, var(--star-a) 45%, transparent);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.track-artist { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.track-album { margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-3); letter-spacing: .06em; }
+
+.stage-starlight .ly {
+  flex: 1; min-width: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  border-radius: var(--r-xl);
+  background: color-mix(in srgb, var(--glass) 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--star-a) 24%, var(--hairline));
+  box-shadow:
+    0 18px 48px color-mix(in srgb, var(--ink) 14%, transparent),
+    inset 0 0 36px color-mix(in srgb, var(--star-a) 10%, transparent);
+  backdrop-filter: blur(18px);
+}
+[data-theme="dark"] .stage-starlight .ly {
+  background: color-mix(in srgb, var(--glass-3) 72%, transparent);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, .42),
+    inset 0 0 42px color-mix(in srgb, var(--star-a) 14%, transparent);
+}
+.stage-starlight .ly :deep(.line) {
+  text-shadow: 0 0 26px color-mix(in srgb, var(--star-a) 32%, transparent);
+}
+.stage-starlight .ly :deep(.word.active .pass),
+.stage-starlight .ly :deep(.word.linger .pass) {
+  text-shadow:
+    0 0 12px var(--star-a),
+    0 0 30px color-mix(in srgb, var(--star-b) 70%, transparent);
+}
+
+@media (max-width: 980px), (max-height: 640px) {
+  .stage-starlight { padding: 0 var(--sp-4); }
+  .starlight-wrap { flex-direction: column; gap: var(--sp-4); align-items: stretch; }
+  .vinyl-pane {
+    flex: 0 0 auto; flex-direction: row; justify-content: flex-start;
+    gap: var(--sp-4); padding: 0 var(--sp-2);
+  }
+  .disc-stage { flex-shrink: 0; }
+  .disc { width: min(24vw, 128px); }
+  .track-meta { text-align: left; }
+  .track-title { font-size: var(--fs-lg); }
+  .track-album { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .disc { animation: none; }
+}
 
 .ctr {
   position: relative; z-index: 1;
