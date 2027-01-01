@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { getLang, t } from './core/i18n';
 import { setTranslate } from './core/translate';
+import { installRendererErrorHandlers } from './core/errorBoundary';
 import './styles/tokens.css';
 import './styles/base.css';
 
@@ -10,4 +11,6 @@ import './styles/base.css';
 // 第一次渲染拿到的就是当前语言的文案。
 setTranslate(t, getLang);
 
-createApp(App).mount('#lanyue-app');
+const app = createApp(App);
+installRendererErrorHandlers(app);
+app.mount('#lanyue-app');
