@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
 register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
   parentURL: import.meta.url,
@@ -16,56 +17,7 @@ register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
 const g = globalThis;
 const prefsWrites = [];
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 180;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.ended = false;
-    this.preload = '';
-    this.readyState = 0;
-    this.error = null;
-    this.listeners = new Map();
-  }
-
-  addEventListener(type, fn) {
-    const list = this.listeners.get(type) || [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener() {}
-
-  emit(type) {
-    if (type === 'ended') this.ended = true;
-    for (const fn of this.listeners.get(type) || []) fn();
-  }
-
-  play() {
-    this.paused = false;
-    this.ended = false;
-    this.readyState = 4;
-    queueMicrotask(() => this.emit('play'));
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-    queueMicrotask(() => this.emit('pause'));
-  }
-
-  load() {
-    this.readyState = this.src ? 2 : 0;
-  }
-
-  removeAttribute(name) {
-    if (name === 'src') this.src = '';
-  }
-}
+const FakeAudio = createFakeAudio({ countPlays: false });
 
 /** 每只元素的音频图：gains[0] = EQ preamp，gains[1] = ReplayGain */
 const graphGains = new WeakMap();
