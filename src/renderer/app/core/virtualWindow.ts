@@ -13,7 +13,7 @@
  * 载入与生产同源的 tokens.css / base.css / 组件样式，量 .row 的
  * offsetHeight 与相邻两行顶边之差，得到：
  *
- *   LocalSongTable   行盒 52px  行距 1px  ⇒ 步距 53px
+ *   SongTable(local) 行盒 52px  行距 1px  ⇒ 步距 53px
  *   SongTable        行盒 56px  行距 2px  ⇒ 步距 58px
  *   SongTable compact 行盒 46px 行距 2px  ⇒ 步距 48px
  *
@@ -31,7 +31,7 @@ export interface RowMetrics {
   pitch: number;
 }
 
-/** 本地曲库表行度量（实测） */
+/** 本地曲库表（SongTable local 变体）行度量（实测） */
 export const LOCAL_ROW: RowMetrics = { box: 52, gap: 1, pitch: 53 };
 
 /** 通用歌曲表行度量（实测） */
