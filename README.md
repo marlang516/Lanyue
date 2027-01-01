@@ -142,9 +142,10 @@ Lanyue/
 
 | 文档 | 什么时候读它 |
 |---|---|
-| [用户手册](docs/user/README.md) | **只用不写代码**：安装、SmartScreen、账号音质、排障、数据备份 |
+| [AGENTS.md](AGENTS.md) | coding agent 的入口：必跑命令 + 已被检查钉住的规则 |
+| [贡献指南](CONTRIBUTING.md) | 第一次提交前 |
 | [架构全景](docs/architecture/OVERVIEW.md) | 第一次读这个仓库；或要改某个链路但不确定边界在哪 |
-| [贡献指南](CONTRIBUTING.md) | 第一次提交前（「铁律」一节是重点） |
+| [用户手册](docs/user/README.md) | **只用不写代码**：安装、SmartScreen、账号音质、排障、数据备份 |
 | [安全策略](SECURITY.md) | 报告漏洞前；想了解暴露面与已知未闭合项 |
 | [更新日志](CHANGELOG.md) | 用户可感知的变化 |
 | [发版手册](docs/RELEASING.md) | 要发一个版本时（节奏、tag、打包、跨平台边界） |

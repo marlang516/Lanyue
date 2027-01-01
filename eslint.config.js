@@ -38,6 +38,15 @@ module.exports = [
     },
   },
   {
+    // 主进程即 UI 线程：业务日志一律走 src/utils/logger.js（分级 / 脱敏 / 落盘）。
+    // 裸 console.log 绕过脱敏与落盘 —— 这条规则把 CONTRIBUTING 里的一句话约定变成 lint。
+    files: ['src/main/**/*.js', 'src/utils/**/*.js', 'src/api/**/*.js'],
+    ignores: ['src/utils/logger.js'],
+    rules: {
+      'no-console': ['error', { allow: ['warn', 'error'] }],
+    },
+  },
+  {
     files: ['test/**/*.js'],
     languageOptions: {
       globals: {
