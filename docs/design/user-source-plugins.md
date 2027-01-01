@@ -180,3 +180,8 @@ mg: ['musicUrl'], local: ['musicUrl', 'lyric', 'pic'] }`，没有搜索动作；
 - 开关持久化在 `user-sources.json` 的 `proxySearch` 字段；通道
   `source-plugins-set-proxy-search`，设置 → 音源插件 页提供开关。
 - 自带搜索动作的 LX 源不受该开关影响（仍注册直接搜索插件）。
+
+### 翻页与聚合解耦（policies.pageSize）
+`aggregateLimit` 只决定是否进入「全部」默认聚合；单源搜索的 `hasMore` 改看
+`policies.pageSize`（0/缺省时回退 `aggregateLimit`）。LX 搜索源（aggregateLimit=20）
+与代理搜索源（aggregateLimit=0、pageSize=20）显式选中时都能正常翻页（`page=2…`）。

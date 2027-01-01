@@ -54,8 +54,34 @@ function aggregateHasMore(groups) {
   });
 }
 
+/**
+ * 单源搜索的页大小：与「是否进全部聚合」解耦。
+ * 代理搜索插件 aggregateLimit=0（不进全部聚合）但 search 仍按 pageSize 分页。
+ * @param {{_policies?:{pageSize?:number, aggregateLimit?:number}}|null|undefined} plugin
+ * @returns {number}
+ */
+function resolveSearchPageSize(plugin) {
+  const p = plugin && plugin._policies ? plugin._policies : {};
+  const pageSize = Number(p.pageSize);
+  if (Number.isFinite(pageSize) && pageSize > 0) return Math.floor(pageSize);
+  const agg = Number(p.aggregateLimit);
+  return Number.isFinite(agg) && agg > 0 ? Math.floor(agg) : 0;
+}
+
+/**
+ * 单源搜索是否还有下一页：按页大小算，不看该源是否参与「全部」聚合。
+ * @param {{_policies?:Object}|null|undefined} plugin
+ * @param {Array} songs
+ * @returns {boolean}
+ */
+function singleSourceHasMore(plugin, songs) {
+  return aggregateHasMore([{ songs, limit: resolveSearchPageSize(plugin) }]);
+}
+
 module.exports = {
   planAggregateSearch,
   clipAggregateSongs,
   aggregateHasMore,
+  resolveSearchPageSize,
+  singleSourceHasMore,
 };

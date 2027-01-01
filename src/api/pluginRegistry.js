@@ -53,6 +53,7 @@ const POLICY_DEFAULTS = Object.freeze({
   probeable: false,      // 参与可用性探针
   order: 100,            // 展示与聚合顺序（小者在前）
   aggregateLimit: 5,     // 'all' 聚合时每页最多留几条；必须等于该源 search 页大小，更小会丢掉已取回的歌。0 = 不参与
+  pageSize: 0,           // 单源搜索页大小（hasMore 判定用）；0 = 回退 aggregateLimit
 });
 
 /**

@@ -92,6 +92,7 @@ function createLxSearchPlugin(runtime, logger = null) {
       fallbackSource: true,
       probeable: false,
       aggregateLimit: 20,
+      pageSize: 20,
     },
 
     async search(keyword, page = 1) {
@@ -185,6 +186,7 @@ function createLxProxySearchPlugin(runtime, { searchFn, logger = null } = /** @t
       fallbackSource: false,
       probeable: false,
       aggregateLimit: 0,
+      pageSize: 20,
     },
 
     async search(keyword, page = 1) {

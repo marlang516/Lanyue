@@ -16,7 +16,7 @@
 
 const { defaultRegistry, loadPlatformPlugins } = require('./pluginRegistry');
 const { createPlatformGateway } = require('./gateway');
-const { planAggregateSearch, clipAggregateSongs, aggregateHasMore } = require('./services/aggregateSearch');
+const { planAggregateSearch, clipAggregateSongs, aggregateHasMore, singleSourceHasMore } = require('./services/aggregateSearch');
 const recommendations = require('./recommendations');
 const logger = require('../utils/logger');
 const { normalizeQQCookie, detectQQCookieType, extractQQUin, extractQQMusickey } = require('../utils/cookie');
@@ -140,8 +140,9 @@ async function searchMusic(keyword, source, page = 1, opts) {
   if (!_registry.has(source)) return { songs: [], source, error: `未知平台: ${source}` };
   const plugin = _registry.get(source);
   const songs = await gateway.search(source, keyword, page);
-  const limit = plugin && plugin._policies ? plugin._policies.aggregateLimit : 0;
-  return { songs, source, error: null, hasMore: aggregateHasMore([{ songs, limit }]) };
+  // hasMore 看搜索页大小（pageSize，缺省回退 aggregateLimit），与「是否进全部聚合」解耦：
+  // 代理搜索源 aggregateLimit=0（不进「全部」）但 pageSize=20，显式选中时仍可翻页。
+  return { songs, source, error: null, hasMore: singleSourceHasMore(plugin, songs) };
 }
 
 // ─── 专辑搜索（插件架构版）─────────────────────────────────

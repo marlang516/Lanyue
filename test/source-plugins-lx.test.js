@@ -36,6 +36,7 @@ const { createLxSearchPlugin, createLxProxySearchPlugin, encodeLxSongId, decodeL
 const { LX_CATALOG } = require('../src/api/sourcePlugins/lxCatalog');
 const { PluginRegistry } = require('../src/api/pluginRegistry');
 const { createResolveTrackService } = require('../src/api/services/resolveTrackService');
+const { resolveSearchPageSize, singleSourceHasMore } = require('../src/api/services/aggregateSearch');
 
 const LX_FIXTURE = `/*!
  * @name 测试 LX 音源
@@ -712,4 +713,54 @@ test('LX 代理搜索开关 IPC 通道在契约中登记', () => {
   const { CHANNELS, METHODS } = require('../src/shared/ipcContract');
   assert.ok(CHANNELS['source-plugins-set-proxy-search'] && (CHANNELS['source-plugins-set-proxy-search'].invoke || []).includes('main'));
   assert.equal(METHODS.sourcePluginsSetProxySearch, 'source-plugins-set-proxy-search');
+});
+
+
+// ── 单源搜索翻页（hasMore 与「全部聚合」解耦） ──────────────
+
+test('代理搜索源 aggregateLimit=0 仍按 pageSize 判定 hasMore，翻到 page=2 能带回新结果', async () => {
+  const built = buildLxRuntime({ script: LX_FIXTURE, request: okRequest, logger: null });
+  const searchFn = async (platformId, keyword, page) => {
+    if (platformId !== 'netease') return [];
+    return Array.from({ length: 20 }, (_, i) => ({
+      id: `${page}-${i}`,
+      source: 'netease',
+      title: `第${page}页第${i}首`,
+      artist: '歌手',
+      album: '专辑',
+      duration: 200000,
+    }));
+  };
+  const plugin = createLxProxySearchPlugin(built.runtime, { searchFn });
+  assert.equal(plugin.policies.aggregateLimit, 0);
+  assert.equal(resolveSearchPageSize({ _policies: plugin.policies }), 20);
+  assert.equal(singleSourceHasMore({ _policies: plugin.policies }, []), false);
+
+  const page1 = await plugin.search('歌', 1);
+  const page2 = await plugin.search('歌', 2);
+  assert.equal(page1.length, 20);
+  assert.equal(page2.length, 20);
+  assert.equal(singleSourceHasMore({ _policies: plugin.policies }, page1), true, '满页时 hasMore=true');
+  assert.notEqual(page1[0].title, page2[0].title, 'page=2 返回新一页结果');
+  assert.ok(page1[0].title.startsWith('第1页'));
+  assert.ok(page2[0].title.startsWith('第2页'));
+
+  // 不满一页时没有下一页
+  assert.equal(singleSourceHasMore({ _policies: plugin.policies }, page1.slice(0, 19)), false);
+  built.runtime.destroy();
+});
+
+test('自带搜索的 LX 源与内置平台单源 hasMore 仍按页大小算（缺省回退 aggregateLimit）', () => {
+  assert.equal(resolveSearchPageSize({ _policies: { aggregateLimit: 20, pageSize: 20 } }), 20);
+  assert.equal(resolveSearchPageSize({ _policies: { aggregateLimit: 30, pageSize: 0 } }), 30);
+  assert.equal(resolveSearchPageSize({ _policies: { aggregateLimit: 0, pageSize: 20 } }), 20);
+  assert.equal(resolveSearchPageSize(null), 0);
+  assert.equal(singleSourceHasMore({ _policies: { aggregateLimit: 30 } }, new Array(30).fill({})), true);
+  assert.equal(singleSourceHasMore({ _policies: { aggregateLimit: 30 } }, new Array(29).fill({})), false);
+
+  const built = buildLxRuntime({ script: LX_SEARCH_FIXTURE, request: okRequest, logger: null });
+  const plugin = createLxSearchPlugin(built.runtime);
+  assert.equal(resolveSearchPageSize({ _policies: plugin.policies }), 20);
+  assert.equal(singleSourceHasMore({ _policies: plugin.policies }, new Array(20).fill({})), true);
+  built.runtime.destroy();
 });
