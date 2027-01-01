@@ -274,7 +274,7 @@ test('曲库视图接线了四视图切换、网格组件与不支持格式提�
   assert.match(store, /buildGroups/);
   assert.match(store, /visibleSongs/);
 
-  const table = read('../src/renderer/app/components/data/LocalSongTable.vue');
+  const table = read('../src/renderer/app/components/data/SongTable.vue');
   assert.match(table, /isUndecodableExt/);
   assert.match(table, /local\.unsupportedFormat/);
 

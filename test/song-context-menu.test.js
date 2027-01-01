@@ -287,11 +287,11 @@ test('五类歌曲行入口都接了全局菜单，菜单本体挂载在 AppShel
 
   assert.match(table, /e\.target\.closest\('button, input, a, select, textarea'\)/);
 
-  const local = read('src/renderer/app/components/data/LocalSongTable.vue');
-  assert.match(local, /@contextmenu\.prevent="openRowMenu/);
-  assert.match(local, /openSongMenu\(/);
-  assert.match(local, /local: true/);
-  assert.match(local, /e\.target\.closest\('button, input, a, select, textarea'\)/);
+  // 本地曲库表已并入 SongTable 的 local 模式：同一个全局菜单，但必须带 local: true
+  // （本地条目没有在线源 id，菜单据此去掉收藏/加入歌单/下载）
+  assert.match(table, /song: s, local: true/);
+  assert.match(table, /emit\('open', s\)/);
+  assert.match(table, /emit\('delete', s\)/);
 
   const discover = read('src/renderer/app/components/data/DiscoverRankList.vue');
   assert.match(discover, /@contextmenu\.prevent="openMenu\(\$event, first, 0\)"/);

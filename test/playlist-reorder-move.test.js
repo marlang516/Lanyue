@@ -318,7 +318,7 @@ test('pickDialog: 选中选项返回 id，取消返回 null', async () => {
 test('接线：SongTable 支持拖拽/Alt 键换序与 moveFrom 菜单上下文', () => {
   const src = read('src/renderer/app/components/data/SongTable.vue');
   assert.match(src, /reorderable\?: boolean/);
-  assert.match(src, /:draggable="canDrag"/);
+  assert.match(src, /:draggable="local \? undefined : canDrag"/);
   assert.match(src, /@dragstart="onDragStart\(/);
   assert.match(src, /@dragover="onDragOver\(/);
   assert.match(src, /@drop\.prevent="onDrop\(/);
