@@ -35,20 +35,10 @@
  */
 
 const request = require('../request');
+const { readSearchJson } = require('../services/searchJson');
 const { asSong } = require('../songShape');
 const { testAudioLink } = require('../request');
 const logger = require('../../utils/logger');
-
-async function readSearchJson(url, options) {
-  if (typeof request.consumeSearchBody === 'function') {
-    return request.consumeSearchBody(url, options);
-  }
-  const result = await request(url, options);
-  if (result == null || typeof result !== 'object') {
-    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
-  }
-  return result;
-}
 
 const SEARCH_HOST = 'https://search.5sing.kugou.com';
 const API_HOST = 'https://mobileapi.5sing.kugou.com';
@@ -161,7 +151,7 @@ async function fivesingSearch(keyword, page = 1) {
     filter: '0',
     type: '0',
   });
-  const res = await readSearchJson(`${SEARCH_HOST}/home/json?${params}`, { headers: HEADERS, timeout: 8000 });
+  const res = await readSearchJson(request, `${SEARCH_HOST}/home/json?${params}`, { headers: HEADERS, timeout: 8000 });
   const list = (res && res.list) || (res && res.data && res.data.list) || [];
   return (Array.isArray(list) ? list : []).map(mapSong).filter(Boolean);
 }

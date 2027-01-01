@@ -32,21 +32,10 @@
 const https = require('https');
 const http = require('http');
 const request = require('../request');
+const { readSearchJson } = require('../services/searchJson');
 const { asSong } = require('../songShape');
 const { testAudioLink } = require('../request');
 const logger = require('../../utils/logger');
-
-/** 见 kugou.readSearchJson。 */
-async function readSearchJson(url, options) {
-  if (typeof request.consumeSearchBody === 'function') {
-    return request.consumeSearchBody(url, options);
-  }
-  const result = await request(url, options);
-  if (result == null || typeof result !== 'object') {
-    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
-  }
-  return result;
-}
 
 /** 单曲搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
 const SEARCH_PAGE_SIZE = 20;
@@ -126,7 +115,7 @@ async function miguSearch(keyword, page = 1) {
     pageSize: String(SEARCH_PAGE_SIZE),
     searchSwitch,
   });
-  const res = await readSearchJson(`${SEARCH_HOST}/MIGUM2.0/v1.0/content/search_all.do?${params}`, {
+  const res = await readSearchJson(request, `${SEARCH_HOST}/MIGUM2.0/v1.0/content/search_all.do?${params}`, {
     headers: { Referer: REFERER },
     timeout: 8000,
   });

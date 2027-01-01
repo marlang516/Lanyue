@@ -11,6 +11,7 @@
 const qqMusic = require('qq-music-api');
 const qqGetSign = require('qq-music-api/util/sign');
 const request = require('../request');
+const { readSearchJson } = require('../services/searchJson');
 const { asSong } = require('../songShape');
 const { AppError } = require('../../shared/errors');
 const {
@@ -20,17 +21,6 @@ const {
 const logger = require('../../utils/logger');
 
 /** 专辑搜索：4xx / 非对象必须抛，不能被外层 catch 折成空列表。 */
-async function readSearchJson(url, options) {
-  if (typeof request.consumeSearchBody === 'function') {
-    return request.consumeSearchBody(url, options);
-  }
-  const result = await request(url, options);
-  if (result == null || typeof result !== 'object') {
-    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
-  }
-  return result;
-}
-
 /** 单曲搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
 const SEARCH_PAGE_SIZE = 30;
 
@@ -269,7 +259,7 @@ async function qqSearchAlbum(keyword, page = 1) {
     // ── Step 1: smartbox（直接专辑 + 歌手 mid） ──
     let smartAlbums = [];
     const singerMids = [];
-    const smartData = await readSearchJson(
+    const smartData = await readSearchJson(request, 
       `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(keyword)}&g_tk=5381&_t=${Date.now()}&format=json`,
       { headers: { 'Referer': 'https://y.qq.com' } }
     );

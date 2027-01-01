@@ -132,11 +132,6 @@ export const sourcesWithoutCharts: ComputedRef<readonly string[]> = computed(() 
   return chartlessPlatformIds(live, DISCOVER_SECTIONS.map((p) => p.plat));
 });
 
-export const activePlatformMeta: ComputedRef<DiscoverPlatformGroup> = computed(
-  () => DISCOVER_SECTIONS.find((p) => p.plat === discover.activePlat)
-    || { plat: discover.activePlat, sections: [] },
-);
-
 export function platformSections(plat: string): readonly DiscoverSection[] {
   return resolveTitles((DISCOVER_SECTIONS.find((p) => p.plat === plat) || { sections: [] }).sections);
 }

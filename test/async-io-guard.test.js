@@ -38,7 +38,6 @@ const BASELINE = {
   'src/main/updateMirror.js': { apis: ['readFileSync'], why: '读取打包内 app-update.yml，启动早期一次性读取' },
   'src/main/updater.js': { apis: ['existsSync'], why: '更新器判断配置存在，失败即降级，不落业务热路径' },
   'src/utils/atomicFile.js': { apis: ['writeFileSync', 'renameSync', 'unlinkSync', 'readdirSync', 'readFileSync', 'copyFileSync'], why: '原子写本身是同步原语（终态落盘 / 崩溃窗口语义耦合）' },
-  'src/utils/config.js': { apis: ['readFileSync', 'writeFileSync', 'renameSync'], why: '配置单例的同步读写入口，调用点已在启动期' },
   'src/utils/cookieStore.js': { apis: ['existsSync', 'readFileSync', 'writeFileSync', 'renameSync'], why: 'Cookie 缓存小文件，读取点分散在请求前' },
   'src/utils/history.js': { apis: ['existsSync', 'renameSync'], why: '损坏历史文件隔离（重命名）与兼容期判存在；热路径已改异步' },
   'src/utils/logger.js': { apis: ['mkdirSync', 'appendFileSync'], why: '日志落盘是同步的，保证崩溃前最后几条不丢' },

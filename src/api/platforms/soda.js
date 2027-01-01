@@ -44,20 +44,10 @@
  */
 
 const request = require('../request');
+const { readSearchJson } = require('../services/searchJson');
 const { asSong } = require('../songShape');
 const { testAudioLink } = require('../request');
 const logger = require('../../utils/logger');
-
-async function readSearchJson(url, options) {
-  if (typeof request.consumeSearchBody === 'function') {
-    return request.consumeSearchBody(url, options);
-  }
-  const result = await request(url, options);
-  if (result == null || typeof result !== 'object') {
-    throw Object.assign(new Error('搜索失败：响应不是对象'), { code: 'BAD_SEARCH_PAYLOAD' });
-  }
-  return result;
-}
 
 const SEARCH_HOST = 'https://api.qishui.com';
 const SHARE_HOST = 'https://music.douyin.com';
@@ -165,7 +155,7 @@ async function sodaSearch(keyword, page = 1) {
     count: String(PAGE_SIZE),
     _rticket: String(Date.now()),
   });
-  const res = await readSearchJson(`${SEARCH_HOST}/luna/search/track?${query}`, {
+  const res = await readSearchJson(request, `${SEARCH_HOST}/luna/search/track?${query}`, {
     headers: SEARCH_HEADERS,
     timeout: 10000,
   });

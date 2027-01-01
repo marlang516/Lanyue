@@ -114,10 +114,6 @@ export function infoDialog(opts: DialogOptions = {}): Promise<boolean> {
   return openDialog({ kind: 'info', okText: t('common.gotIt'), cancelText: '', ...opts }) as Promise<boolean>;
 }
 
-export function alertDialog(opts: DialogOptions = {}): Promise<boolean> {
-  return openDialog({ kind: 'confirm', okText: t('common.gotIt'), cancelText: '', ...opts }) as Promise<boolean>;
-}
-
 /** 选项对话框：点中某项返回其 id，取消/关闭返回 null */
 export function pickDialog(opts: DialogOptions & { options: DialogOption[] }): Promise<string | null> {
   return openDialog({ ...opts, kind: 'pick', okText: '' }) as Promise<string | null>;

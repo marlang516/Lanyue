@@ -156,10 +156,6 @@ export function isSelected(song: unknown): boolean {
   return search.selected.has(songKey(song));
 }
 
-export function isActiveSong(song: unknown): boolean {
-  return search.detail === null && search.songs.length > 0 && songKey(song) === songKey(search.songs[0]) ? false : false;
-}
-
 export async function initSearch(): Promise<void> {
   const [platforms, history] = await Promise.all([
     callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []),
@@ -168,10 +164,6 @@ export async function initSearch(): Promise<void> {
   search.platforms = Array.isArray(platforms) ? platforms : [];
   rememberPlatformNames(search.platforms);
   search.history = Array.isArray(history) ? history : [];
-}
-
-export function setKeyword(kw: unknown): void {
-  search.keyword = String(kw || '');
 }
 
 export function setType(type: string): void {
