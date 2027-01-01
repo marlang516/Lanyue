@@ -243,7 +243,6 @@ test('接线：导航项、App.vue 视图映射与 RadioView 文件都在', () =
   const app = read('src/renderer/app/App.vue');
   const view = read('src/renderer/app/views/RadioView.vue');
   assert.match(ui, /\{\s*id:\s*'radio',\s*label:\s*'nav\.radio'/);
-  assert.match(ui, /command\('go-radio'/);
   assert.match(app, /import RadioView from '\.\/views\/RadioView\.vue'/);
   assert.match(app, /ui\.view === 'radio'/);
   assert.match(view, /startRadio\(/);
@@ -270,7 +269,7 @@ test('接线：搜索页接入曲风/场景预设并提供电台入口', () => {
 
 test('i18n：电台与预设词条中英齐备且占位符一致', () => {
   const keys = [
-    'nav.radio', 'cmd.keys.goRadio',
+    'nav.radio',
     'search.preset.genre', 'search.preset.scene', 'search.preset.openRadio',
     'radio.title', 'radio.subtitle', 'radio.genre', 'radio.scene', 'radio.badge',
     'radio.songCount', 'radio.shuffle', 'radio.more', 'radio.adding', 'radio.stop',

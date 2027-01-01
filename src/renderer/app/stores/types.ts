@@ -517,12 +517,3 @@ export interface NavItem {
   label: string;
   icon: string;
 }
-
-/** 命令面板条目 */
-export interface CommandItem {
-  id: string;
-  title: string;
-  sub: string;
-  keys: string;
-  run: () => void;
-}

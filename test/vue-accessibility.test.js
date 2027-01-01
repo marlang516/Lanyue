@@ -28,7 +28,6 @@ test('all teleported modal surfaces use the shared focus and background isolatio
 
   for (const file of [
     ['components', 'shell', 'DialogHost.vue'],
-    ['components', 'shell', 'CommandPalette.vue'],
     ['components', 'player', 'PlayQueueDrawer.vue'],
     ['components', 'data', 'PlaylistPeek.vue'],
     ['views', 'NowPlayingView.vue'],
