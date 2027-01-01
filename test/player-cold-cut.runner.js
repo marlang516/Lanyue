@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
 register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
   parentURL: import.meta.url,
@@ -12,72 +13,7 @@ register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
 const RESOLVE_MS = 120;
 const audios = [];
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 180;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.ended = false;
-    this.preload = '';
-    this.readyState = 0;
-    this.error = null;
-    this.playCount = 0;
-    this.listeners = new Map();
-    audios.push(this);
-  }
-
-  addEventListener(type, fn) {
-    const list = this.listeners.get(type) || [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener() {}
-
-  emit(type) {
-    if (type === 'ended') this.ended = true;
-    for (const fn of this.listeners.get(type) || []) fn();
-  }
-
-  play() {
-    if (this._failPlay) {
-      this.paused = true;
-      return Promise.reject(new Error('play failed'));
-    }
-    this.paused = false;
-    this.ended = false;
-    this.playCount += 1;
-    this.readyState = 4;
-    queueMicrotask(() => this.emit('play'));
-    const wait = typeof g.__playDelay === 'function' ? g.__playDelay(this) : 0;
-    if (wait > 0) {
-      return new Promise((resolve, reject) => {
-        setTimeout(() => {
-          if (this.paused) reject(new DOMException('The play() request was interrupted by a call to pause()', 'AbortError'));
-          else resolve();
-        }, wait);
-      });
-    }
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-    queueMicrotask(() => this.emit('pause'));
-  }
-
-  load() {
-    this.readyState = this.src ? 2 : 0;
-  }
-
-  removeAttribute(name) {
-    if (name === 'src') this.src = '';
-  }
-}
+const FakeAudio = createFakeAudio({ audios, failPlay: true, playDelay: true });
 
 const g = globalThis;
 g.window = g;

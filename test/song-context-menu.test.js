@@ -9,58 +9,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { register } from 'node:module';
+import { registerEsmHook } from './helpers/esmHook.mjs';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
-const HOOK = `
-export async function resolve(specifier, context, nextResolve) {
-  if (specifier.endsWith('.json')) {
-    const r = await nextResolve(specifier, context);
-    return { ...r, format: 'module', shortCircuit: true };
-  }
-  const bare = specifier.startsWith('.') && !/\\.(?:js|mjs|cjs|ts|json|node)$/.test(specifier);
-  if (!bare) return nextResolve(specifier, context);
-  let lastErr;
-  for (const ext of ['.ts', '.js', '.mjs']) {
-    try { return await nextResolve(specifier + ext, context); } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
-}
-export async function load(url, context, nextLoad) {
-  if (url.endsWith('.json')) {
-    const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
-    const text = await readFile(fileURLToPath(url), 'utf8');
-    return { format: 'module', shortCircuit: true, source: 'export default ' + text + ';' };
-  }
-  return nextLoad(url, context);
-}
-`;
-register('data:text/javascript,' + encodeURIComponent(HOOK), { parentURL: import.meta.url });
+registerEsmHook(import.meta.url);
 
 const g = globalThis;
 g.window = g;
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 180;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.preload = '';
-    this.readyState = 0;
-    this.error = null;
-    this.ended = false;
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  play() { this.paused = false; return Promise.resolve(); }
-  pause() { this.paused = true; }
-  load() {}
-  removeAttribute(name) { if (name === 'src') this.src = ''; }
-}
+const FakeAudio = createFakeAudio({ events: false, countPlays: false, setsReadyOnPlay: false, loadResetsReady: false });
 g.Audio = FakeAudio;
 
 const savedQueues = [];
