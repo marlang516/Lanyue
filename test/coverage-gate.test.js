@@ -25,6 +25,8 @@ const {
   parseCoverageReport,
   readBaseline,
   evaluateCoverage,
+  summarizeFailures,
+  formatFailureSummary,
 } = require('../scripts/check-coverage-gate.cjs');
 
 const SAMPLE = `
@@ -62,6 +64,14 @@ test('parseCoverageReport：解析 all files 与各文件行覆盖率（忽略�
   assert.equal(r.files['crossSourceAggregate.js'], 100);
   assert.equal(r.files['ipcContract.js'], 99.31);
   assert.ok(!('src' in r.files) && !('utils' in r.files), '目录辅助行不许当成文件覆盖率');
+});
+
+test('parseCoverageReport：Node 24 spec 报告器的 ℹ 前缀覆盖率表同样解析得出', () => {
+  const prefixed = SAMPLE.split('\n').map((l) => 'ℹ ' + l.replace(/^#\s?/, '')).join('\n');
+  const r = parseCoverageReport(prefixed);
+  assert.equal(r.overall, 75.77, 'ℹ 前缀的 all files 行必须认出来（Node 24 本机跑门禁才会绿）');
+  assert.equal(r.files['urlGuard.js'], 96.99);
+  assert.equal(r.files['ipcContract.js'], 99.31);
 });
 
 test('parseCoverageReport：没有报告表的输出解析为空（不是假绿）', () => {
@@ -109,6 +119,82 @@ test('evaluateCoverage：核心文件从报告消失 / 缺 all files 行 → 一
   assert.ok(v2.errors.some((e) => /缺少 "# all files" 汇总行/.test(e)));
 });
 
+// 失败输出样本：TAP 的 not ok 在头部，覆盖率表在尾部（原来只截尾部 40 行，只能看到覆盖率表）
+const TAP_FAILURE = [
+  'TAP version 13',
+  '# Subtest: 解析器认得覆盖率报告表',
+  'ok 1 - 解析器认得覆盖率报告表',
+  '# Subtest: 并发下载时不该丢任务',
+  'not ok 2 - 并发下载时不该丢任务',
+  '  ---',
+  '  duration_ms: 12.5',
+  "  type: 'test'",
+  "  location: 'test/download.test.js:42:1'",
+  "  failureType: 'testCodeFailure'",
+  '  error: |-',
+  '    Expected values to be strictly equal:',
+  '    3 !== 2',
+  "  code: 'ERR_ASSERTION'",
+  '  ...',
+  '1..3',
+  '# tests 3',
+  '# pass 1',
+  '# fail 1',
+].join('\n') + SAMPLE;
+
+test('summarizeFailures：TAP 失败时给出用例名与首行错误（覆盖率表不冒名顶替）', () => {
+  const f = summarizeFailures(TAP_FAILURE);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].name, '并发下载时不该丢任务');
+  assert.match(f[0].detail, /Expected values to be strictly equal/, '摘要要带错误首行，便于不回日志就能定位');
+
+  const summary = formatFailureSummary(TAP_FAILURE).join('\n');
+  assert.match(summary, /✗ 并发下载时不该丢任务/, '控制台摘要必须点名失败用例（不再是尾部覆盖率表）');
+  assert.match(summary, /失败用例 1 条/);
+  assert.ok(!/all files/.test(summary), '摘要不许把覆盖率表当失败详情刷出来');
+});
+
+test('summarizeFailures：spec 报告器的 ✖ 行同样认得，且跳过标题行', () => {
+  const spec = [
+    '✖ failing tests:',
+    '',
+    'test at test/download.test.js:42:1',
+    '✖ 并发下载时不该丢任务 (12.5ms)',
+    '  Expected values to be strictly equal:',
+    '  3 !== 2',
+    '',
+  ].join('\n');
+  const f = summarizeFailures(spec);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].name, '并发下载时不该丢任务');
+  assert.match(f[0].detail, /Expected values to be strictly equal/);
+});
+
+test('summarizeFailures：spec 报告器里同一用例出现两遍只留一条，且取带堆栈的那条', () => {
+  const spec = [
+    '✖ 并发下载时不该丢任务 (12.5ms)',
+    'ℹ tests 3',
+    'ℹ fail 1',
+    '',
+    '✖ failing tests:',
+    '',
+    'test at test/download.test.js:42:1',
+    '✖ 并发下载时不该丢任务 (12.5ms)',
+    '  Expected values to be strictly equal:',
+    '  3 !== 2',
+    '',
+  ].join('\n');
+  const f = summarizeFailures(spec);
+  assert.equal(f.length, 1, '进度段与失败段各打一遍，不许算成两条失败');
+  assert.match(f[0].detail, /Expected values to be strictly equal/);
+});
+
+test('summarizeFailures：全绿输出返回空数组（不误报）', () => {
+  const green = ['TAP version 13', 'ok 1 - 用例甲', 'ok 2 - 用例乙', '1..2', '# tests 2', '# pass 2'].join('\n') + SAMPLE;
+  assert.deepEqual(summarizeFailures(green), []);
+  assert.deepEqual(summarizeFailures(''), []);
+});
+
 test('基线配置与实际仓库对齐：核心模块在 src 下唯一落点、门槛=90、基线不高于实测值', () => {
   const b = readBaseline();
   assert.equal(b.coreLineMin, 90, 'FR-A3 要求核心纯逻辑模块行覆盖率 ≥90%');
@@ -145,6 +231,7 @@ test('接线守卫：CI 独立 job 跑覆盖率门禁，且不拖慢离线 verif
   const job = ci.slice(jobStart, nextJob > jobStart ? nextJob : undefined);
   assert.match(job, /npm run test:coverage:gate/, 'coverage-gate job 必须执行覆盖率门禁脚本');
   assert.match(job, /runs-on: windows-latest/, '覆盖率门禁应与单测同平台（Windows）以保持口径一致');
+  assert.match(job, /\.artifacts\/coverage-gate-failure\.log/, '单测失败日志要能在 CI 里作为 artifact 拿到');
 
   const scripts = JSON.parse(read('package.json')).scripts;
   assert.equal(scripts['test:coverage:gate'], 'node scripts/check-coverage-gate.cjs');

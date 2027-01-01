@@ -27,9 +27,13 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { parseTap } = require('./ci-doctor.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const BASELINE_FILE = path.join(__dirname, 'coverage-baseline.json');
+/** 单测失败时的完整日志（`.artifacts/` 已在 .gitignore 里） */
+const FAILURE_LOG = path.join(ROOT, '.artifacts', 'coverage-gate-failure.log');
+const MAX_FAILURES_SHOWN = 5;
 
 /** 与 package.json test:coverage 同口径的测试面（不进入 quarantine 豁免目录） */
 const TEST_ARGS = [
@@ -44,6 +48,8 @@ const TEST_ARGS = [
 /**
  * 解析 Node 内置覆盖率报告表（形如 `#   urlGuard.js  | 96.99 | 84.40 | 97.50 | ...`）。
  * 只认带数值覆盖率的数据行与 `# all files` 汇总行；目录树辅助行忽略。
+ * Node 24 的 spec 报告器把每行前缀写成 `ℹ `（Node 22 是 `# `），两种都要认，
+ * 否则本机 Node 24 跑出来的报告会被判成「找不到覆盖率表」。
  * @param {string} text
  * @returns {{ overall: number|null, files: Record<string, number> }}
  */
@@ -52,8 +58,9 @@ function parseCoverageReport(text) {
   const files = {};
   let overall = null;
   for (const rawLine of src.split(/\r?\n/)) {
-    if (!rawLine.startsWith('#')) continue;
-    const line = rawLine.slice(1).trim();
+    const prefix = /^\s*(?:#|ℹ)\s?/.exec(rawLine);
+    if (!prefix) continue;
+    const line = rawLine.slice(prefix[0].length).trim();
     const all = /^all files\s*\|\s*([\d.]+)\s*\|/.exec(line);
     if (all) {
       overall = Number(all[1]);
@@ -121,6 +128,75 @@ function evaluateCoverage(report, baseline) {
 }
 
 /**
+ * 从单测输出里抽出失败用例摘要（用例名 + 首行错误）。
+ * 兼容 TAP（CI 非 TTY 下 Node 默认）与 spec 报告器的 `✖ 用例名 (1.2ms)` 行；全绿时返回空数组。
+ * @param {string} text
+ * @returns {Array<{name: string, detail: string}>}
+ */
+function summarizeFailures(text) {
+  const src = String(text || '');
+  const out = [];
+  for (const f of parseTap(src).failures) {
+    const detail = String(f.error || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || f.culprit || '';
+    out.push({ name: f.name, detail: detail.slice(0, 160) });
+  }
+  if (out.length) return out;
+  const lines = src.split(/\r?\n/);
+  // spec 报告器把失败用例先混在进度里打一遍，再在 `✖ failing tests:` 段落里带堆栈重打一遍：
+  // 优先读后者，并按用例名去重（进度里那遍后面跟的是 ℹ 汇总行，不是错误信息）。
+  const failingStart = lines.findIndex((l) => /^\s*✖ failing tests:\s*$/.test(l));
+  const seen = new Set();
+  for (let i = failingStart >= 0 ? failingStart : 0; i < lines.length; i++) {
+    // 只认带耗时后缀的用例行，避开 `✖ failing tests:` 这类标题行
+    const m = /^\s*[✖✗]\s+(.+?)\s+\([\d.]+m?s\)\s*$/.exec(lines[i]);
+    if (!m || seen.has(m[1])) continue;
+    seen.add(m[1]);
+    const next = (lines[i + 1] || '').trim();
+    const isDetail = next && !/^(ℹ|at |✖)/.test(next);
+    out.push({ name: m[1], detail: isDetail ? next.slice(0, 160) : '' });
+  }
+  return out;
+}
+
+/**
+ * 失败摘要的收尾格式：最多列 MAX_FAILURES_SHOWN 条用例名与首行错误，其余指向完整日志。
+ * 解析不到用例行时退回输出尾部 15 行（进程崩溃/超时也看得见）。
+ * @param {string} text
+ * @returns {string[]}
+ */
+function formatFailureSummary(text) {
+  const failures = summarizeFailures(text);
+  if (!failures.length) {
+    return [
+      '  输出里没解析到失败用例行（可能不是断言失败，而是进程崩溃/超时），输出尾部 15 行：',
+      String(text || '').split(/\r?\n/).slice(-15).join('\n'),
+    ];
+  }
+  const lines = ['  失败用例 ' + failures.length + ' 条'
+    + (failures.length > MAX_FAILURES_SHOWN ? '（只列前 ' + MAX_FAILURES_SHOWN + ' 条）：' : '：')];
+  for (const f of failures.slice(0, MAX_FAILURES_SHOWN)) {
+    lines.push('  ✗ ' + f.name + (f.detail ? '\n      ' + f.detail : ''));
+  }
+  return lines;
+}
+
+/**
+ * 把单测完整输出落到本地文件，控制台只留摘要（不刷屏）。
+ * @param {string} output
+ * @returns {string|null} 成功时的相对路径；写失败返回 null（不能盖住真正的失败原因）
+ */
+function writeFailureLog(output) {
+  try {
+    fs.mkdirSync(path.dirname(FAILURE_LOG), { recursive: true });
+    fs.writeFileSync(FAILURE_LOG, String(output || ''), 'utf8');
+    return path.relative(ROOT, FAILURE_LOG);
+  } catch (e) {
+    console.error('  （完整日志写入失败：' + (e && e.message ? e.message : e) + '）');
+    return null;
+  }
+}
+
+/**
  * 跑一遍全量单测并产出覆盖率文本（同步，输出可能很大，buffer 给到 64MiB）。
  * @returns {{ status: number|null, output: string }}
  */
@@ -155,9 +231,11 @@ function main(argv) {
     console.log('[coverage-gate] 运行全量单测并收集 src/** 行覆盖率（分钟级）...');
     const r = runCoverage();
     if (r.status !== 0) {
-      // 单测自己红了不是覆盖率问题：打印尾部便于定位（例如 429/超时/断言失败）
-      console.error('✗ 单测运行失败（退出码 ' + r.status + '），覆盖率判定中止：');
-      console.error(r.output.split(/\r?\n/).slice(-40).join('\n'));
+      // 单测自己红了不是覆盖率问题：打印失败用例摘要，完整日志落盘供翻（覆盖率表在输出尾部，只截尾部只会看到它）
+      console.error('✗ 单测运行失败（退出码 ' + r.status + '），覆盖率判定中止');
+      for (const line of formatFailureSummary(r.output)) console.error(line);
+      const logRel = writeFailureLog(r.output);
+      if (logRel) console.error('  完整日志：' + logRel);
       return 1;
     }
     reportText = r.output;
@@ -192,6 +270,10 @@ function main(argv) {
 module.exports = {
   TEST_ARGS,
   BASELINE_FILE,
+  FAILURE_LOG,
+  summarizeFailures,
+  formatFailureSummary,
+  writeFailureLog,
   parseCoverageReport,
   readBaseline,
   evaluateCoverage,
