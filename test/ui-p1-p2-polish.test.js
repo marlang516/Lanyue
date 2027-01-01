@@ -50,7 +50,6 @@ test('播放条：封面形态稳定、窄屏静音可用、低频工具收进�
   assert.match(bar, /player\.desktopStage/);
   assert.doesNotMatch(bar, /\.thumb\.live img \{ animation: spin/);
   assert.doesNotMatch(bar, /border-radius: 50%; \}/);
-  assert.match(read('components', 'shell', 'CommandPalette.vue'), /t\('shell\.commandMove'\)/);
 });
 
 test('下载排序图标统一箭头语言，封面容器有加载中渐变占位', () => {

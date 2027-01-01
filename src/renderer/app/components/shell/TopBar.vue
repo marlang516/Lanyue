@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ui, toggleTheme, togglePalette, openSearch, openDownloadDir } from '../../stores/ui';
+import { ui, toggleTheme, openSearch, openDownloadDir } from '../../stores/ui';
 import Icon from '../common/Icon.vue';
 import { t } from '../../core/i18n';
 import WindowControls from './WindowControls.vue';
@@ -40,9 +40,6 @@ function onEnter(): void {
         @click="toggleTheme()"
       >
         <Icon :name="ui.theme === 'dark' ? 'sun' : 'moon'" />
-      </button>
-      <button class="ly-icon-btn" :title="t('shell.commandPalette')" :aria-label="t('shell.commandPalette')" @click="togglePalette(true)">
-        <Icon name="command" />
       </button>
       <WindowControls />
     </div>

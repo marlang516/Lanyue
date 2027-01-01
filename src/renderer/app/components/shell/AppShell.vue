@@ -1,27 +1,18 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue';
-import { ui, togglePalette } from '../../stores/ui';
 import { player } from '../../stores/player';
 import { dialogState, settleDialog } from '../../core/dialog';
 import NavRail from './NavRail.vue';
 import TopBar from './TopBar.vue';
-import CommandPalette from './CommandPalette.vue';
 import ToastHost from './ToastHost.vue';
 import DialogHost from './DialogHost.vue';
 import SongContextMenu from '../data/SongContextMenu.vue';
 
 function onGlobalKey(e: KeyboardEvent): void {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && String(e.key).toLowerCase() === 'k') {
-    e.preventDefault();
-    togglePalette();
-    return;
-  }
   if (e.key !== 'Escape') return;
-  // ESC 关闭优先级：对话框 > 命令面板 > 大屏歌词。
+  // ESC 关闭优先级：对话框 > 大屏歌词。
   // 模态焦点管理通常会先处理 Escape；此处仍保留对话框的全局兜底。
   if (dialogState.open) { settleDialog(false); return; }
-  if (ui.paletteOpen) { togglePalette(false); return; }
   if (player.fullscreen) player.fullscreen = false;
 }
 
@@ -45,7 +36,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey));
       </div>
     </div>
 
-    <CommandPalette />
     <ToastHost />
     <DialogHost />
     <SongContextMenu />

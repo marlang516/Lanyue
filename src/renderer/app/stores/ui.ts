@@ -2,7 +2,7 @@
  * stores/ui.ts —— 外壳与全局 UI 状态
  *
  * 只放「跨视图共享且不属于某个业务域」的状态：
- *   视图、主题、语言、命令面板、启动态。
+ *   视图、主题、语言、启动态。
  * 业务数据一律进各自 store（search/library/download/player...）。
  */
 import { reactive } from 'vue';
@@ -10,7 +10,7 @@ import { callSafe } from '../core/bridge';
 import { getPrefString, setPref } from '../core/prefs';
 import { toast } from '../core/toast';
 import { restoreLanguage, loadLanguage, i18n, t } from '../core/i18n';
-import type { CommandItem, NavItem, ThemeMode } from './types';
+import type { NavItem, ThemeMode } from './types';
 
 /**
  * 导航契约：id 与视图注册表一一对应，顺序即图标轨顺序。
@@ -44,7 +44,6 @@ interface UiState {
   view: string;
   theme: ThemeMode;
   lang: string;
-  paletteOpen: boolean;
   railPinned: boolean;
   appVersion: string;
   /** 由外壳投递：SearchView 挂载/监听后消费并清空 */
@@ -56,7 +55,6 @@ export const ui = reactive<UiState>({
   view: 'home',
   theme: 'light',
   lang: 'zh',
-  paletteOpen: false,
   railPinned: true,
   appVersion: '',
   pendingSearch: '',   // 由外壳投递：SearchView 挂载/监听后消费并清空
@@ -81,17 +79,12 @@ export function toggleTheme(): void {
 export function setView(id: string | null | undefined): void {
   if (!id) return;
   ui.view = String(id);
-  ui.paletteOpen = false;
 }
 
 /** 带关键词进入搜索页；SearchView 消费 pendingSearch */
 export function openSearch(keyword = ''): void {
   ui.pendingSearch = String(keyword || '');
   setView('search');
-}
-
-export function togglePalette(force?: unknown): void {
-  ui.paletteOpen = typeof force === 'boolean' ? force : !ui.paletteOpen;
 }
 
 /** 启动：版本、主题、语言；任何一项失败都不阻断界面 */
@@ -125,48 +118,4 @@ export async function openDownloadDir(): Promise<void> {
     return;
   }
   await callSafe('openFolder', [target], null);
-}
-
-/**
- * 命令面板数据源。
- * run 里只做「当前外壳就能完成」的动作；业务命令由各视图后续注册。
- *
- * title / keys 都是 getter（切语言后跟着变）。keys 是**检索用**的别名索引，
- * 不渲染到界面上；别名本身是语言相关的数据（中文界面按「首页」「队列」搜，
- * 英文界面按 home / queue 搜），所以进语言包（cmd.keys.*），代码里不留中文。
- */
-function command(
-  id: string,
-  title: () => string,
-  subKey: string,
-  keys: () => string,
-  run: () => void,
-): CommandItem {
-  const item = { id, run } as CommandItem;
-  Object.defineProperty(item, 'title', { get: title, enumerable: true });
-  Object.defineProperty(item, 'sub', { get: () => t(subKey), enumerable: true });
-  Object.defineProperty(item, 'keys', { get: keys, enumerable: true });
-  return item;
-}
-
-export const COMMANDS: readonly CommandItem[] = Object.freeze([
-  command('go-home', () => t('common.goTo', { name: t('nav.home') }), 'cmd.sub.nav', () => t('cmd.keys.goHome'), () => setView('home')),
-  command('go-search', () => t('common.goTo', { name: t('nav.search') }), 'cmd.sub.nav', () => t('cmd.keys.goSearch'), () => setView('search')),
-  command('go-radio', () => t('common.goTo', { name: t('nav.radio') }), 'cmd.sub.nav', () => t('cmd.keys.goRadio'), () => setView('radio')),
-  command('go-library', () => t('common.goTo', { name: t('nav.library') }), 'cmd.sub.nav', () => t('cmd.keys.goLibrary'), () => setView('library')),
-  command('go-recent', () => t('common.goTo', { name: t('nav.recent') }), 'cmd.sub.nav', () => t('cmd.keys.goRecent'), () => setView('recent')),
-  command('go-download', () => t('common.goTo', { name: t('nav.download') }), 'cmd.sub.nav', () => t('cmd.keys.goDownload'), () => setView('download')),
-  command('go-playlist', () => t('common.goTo', { name: t('nav.playlist') }), 'cmd.sub.nav', () => t('cmd.keys.goPlaylist'), () => setView('playlist')),
-  command('go-settings', () => t('common.goTo', { name: t('settings.title') }), 'cmd.sub.nav', () => t('cmd.keys.goSettings'), () => setView('settings')),
-  command('toggle-theme', () => t('common.toggleTheme'), 'cmd.sub.theme', () => t('cmd.keys.toggleTheme'), () => toggleTheme()),
-  command('open-download-dir', () => t('nav.openDownloadDir'), 'cmd.sub.folder', () => t('cmd.keys.openDownloadDir'), () => { void openDownloadDir(); }),
-]);
-
-export function matchCommands(keyword: unknown): CommandItem[] {
-  const kw = String(keyword || '').trim().toLowerCase();
-  if (!kw) return COMMANDS.slice();
-  return COMMANDS.filter((c) => {
-    const hay = `${c.title} ${c.sub} ${c.keys}`.toLowerCase();
-    return hay.includes(kw);
-  });
 }
