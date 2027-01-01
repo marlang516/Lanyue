@@ -45,6 +45,10 @@
   --danger-ink: #a91f25;
   --on-accent: #ffffff;
 
+  /* 星尘舞台霓虹：默认取品牌极光双色，全屏页用封面取色内联覆盖 */
+  --star-a: var(--au-1);
+  --star-b: var(--au-2);
+
   /* 光斑（body 背景四角极光） */
   --blob-1: rgba(124, 92, 255, .22);
   --blob-2: rgba(0, 198, 255, .20);

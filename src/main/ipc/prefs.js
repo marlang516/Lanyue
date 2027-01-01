@@ -34,8 +34,8 @@ const ALLOWED_PREF_KEYS = new Set([
   // ── 渲染层读写的键（新层 src/renderer/app）────────────────
   'saveDir', 'localDirPath', 'theme', 'language', 'quality',
   'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
-  // 歌词外观：字号百分比 / 字体族 id / 桌面歌词版式（single | double | scroll）
-  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
+  // 歌词外观：字号百分比 / 字体族 id / 桌面歌词版式（single | double | scroll）/ 沉浸歌词模式（lyrics | starlight）
+  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout', 'immersiveLyricMode',
   // 无缝交叉时长（ms，关/500/1000/2000；0 为硬切）与单源交接开关（不改动重叠档位）
   'crossfadeMs', 'singleSourceHandoff',
   // 无缝播放开关（列表内自动连播在曲末交界点无静音缝接上下一首；默认开）
@@ -93,7 +93,7 @@ const READABLE_PREF_KEYS = new Set([
   // 播放行为与记忆
   'playerVolume', 'playbackRate', 'lyricOffset', 'recentlyPlayed',
   // 歌词外观
-  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout',
+  'lyricFontScale', 'lyricFontFamily', 'desktopLyricLayout', 'immersiveLyricMode',
   // 无缝交叉 / 单源交接 / 无缝播放
   'crossfadeMs', 'singleSourceHandoff', 'gaplessEnabled',
   // 舞台氛围

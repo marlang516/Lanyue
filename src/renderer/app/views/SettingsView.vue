@@ -21,7 +21,7 @@ import {
 } from '../stores/player';
 import { EQ_PRESET_NAMES, EQ_BAND_LABELS, EQ_GAIN_MIN, EQ_GAIN_MAX, EQ_PRESET_CUSTOM } from '../core/eq';
 import {
-  lyrics, lyricLook, setLyricFontSize, setLyricFontFamily, setDesktopLyricLayout,
+  lyrics, lyricLook, setLyricFontSize, setLyricFontFamily, setDesktopLyricLayout, setImmersiveLyricMode,
 } from '../stores/lyrics';
 import { lyricFontStack } from '../../../shared/lyricLook.mjs';
 import { REPLAY_GAIN_MODES } from '../core/replayGain';
@@ -54,6 +54,11 @@ const DESKTOP_LAYOUTS = [
   { id: 'single', labelKey: 'settings.playback.desktopLayoutSingle' },
   { id: 'double', labelKey: 'settings.playback.desktopLayoutDouble' },
   { id: 'scroll', labelKey: 'settings.playback.desktopLayoutScroll' },
+];
+/** 全屏沉浸歌词模式：纯歌词 / 星尘舞台 */
+const IMMERSIVE_MODES = [
+  { id: 'lyrics', labelKey: 'settings.playback.immersiveModeLyrics' },
+  { id: 'starlight', labelKey: 'settings.playback.immersiveModeStarlight' },
 ];
 function lyricFontPreview(id: string): string {
   return lyricFontStack(id);
@@ -431,6 +436,19 @@ function replayGainLabel(mode: string): string {
               :aria-pressed="lyricLook.fontFamily === opt.id"
               :style="{ fontFamily: lyricFontPreview(opt.id) }"
               @click="setLyricFontFamily(opt.id)"
+            >{{ t(opt.labelKey) }}</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <h4>{{ t('settings.playback.immersiveMode') }}</h4>
+          <p class="hint">{{ t('settings.playback.immersiveModeHint') }}</p>
+          <div class="ly-seg toggle" role="group" :aria-label="t('settings.playback.immersiveMode')">
+            <button
+              v-for="opt in IMMERSIVE_MODES" :key="opt.id"
+              :class="{ on: lyricLook.immersiveMode === opt.id }"
+              :aria-pressed="lyricLook.immersiveMode === opt.id"
+              @click="setImmersiveLyricMode(opt.id)"
             >{{ t(opt.labelKey) }}</button>
           </div>
         </div>
