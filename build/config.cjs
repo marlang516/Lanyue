@@ -132,6 +132,26 @@ module.exports = {
   asarUnpack: ['**/*.node'],
   compression: 'maximum',
 
+  // ── Electron Fuses：收窄打包产物的运行时能力 ─────────
+  // 只在打包时翻转二进制里的开关，开发期（npm run dev / electron .）不受影响。
+  //   runAsNode=false                     禁止 ELECTRON_RUN_AS_NODE 把应用当 Node 跑
+  //                                      （主进程未使用 process.fork，无依赖）
+  //   enableNodeCliInspectArguments=false 禁 --inspect / --inspect-brk / SIGUSR1 调试器
+  //   onlyLoadAppFromAsar=true            只从 app.asar 加载，配合完整性校验堵住
+  //                                       「替换 app 目录」的代码注入
+  //   enableEmbeddedAsarIntegrityValidation=true
+  //                                       Windows（Electron ≥30）校验 app.asar 哈希，
+  //                                       篡改后拒绝加载；electron-builder 打包时写入
+  //                                       完整性清单，asarUnpack 的 .node 不在校验范围
+  // 不开启 enableCookieEncryption：本应用的登录 Cookie 走自己的 DPAPI 加密
+  // （cookies.json），与 Chromium cookie 库无关，开启会引入一次性的迁移风险。
+  electronFuses: {
+    runAsNode: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+  },
+
   // ── Windows ────────────────────────────────────────
   win: {
     icon: 'assets/icon.ico',

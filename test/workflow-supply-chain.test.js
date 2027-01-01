@@ -63,6 +63,8 @@ test('release.yml / codeql.yml / nightly.yml 所有 uses 步骤均钉完整 40 �
     const usesLines = yml.split(/\r?\n/).filter((l) => /^\s*(?:-\s+)?uses:\s*/.test(l));
     assert.ok(usesLines.length > 0, `${name} 应有至少一个 uses 步骤`);
     for (const line of usesLines) {
+      // 同仓 composite action 以相对路径引用，不存在可钉的 commit SHA
+      if (/^\s*(?:-\s+)?uses:\s*\.\//.test(line)) continue;
       assert.match(line, /^\s*(?:-\s+)?uses:\s*[^@\s]+@[0-9a-f]{40}(?:\s+#.*)?$/,
         `${name} 存在未钉完整 commit SHA 的 action 引用：${line.trim()}`);
     }
@@ -80,8 +82,10 @@ test('codeql.yml：解释型免构建扫描，最小权限与周期巡检', () =
 test('本仓 PR/push 继续走带豁免区间复核的 audit:deps 依赖审计（比不支持豁免的 dependency-review 更贴合本仓策略）', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const rel = readWf('release.yml');
-  assert.match(ci, /npm run audit:deps/, 'ci.yml 必须保留 audit:deps 依赖审计');
-  assert.match(rel, /npm run audit:deps/, 'release.yml 必须保留 audit:deps 依赖审计');
+  const action = fs.readFileSync(path.join(ROOT, '.github', 'actions', 'quality-checks', 'action.yml'), 'utf8');
+  assert.match(ci, /uses:\s*\.\/\.github\/actions\/quality-checks/, 'ci.yml 必须调用共享质量闸门');
+  assert.match(rel, /uses:\s*\.\/\.github\/actions\/quality-checks/, 'release.yml 必须调用共享质量闸门');
+  assert.match(action, /npm run audit:deps/, 'quality-checks action 必须保留 audit:deps 依赖审计');
   const gate = fs.readFileSync(path.join(ROOT, 'scripts', 'audit-gate.cjs'), 'utf8');
   assert.match(gate, /audit-allowlist\.json/, 'audit-gate 必须读取豁免清单按精确区间复核');
   assert.match(gate, /unreachable|exempt/, 'audit-gate 必须区分豁免与未豁免项');

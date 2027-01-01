@@ -30,10 +30,11 @@ const { run } = require('../scripts/ci-doctor.cjs');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'ci-doctor-red.tap');
 const STEP_NAME = 'CI doctor self-check';
+const QUALITY_ACTION = 'actions/quality-checks/action.yml';
 
 /** 从 workflow 的某个步骤里抠出 `run: |` 命令体（去 4 空格缩进），抠不到即红 */
 function stepRunBody(file, stepName) {
-  const lines = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', file), 'utf8').split(/\r?\n/);
+  const lines = fs.readFileSync(path.join(__dirname, '..', '.github', file), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((l) => new RegExp(`^\\s*- name: ${stepName}\\s*$`).test(l));
   assert.notStrictEqual(start, -1, `${file} 里找不到 ${stepName} 步骤`);
   const runAt = lines.findIndex((l, i) => i > start && /^\s*run: \|\s*$/.test(l));
@@ -70,7 +71,7 @@ test('合成红 TAP fixture：三轮同指纹喂给 run() 必须定成确定性�
 });
 
 test('自检步骤只捕获不回显：归因输出的 ::error:: 不许进 runner 的 stdout，job summary 不许被写脏', () => {
-  const body = stepRunBody('ci.yml', STEP_NAME);
+  const body = stepRunBody(QUALITY_ACTION, STEP_NAME);
   assert.match(body, /\$out = node scripts\/ci-doctor\.cjs --tap-dir /,
     '归因引擎的输出必须赋给变量（捕获），不能裸跑 —— 裸跑就是让 runner 把假红的 annotation 当真');
   assert.match(body, /\$env:GITHUB_STEP_SUMMARY\s*=/,
@@ -90,7 +91,7 @@ test('自检步骤只捕获不回显：归因输出的 ::error:: 不许进 runne
 test('抠出自检步骤体真跑一遍（Windows）：整步自证 OK 且 stdout 里一个 ::error:: 都没有', {
   skip: process.platform !== 'win32' ? '需要 Windows PowerShell（CI runner 就是 windows-latest）' : false,
 }, () => {
-  const body = stepRunBody('ci.yml', STEP_NAME);
+  const body = stepRunBody(QUALITY_ACTION, STEP_NAME);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-doctor-selfcheck-run-'));
   let stdout = '';
   try {
@@ -126,7 +127,7 @@ test('抠出自检步骤体真跑一遍（Windows）：整步自证 OK 且 stdou
 test('自检步骤的两条牙齿：绿 fixture 与纯 ASCII 用例名都必须让它响（Windows）', {
   skip: process.platform !== 'win32' ? '需要 Windows PowerShell（CI runner 就是 windows-latest）' : false,
 }, () => {
-  const body = stepRunBody('ci.yml', STEP_NAME);
+  const body = stepRunBody(QUALITY_ACTION, STEP_NAME);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-doctor-selfcheck-teeth-'));
   const runBody = (fixturePath) => {
     const script = body.replace('test/fixtures/ci-doctor-red.tap', fixturePath);

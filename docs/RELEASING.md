@@ -137,7 +137,11 @@ git log --oneline HEAD..origin/main    # 先看远端有没有你不知道的提
 
 ```bash
 # 1. 改版本号（同时同步 package-lock.json 的 version）
-node scripts/version-bump.js            # patch；也可手改 package.json 后
+node scripts/version-bump.js            # 稳定版 patch+1；beta/rc 预发布 → 晋升为同版本稳定版
+node scripts/version-bump.js --beta     # 预发布续号 beta.N+1（稳定版则开 X.Y.(Z+1)-beta.1）
+node scripts/version-bump.js --rc       # 同上，rc 通道
+node scripts/version-bump.js --set 1.3.0-beta.1   # 显式指定版本（如为下一个 minor 开 beta）
+                                       # 也可手改 package.json 后
                                        # npm install --package-lock-only 同步 lock
 
 # 2. 写 CHANGELOG（本仓库强制：workflow 会检查 "## [版本]" 条目是否存在）
