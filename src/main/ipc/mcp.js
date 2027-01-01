@@ -168,4 +168,4 @@ async function startIfEnabled() {
   if (prefs.get('mcpEnabled') === true) await _start();
 }
 
-module.exports = { register, startIfEnabled, stop: _stop, DEFAULT_PORT, _statusForTest: _status };
+module.exports = { register, startIfEnabled, stop: _stop, DEFAULT_PORT };

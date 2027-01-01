@@ -35,10 +35,6 @@ export function api(): BridgeMethods {
   return a as unknown as BridgeMethods;
 }
 
-export function hasApi(): boolean {
-  return !!window.musicAPI;
-}
-
 /** 从 unknown 异常里尽力取可读信息（mock 失败日志用） */
 function errMessage(e: unknown): string | undefined {
   if (e && typeof e === 'object' && 'message' in e) {

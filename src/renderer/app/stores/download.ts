@@ -64,10 +64,6 @@ export const queueStats: ComputedRef<QueueStats> = computed(() => {
   return out;
 });
 
-export const activeQueue: ComputedRef<DownloadTask[]> = computed(
-  () => downloads.queue.filter((q) => q.status !== 'done'),
-);
-
 let started = false;
 /** 历史查询序号：只让最后一次请求写 items/total/error/loading。 */
 let _histSeq = 0;

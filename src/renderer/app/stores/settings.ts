@@ -319,8 +319,6 @@ export const TABS: readonly SettingsTab[] = Object.freeze([
   { id: 'about', labelKey: 'settings.about', icon: 'info' },
 ]);
 
-export const activePlatforms: ComputedRef<PlatformInfo[]> = computed(() => settings.platforms);
-
 /** 设置页「账号」只展示内置平台：用户音源没有 Cookie 登录体系 */
 export const builtinPlatforms: ComputedRef<PlatformInfo[]> = computed(
   () => settings.platforms.filter((p) => {

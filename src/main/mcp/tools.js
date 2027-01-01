@@ -299,7 +299,7 @@ function toolsForSource(source, list = AGENT_TOOLS, channels = CHANNELS) {
 }
 
 module.exports = {
-  AGENT_TOOLS, MUTATING_TOOL_NAMES, TOOLS_VERSION_HINT: '2025-03-26',
+  AGENT_TOOLS, MUTATING_TOOL_NAMES,
   toolsFromContract, specToJsonSchema, RISK_LEVELS, AUDIENCES,
   visibleToAgent, toolsForSource,
 };

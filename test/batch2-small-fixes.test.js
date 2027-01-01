@@ -21,16 +21,6 @@ test('本地曲库筛选按 kbps 比较码率（主进程给的是 bps）', () =
   assert.match(read('src/renderer/app/components/data/LocalSongTable.vue'), /s\.bitrate \/ 1000/);
 });
 
-test('加入歌单：名字对不上不再落到第一个歌单', () => {
-  const src = read('src/renderer/app/stores/playlist.ts');
-  assert.doesNotMatch(src, /\|\| targets\[0\];/);
-  assert.match(src, /pl\.chooseMissing/);
-  for (const lang of ['zh', 'en']) {
-    const json = JSON.parse(read(`src/renderer/app/core/lang/${lang}.json`));
-    assert.ok(json['pl.chooseMissing'], `${lang} 缺 pl.chooseMissing`);
-  }
-});
-
 test('下载进度迟到：完成 / 失败的任务不被改回下载中', () => {
   const src = read('src/renderer/app/stores/download.ts');
   assert.match(src, /item\.status === 'done' \|\| item\.status === 'error'\)\) return;/);

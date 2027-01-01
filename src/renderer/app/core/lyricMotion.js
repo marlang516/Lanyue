@@ -548,9 +548,6 @@ export const SWEEP_FAST_SEC = 0.18;
 /** 长于等于这时长的音，光带扫过后停在字上并继续变亮。 */
 export const SWEEP_HELD_SEC = 0.7;
 
-/** 长音用这么久把光带扫过整字，剩下的时间停住。 */
-export const SWEEP_CROSS_SEC = 0.36;
-
 /**
  * @param {number} n
  * @returns {number}

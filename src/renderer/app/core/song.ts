@@ -99,25 +99,6 @@ export function normalizeSongs(list: unknown): Song[] {
   return arr.map((item) => normalizeSong(item)).filter((s): s is Song => s !== null);
 }
 
-/** 按 songKey 去重，保留首次出现项 */
-export function dedupeSongs<T extends SongLike>(list: readonly T[] | null | undefined): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const s of Array.isArray(list) ? list : []) {
-    const k = songKey(s);
-    if (!k || seen.has(k)) continue;
-    seen.add(k);
-    out.push(s);
-  }
-  return out;
-}
-
-/** 是否同一首歌（视图高亮统一走这里，别各自拼 key） */
-export function isSameSong(a: unknown, b: unknown): boolean {
-  if (!a || !b) return false;
-  return songKey(a) === songKey(b) && !!songKey(a);
-}
-
 export type SongSortKey = 'default' | 'title' | 'artist' | 'album' | 'duration' | 'source';
 export type SongSortDirection = 'asc' | 'desc';
 
@@ -155,15 +136,5 @@ export function sortSongs(
     const y = pick(b);
     if (typeof x === 'number' && typeof y === 'number') return (x - y) * sign;
     return String(x).localeCompare(String(y), 'zh-Hans-CN') * sign;
-  });
-}
-
-/** 本地搜索式过滤：标题/歌手/专辑 任一命中 */
-export function filterSongs(list: readonly SongLike[] | null | undefined, keyword: unknown): SongLike[] {
-  const kw = String(keyword || '').trim().toLowerCase();
-  if (!kw) return Array.isArray(list) ? list.slice() : [];
-  return (Array.isArray(list) ? list : []).filter((s) => {
-    const hay = `${String(s.title || '')} ${String(s.artist || '')} ${String(s.album || '')}`.toLowerCase();
-    return hay.includes(kw);
   });
 }

@@ -6,6 +6,7 @@ import {
 import type { PlayMode } from '../stores/types';
 import { useModalAccessibility } from '../composables/useModalAccessibility';
 import { fmtDuration, pct } from '../core/format';
+import { scrubKeyTarget } from '../core/scrubKeys';
 import { downloadSongs } from '../stores/search';
 import { lyricLook, setImmersiveLyricMode } from '../stores/lyrics';
 import { ui } from '../stores/ui';
@@ -77,34 +78,10 @@ function onScrub(e: MouseEvent) {
   seekTo(((e.clientX - r.left) / r.width) * (player.duration || 0));
 }
 function onScrubKeydown(e: KeyboardEvent): void {
-  const duration = Math.max(0, player.duration);
-  let target: number;
-  switch (e.key) {
-    case 'ArrowLeft':
-    case 'ArrowDown':
-      target = player.progress - 5;
-      break;
-    case 'ArrowRight':
-    case 'ArrowUp':
-      target = player.progress + 5;
-      break;
-    case 'PageDown':
-      target = player.progress - Math.max(1, duration * 0.1);
-      break;
-    case 'PageUp':
-      target = player.progress + Math.max(1, duration * 0.1);
-      break;
-    case 'Home':
-      target = 0;
-      break;
-    case 'End':
-      target = duration;
-      break;
-    default:
-      return;
-  }
+  const target = scrubKeyTarget(e.key, player.progress, player.duration);
+  if (target === null) return;
   e.preventDefault();
-  seekTo(Math.max(0, Math.min(duration, target)));
+  seekTo(target);
 }
 function onVolume(e: Event) {
   const el = e.target;

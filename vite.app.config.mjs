@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 //
 // 渲染层不碰 Node（只消费 preload 注入的 window.musicAPI），
 // 所以这里不需要 vite-plugin-electron-renderer（旧层用它把 Node 内置模块按 CJS 外部化）。
-// 该依赖暂留在 package.json 未删（删它要同步 package-lock.json，另行处理）。
+// 该依赖已从 package.json / package-lock.json 删除。
 const projectRoot = process.cwd();
 
 // npm_lifecycle_event 由 npm 注入「当前跑的是哪个脚本」，用来区分两条开发命令：

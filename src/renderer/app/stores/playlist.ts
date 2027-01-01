@@ -258,30 +258,6 @@ export async function addSongTo(playlistId: string, song: unknown): Promise<bool
   return false;
 }
 
-export async function addSongToPlaylist(song: unknown): Promise<boolean> {
-  const targets = playlists.lists.filter((p) => !p.system);
-  if (!targets.length) {
-    toast.warn(t('pl.needCreate'));
-    return false;
-  }
-  if (targets.length === 1) return addSongTo(targets[0].id, song);
-  // 多个歌单：用选择式提示（prompt 输入名称最直接，避免再造一个弹层）
-  const name = await promptDialog({
-    title: t('pl.addTitle'), inputLabel: t('pl.chooseLabel', { names: targets.map((p) => p.name).join(' / ') }),
-    placeholder: targets[0].name, okText: t('pl.add'),
-  });
-  if (!name) return false;
-  // 名字对不上时不能悄悄落到第一个歌单：那是写错地方。没有就说明，不加。
-  const wanted = name.trim();
-  const target = targets.find((p) => p.name === wanted)
-    || targets.find((p) => p.name.trim().toLowerCase() === wanted.toLowerCase());
-  if (!target) {
-    toast.warn(t('pl.chooseMissing', { name: wanted }));
-    return false;
-  }
-  return addSongTo(target.id, song);
-}
-
 /** 右键菜单的「新建歌单…」：建好后直接把这首歌加进去 */
 export async function addSongToNewPlaylist(song: unknown): Promise<boolean> {
   const name = await promptDialog({

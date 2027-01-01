@@ -6,7 +6,7 @@
  * 新层 —— 新层是这两个文件唯一的消费方。
  * 旧层是 document 扫描式翻译，新层改成 reactive lang + t()，组件按需读取。
  */
-import { reactive, computed } from 'vue';
+import { reactive } from 'vue';
 import zh from './lang/zh.json';
 import en from './lang/en.json';
 import zhHant from './lang/zh-Hant.json';
@@ -24,15 +24,12 @@ export const i18n = reactive({
   lang: 'zh',
 });
 
+/** 语言注册表：设置页的语言选项与 zh-Hant 守卫都读这一份字面量 */
 export const availableLangs = [
   { code: 'zh', label: '简体中文' },
   { code: 'zh-Hant', label: '繁體中文' },
   { code: 'en', label: 'English' },
 ];
-
-export const currentLangLabel = computed<string>(
-  () => availableLangs.find((l) => l.code === i18n.lang)?.label || i18n.lang,
-);
 
 export function loadLanguage(code: string | null | undefined): void {
   i18n.lang = code && PACKS[code] ? code : 'zh';

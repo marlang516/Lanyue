@@ -2508,10 +2508,6 @@ export interface PlayNextResult {
  */
 let playNextKey = '';
 
-export function clearPlayNextOverride(): void {
-  playNextKey = '';
-}
-
 /**
  * 下一首播放：把歌曲插到当前曲目之后（当前位置不变、不打断播放）。
  * 队列为空或没有当前曲时插到队首；返回可在提示里撤销的句柄。

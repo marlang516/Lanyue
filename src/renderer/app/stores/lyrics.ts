@@ -5,8 +5,7 @@
  * 行号二分在 core/lyricMotion.js，桌面歌词同步与全屏交接共用一份。
  * LRC 支持一行多个时间标签、[offset:] 元信息与毫秒/厘秒两种小数位。
  */
-import { reactive, computed } from 'vue';
-import type { ComputedRef } from 'vue';
+import { reactive } from 'vue';
 import { callSafe } from '../core/bridge';
 import { getPrefNumber, getPrefString, setPref } from '../core/prefs';
 import {
@@ -56,8 +55,6 @@ const lyricInflight = new Set<string>();
 function lyricKey(song: SongLike): string {
   return `${song.id}:${song.source}`;
 }
-
-export const hasLyrics: ComputedRef<boolean> = computed(() => lyrics.items.length > 0);
 
 /** 歌词外观：字号百分比、字体族 id、桌面歌词版式（single/double/scroll）、沉浸歌词模式（lyrics/starlight）。 */
 export interface LyricLookState {
