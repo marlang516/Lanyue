@@ -108,6 +108,7 @@ test('单测 glob 覆盖子目录、排除 test/quarantine/，且四处口径一
   const pkg = JSON.parse(read('package.json'));
   const ci = read('.github', 'workflows', 'ci.yml');
   const rel = read('.github', 'workflows', 'release.yml');
+  const qualityAction = read('.github', 'actions', 'quality-checks', 'action.yml');
 
   // ① package.json 两条脚本
   for (const name of ['test', 'test:coverage']) {
@@ -118,13 +119,15 @@ test('单测 glob 覆盖子目录、排除 test/quarantine/，且四处口径一
       `scripts.${name} 的 glob 少了覆盖子目录的那一半 —— test/platforms/ 会继续被漏掉`);
   }
 
-  // ② 两条 workflow 的 `node --test` 命令行
+  // ② 两条 workflow 共用同一个 quality action，action 里的 `node --test` 命令行
   for (const [file, text] of [['ci.yml', ci], ['release.yml', rel]]) {
-    const line = text.split(/\r?\n/).find((l) => /node --test/.test(l));
-    assert.ok(line, `${file} 里找不到 \`node --test\` 命令行`);
-    assert.ok(line.includes(GLOB_PAIR),
-      `${file} 的 node --test 行与 package.json 的 glob 不一致：${line.trim()}`);
+    assert.match(text, /uses:\s*\.\/\.github\/actions\/quality-checks/,
+      `${file} 没有调用共享的 quality-checks action`);
   }
+  const testLine = qualityAction.split(/\r?\n/).find((l) => /node --test/.test(l));
+  assert.ok(testLine, 'quality-checks action 里找不到 `node --test` 命令行');
+  assert.ok(testLine.includes(GLOB_PAIR),
+    `action 的 node --test 行与 package.json 的 glob 不一致：${testLine.trim()}`);
 
   // ③ 跑批脚本必须同一口径（它是手写实现，glob 改了它必须一起改）
   const stable = read('scripts', 'test-stable.cjs');

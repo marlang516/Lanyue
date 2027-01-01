@@ -300,7 +300,7 @@ test('analyze: 中文全成乱码也照样定性 —— 判据只吃 ASCII，不
 
 /** 抠出某个 workflow 里 `Unit tests` 步骤的 run 块正文（去缩进，逐行原样） */
 function stepRunBody(file, stepName) {
-  const lines = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', file), 'utf8').split(/\r?\n/);
+  const lines = fs.readFileSync(path.join(__dirname, '..', '.github', file), 'utf8').split(/\r?\n/);
   const start = lines.findIndex((l) => new RegExp(`^\\s*- name: ${stepName}\\s*$`).test(l));
   assert.notStrictEqual(start, -1, `${file} 里找不到 ${stepName} 步骤`);
   const runAt = lines.findIndex((l, i) => i > start && /^\s*run: \|\s*$/.test(l));
@@ -315,17 +315,22 @@ function stepRunBody(file, stepName) {
   return body.join('\n');
 }
 
+const QUALITY_ACTION = 'actions/quality-checks/action.yml';
+
 function unitTestsRunBody(file) {
   return stepRunBody(file, 'Unit tests');
 }
 
-test('ci.yml 与 release.yml 的 Unit tests 命令体逐行相同 —— probe 调试行曾在两处差活四天', () => {
+test('ci.yml 与 release.yml 共用同一个 quality-checks action（Unit tests 命令体只存在一份）', () => {
   // 分叉是怎么发生的：详版归因先只加在 ci.yml（release.yml 要 tag 才跑，当时无从验证），
   // 于是同一条 `::error::probe` 调试行在 ci.yml 被删掉后，还在 release.yml 里每次绿跑
-  // 都发一条假 error。读一份 yaml 再比对成本极低，分叉成本是一次「发版时才发现两处不一样」。
-  const ci = unitTestsRunBody('ci.yml');
-  const rel = unitTestsRunBody('release.yml');
-  assert.strictEqual(rel, ci, '两份 Unit tests 命令体必须逐行一致');
+  // 都发一条假 error。现在两份 workflow 都调用同一个 composite action，
+  // 命令体只存在一份，不再有「两处要逐行相同」的维护面。
+  for (const file of ['workflows/ci.yml', 'workflows/release.yml']) {
+    const yml = fs.readFileSync(path.join(__dirname, '..', '.github', file), 'utf8');
+    assert.match(yml, /uses:\s*\.\/\.github\/actions\/quality-checks/, `${file} 没有调用共享的 quality-checks action`);
+  }
+  const ci = unitTestsRunBody(QUALITY_ACTION);
 
   // 钉住关键特征本身（防止有人把两处一起改坏成另一份共同形状）
   assert.match(ci, /\[Console\]::OutputEncoding = \[System\.Text\.Encoding\]::UTF8/);
@@ -486,7 +491,7 @@ test('真跑一遍 workflow 的落盘两行：中文用例名进 attempt 文件�
   // 非 Windows 的开发机该「被跳过」而不是抛 TypeError
   skip: process.platform !== 'win32' ? '需要 Windows PowerShell（CI runner 就是 windows-latest）' : false,
 }, () => {
-  const body = unitTestsRunBody('ci.yml');
+  const body = unitTestsRunBody(QUALITY_ACTION);
   const codepageLine = (body.match(/^.*\[Console\]::OutputEncoding.*$/m) || [])[0];
   const outFileLine = (body.match(/^.*Out-File -FilePath "attempt-\$i\.tap\.txt".*$/m) || [])[0];
   assert.ok(codepageLine, 'ci.yml 的 Unit tests 步骤里没有强令码页的那一行 —— 抠不出就无法自证');

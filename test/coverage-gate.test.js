@@ -146,6 +146,13 @@ test('接线守卫：CI 独立 job 跑覆盖率门禁，且不拖慢离线 verif
   assert.match(job, /npm run test:coverage:gate/, 'coverage-gate job 必须执行覆盖率门禁脚本');
   assert.match(job, /runs-on: windows-latest/, '覆盖率门禁应与单测同平台（Windows）以保持口径一致');
 
+  // 发版流水线同样要跑 coverage-gate（与 CI 对齐，不许发版放过覆盖率倒退）
+  const rel = read('.github/workflows/release.yml').replace(/\r\n/g, '\n');
+  assert.match(rel, /^ {2}coverage-gate:\s*$/m, 'release.yml 缺少独立的 coverage-gate job');
+  const relJob = rel.slice(rel.indexOf('  coverage-gate:'), rel.indexOf('\n  build:', rel.indexOf('  coverage-gate:')));
+  assert.match(relJob, /npm run test:coverage:gate/, 'release.yml 的 coverage-gate job 必须执行覆盖率门禁脚本');
+  assert.match(relJob, /runs-on: windows-latest/, 'release.yml 的 coverage-gate 应与 CI 同平台');
+
   const scripts = JSON.parse(read('package.json')).scripts;
   assert.equal(scripts['test:coverage:gate'], 'node scripts/check-coverage-gate.cjs');
   assert.ok(!/coverage/.test(scripts.verify || ''), '覆盖率门禁不得塞进离线 verify 链（分钟级，太慢）');

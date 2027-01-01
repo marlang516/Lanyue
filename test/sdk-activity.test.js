@@ -49,9 +49,11 @@ test('脚本纪律：warn-only —— 任何分支都不许交出非 0 退出码
   assert.match(src, /::warning::/, '停更必须产出 CI 可见的 warning 注解');
 });
 
-test('CI 与发版流水线都挂了活跃度检查（两处口径一致）', () => {
+test('CI 与发版流水线都挂了活跃度检查（共用同一个 quality-checks action）', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   const rel = fs.readFileSync(path.join(ROOT, '.github/workflows/release.yml'), 'utf8');
-  assert.match(ci, /check:sdk-activity/);
-  assert.match(rel, /check:sdk-activity/);
+  const action = fs.readFileSync(path.join(ROOT, '.github/actions/quality-checks/action.yml'), 'utf8');
+  assert.match(ci, /uses:\s*\.\/\.github\/actions\/quality-checks/);
+  assert.match(rel, /uses:\s*\.\/\.github\/actions\/quality-checks/);
+  assert.match(action, /check:sdk-activity/);
 });

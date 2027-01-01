@@ -17,13 +17,17 @@ test('test:e2e 脚本与 Playwright 依赖就位，CI 在 build 之后运行 tes
   assert.ok(pkg.devDependencies['@playwright/test'], '@playwright/test 必须在 devDependencies（不进生产安装包）');
 
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const rel = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
+  const action = fs.readFileSync(path.join(ROOT, '.github', 'actions', 'electron-e2e', 'action.yml'), 'utf8');
   assert.match(ci, /\n {2}e2e:\n/, 'ci.yml 必须保留独立 e2e job');
+  assert.match(rel, /\n {2}e2e:\n/, 'release.yml 必须对齐 CI 的 e2e job');
   const e2eIdx = ci.indexOf('\n  e2e:\n');
   const e2eSeg = ci.slice(e2eIdx);
-  const buildIdx = e2eSeg.indexOf('run: npm run build');
-  const runIdx = e2eSeg.indexOf('run: npm run test:e2e');
-  assert.ok(buildIdx > 0 && runIdx > buildIdx, 'E2E job 必须先 build 再跑 test:e2e');
-  assert.match(e2eSeg, /if:\s*failure\(\)[\s\S]*upload-artifact@/, 'E2E 失败须留存 trace/截图产物');
+  assert.match(e2eSeg, /uses:\s*\.\/\.github\/actions\/electron-e2e/, 'E2E job 必须调用共享 action');
+  const buildIdx = action.indexOf('run: npm run build');
+  const runIdx = action.indexOf('run: npm run test:e2e');
+  assert.ok(buildIdx > 0 && runIdx > buildIdx, 'E2E action 必须先 build 再跑 test:e2e');
+  assert.match(action, /if:\s*failure\(\)[\s\S]*upload-artifact@/, 'E2E 失败须留存 trace/截图产物');
 });
 
 test('E2E spec 与 node --test 单测隔离：e2e/ 不在 test 脚本 glob 内，单测脚本只扫 test/', () => {
