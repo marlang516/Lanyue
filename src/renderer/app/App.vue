@@ -7,6 +7,7 @@ import { loadLyricLook, loadOffset } from './stores/lyrics';
 import { initImportFiles, fileDrop } from './stores/importFiles';
 import { t } from './core/i18n';
 import AppShell from './components/shell/AppShell.vue';
+import ErrorBoundary from './components/shell/ErrorBoundary.vue';
 import DiscoverView from './views/DiscoverView.vue';
 import SearchView from './views/SearchView.vue';
 import RadioView from './views/RadioView.vue';
@@ -36,23 +37,27 @@ onMounted(async () => {
 
 <template>
   <AppShell>
-    <Transition name="ly-fade" mode="out-in">
-      <DiscoverView v-if="ui.view === 'home'" key="home" />
-      <SearchView v-else-if="ui.view === 'search'" key="search" />
-      <RadioView v-else-if="ui.view === 'radio'" key="radio" />
-      <LibraryView v-else-if="ui.view === 'library'" key="library" />
-      <DownloadView v-else-if="ui.view === 'download'" key="download" />
-      <RecentView v-else-if="ui.view === 'recent'" key="recent" />
-      <PlaylistView v-else-if="ui.view === 'playlist'" key="playlist" />
-      <SettingsView v-else-if="ui.view === 'settings'" key="settings" />
-      <PlaceholderView v-else :id="ui.view" :key="ui.view" />
-    </Transition>
+    <ErrorBoundary :key="ui.view">
+      <Transition name="ly-fade" mode="out-in">
+        <DiscoverView v-if="ui.view === 'home'" key="home" />
+        <SearchView v-else-if="ui.view === 'search'" key="search" />
+        <RadioView v-else-if="ui.view === 'radio'" key="radio" />
+        <LibraryView v-else-if="ui.view === 'library'" key="library" />
+        <DownloadView v-else-if="ui.view === 'download'" key="download" />
+        <RecentView v-else-if="ui.view === 'recent'" key="recent" />
+        <PlaylistView v-else-if="ui.view === 'playlist'" key="playlist" />
+        <SettingsView v-else-if="ui.view === 'settings'" key="settings" />
+        <PlaceholderView v-else :id="ui.view" :key="ui.view" />
+      </Transition>
+    </ErrorBoundary>
 
     <PlayQueueDrawer />
     <NowPlayingView />
 
     <template #player>
-      <PlayerBar />
+      <ErrorBoundary>
+        <PlayerBar />
+      </ErrorBoundary>
     </template>
   </AppShell>
 
