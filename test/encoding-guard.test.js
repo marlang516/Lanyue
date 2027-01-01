@@ -146,6 +146,74 @@ test('语言词典必须是纯 UTF-8 可解析的 JSON（编码坏了会在这�
   }
 });
 
+// ── 换行符守卫（库内必须是 LF）─────────────────────────────────
+//
+// `.gitattributes` 早就写了 `eol=lf`，但这条约定只管「检出/提交时转换」，
+// 拦不住「某个工具把 CRLF 写进索引」。2027-01 扫出 3 个以 CRLF 存储的源码
+// （src/api/index.js、pluginRegistry.js、services/aggregateSearch.js）：
+// 在 Windows + core.autocrlf=true 的机器上它们永远显示已修改，rebase 和开 PR
+// 时还差点被当成真实改动提交（#123 就踩过，靠 reset 丢弃）。
+// 所以这里直接看 git 索引里存的字节，不看工作树（工作树换行是平台状态）。
+const { spawnSync } = require('node:child_process');
+
+// 工作树里允许是 CRLF 的一族：.gitattributes 给它们显式声明了 eol=crlf，
+// 但它们在索引里仍然是 LF（git 只在检出时转换）。
+const CRLF_WORKTREE_ALLOWED = /\.(bat|cmd|ps1)$/i;
+const TEXT_EXTS = /\.(js|cjs|mjs|json|html|css|md|yml|yaml|py|txt|svg|ts|vue|xml|toml|sh)$/i;
+
+function indexCrlfFiles() {
+  const res = spawnSync('git', ['ls-files', '--eol', '-z'], {
+    cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  });
+  if (res.error || res.status !== 0 || !res.stdout) return null;
+  const entries = res.stdout.split('\0').filter(Boolean);
+  const crlf = [];
+  for (const entry of entries) {
+    const tab = entry.indexOf('\t');
+    if (tab < 0) continue;
+    if (/\bi\/crlf\b/.test(entry.slice(0, tab))) crlf.push(entry.slice(tab + 1));
+  }
+  return { tracked: entries.length, crlf };
+}
+
+function worktreeCrlfFiles() {
+  const hits = [];
+  const stack = [ROOT];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const ent of entries) {
+      if (SKIP_DIRS.has(ent.name)) continue;
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) { stack.push(p); continue; }
+      if (!TEXT_EXTS.test(ent.name) || CRLF_WORKTREE_ALLOWED.test(ent.name)) continue;
+      if (fs.readFileSync(p).includes('\r\n')) hits.push(path.relative(ROOT, p).split(path.sep).join('/'));
+    }
+  }
+  return hits;
+}
+
+test('没有任何被跟踪的文本文件以 CRLF 存储（仓库约定 eol=lf）', () => {
+  const fromIndex = indexCrlfFiles();
+  if (fromIndex) {
+    assert.ok(fromIndex.tracked > 150, `git 只报出 ${fromIndex.tracked} 个跟踪文件，路径写错了？`);
+    assert.deepStrictEqual(
+      fromIndex.crlf, [],
+      `这些文件在 git 索引里存的是 CRLF：\n  ${fromIndex.crlf.join('\n  ')}\n`
+        + '本仓库约定 eol=lf（见 .gitattributes）。修法：`git add --renormalize <文件>` 后提交'
+        + '（只会改换行，不改代码）。',
+    );
+    return;
+  }
+  // 没有 git 的环境（例如解压出来的发布包）：退回按文件内容判断，只看工作树。
+  const hits = worktreeCrlfFiles();
+  assert.deepStrictEqual(
+    hits, [],
+    `这些文本文件不是 LF 换行：\n  ${hits.join('\n  ')}`,
+  );
+});
+
 test('所有源文件都是 UTF-8 且不含 BOM', () => {
   // BOM 会让部分解析器（含某些 JSON/正则路径）行为不同，且在 diff 里极难发现。
   const withBom = [];
