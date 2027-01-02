@@ -25,10 +25,77 @@ const {
   clearLxProviders,
 } = require('./lxProviders');
 
+/**
+ * @typedef {Object} ManagedPlugin
+ * @property {string} id
+ * @property {string} name
+ * @property {string} [nameEn]
+ * @property {string} [icon]
+ * @property {{origins: string[]}} [hosts]
+ * @property {Record<string, unknown>} [_caps]
+ * @property {{order?: number}} [_policies]
+ * @property {boolean} [_isUserSource]
+ * @property {(keyword: unknown, page?: number) => Promise<unknown[]>} [search]
+ * @property {(id: unknown, quality?: unknown) => Promise<unknown>} [getUrl]
+ * @property {(id: unknown) => Promise<{lrc: string}>} [getLyrics]
+ * @property {(title: unknown, artist: unknown) => Promise<{lrc: string}>} [getLyricsByTitle]
+ */
+
+/**
+ * @typedef {Object} PluginRegistryLike
+ * @property {(id: string) => boolean} has
+ * @property {(id: string) => void} unregister
+ * @property {(plugin: ManagedPlugin) => void} register
+ * @property {() => ManagedPlugin[]} getAll
+ */
+
+/**
+ * @typedef {Object} BuiltMeta
+ * @property {string} id
+ * @property {string} name
+ * @property {string} version
+ * @property {string[]} [origins]
+ */
+
+/**
+ * @typedef {Object} ManagedRuntime
+ * @property {string} id
+ * @property {string} name
+ * @property {string} [author]
+ * @property {string} [homepage]
+ * @property {Record<string, {searchAction?: boolean, canPlay?: boolean, lanyueId?: string, qualitys?: string[]}>} [platforms]
+ * @property {(platform: string, quality: string, musicInfo: unknown) => Promise<string>} [resolveUrl]
+ * @property {(platform: string, keyword: string, page: number) => Promise<Array<Record<string, unknown>>>} [search]
+ */
+
+/**
+ * @typedef {{ok: true, kind: string, plugin?: ManagedPlugin, runtime?: ManagedRuntime, meta: BuiltMeta, errors: string[]}} CompiledOk
+ */
+
+/** @typedef {CompiledOk | {ok: false, kind: string, errors: string[]}} CompiledResult */
+
+/**
+ * @typedef {Object} SourceRecord
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} name
+ * @property {string} version
+ * @property {string} script
+ * @property {boolean} enabled
+ * @property {number} installedAt
+ * @property {number} updatedAt
+ * @property {string|null} lastError
+ * @property {string|null} catalogId
+ */
+
 const STORE_VERSION = 2;
 const FILE_NAME = 'user-sources.json';
 
-/** 把 plugin 的能力推导结果压成字符串数组（给 UI 展示） */
+/**
+ * 把 plugin 的能力推导结果压成字符串数组（给 UI 展示）
+ * @param {ManagedPlugin|null|undefined} plugin
+ * @returns {string[]}
+ */
 function capabilityList(plugin) {
   if (!plugin) return [];
   const out = [];
@@ -39,6 +106,10 @@ function capabilityList(plugin) {
   return out;
 }
 
+/**
+ * @param {ManagedRuntime|null|undefined} runtime
+ * @returns {string[]}
+ */
 function lxPlatformList(runtime) {
   if (!runtime || !runtime.platforms) return [];
   return Object.keys(runtime.platforms);
@@ -46,13 +117,7 @@ function lxPlatformList(runtime) {
 
 class SourcePluginManager {
   /**
-   * @param {Object} deps
-   * @param {string} deps.userDataDir
-   * @param {Object} deps.registry   pluginRegistry 实例
-   * @param {Function} deps.request  src/api/request.js
-   * @param {string} [deps.hostVersion]
-   * @param {Object} [deps.logger]
-   * @param {Function} [deps.searchFn] 内置平台搜索（platformId, keyword, page）——仅供 LX 代理搜索插件使用
+   * @param {{userDataDir: string, registry: PluginRegistryLike, request: (url: string, options: object) => Promise<unknown>, hostVersion?: string, logger?: {warn?: (...args: unknown[]) => void, log?: (...args: unknown[]) => void}|null, searchFn?: ((platformId: string, keyword: string, page: number) => Promise<unknown[]>)|null}} deps
    */
   constructor({ userDataDir, registry, request, hostVersion = '0.0.0', logger = null, searchFn = null }) {
     this._file = path.join(userDataDir, FILE_NAME);
@@ -64,7 +129,7 @@ class SourcePluginManager {
     this._proxySearchEnabled = true;
     /** @type {Array<{id:string,kind:string,name:string,version:string,script:string,enabled:boolean,installedAt:number,updatedAt:number,lastError:string|null,catalogId:string|null}>} */
     this._records = [];
-    /** @type {Map<string, {kind:string, plugin?:Object|null, runtime?:Object, meta:Object, proxy?:boolean}>} */
+    /** @type {Map<string, {kind:string, plugin?:ManagedPlugin|null, runtime?:ManagedRuntime, meta:BuiltMeta, proxy?:boolean}>} */
     this._compiled = new Map();
     this._loaded = false;
   }
@@ -83,7 +148,7 @@ class SourcePluginManager {
       const r = safeReadJson(this._file);
       parsed = r.ok && r.data ? r.data : null;
     } catch (e) {
-      this._warn('读取用户音源配置失败:', (e && e.message) || e);
+      this._warn('读取用户音源配置失败:', e instanceof Error ? e.message : e);
     }
     if (parsed && parsed.proxySearch === false) this._proxySearchEnabled = false;
     const rawList = parsed && Array.isArray(parsed.sources) ? parsed.sources : [];
@@ -124,7 +189,7 @@ class SourcePluginManager {
       try {
         this._registerBuilt(built, rec);
       } catch (e) {
-        rec.lastError = (e && e.message) || '注册失败';
+        rec.lastError = e instanceof Error ? (e.message || '注册失败') : '注册失败';
         failed++;
         continue;
       }
@@ -137,7 +202,7 @@ class SourcePluginManager {
    * 编译并校验（不落盘）。自动识别 LX 格式。
    * @param {string} script
    * @param {{id?:string}} [opts]
-   * @returns {{ok:boolean, kind:string, plugin?:Object, runtime?:Object, meta?:Object, errors:string[]}}
+   * @returns {CompiledResult}
    */
   _compile(script, opts = {}) {
     if (isLxScript(script)) {
@@ -147,8 +212,14 @@ class SourcePluginManager {
         request: this._request,
         logger: this._logger,
       });
-      if (!built.ok) return { ok: false, kind: 'lx', errors: built.errors };
-      return { ok: true, kind: 'lx', runtime: built.runtime, meta: built.meta, errors: [] };
+      if (!built.ok) return { ok: false, kind: 'lx', errors: built.errors || [] };
+      return {
+        ok: true,
+        kind: 'lx',
+        runtime: /** @type {ManagedRuntime} */ (built.runtime),
+        meta: /** @type {BuiltMeta} */ (built.meta),
+        errors: [],
+      };
     }
     const built = buildRuntimePlugin({
       script,
@@ -157,16 +228,29 @@ class SourcePluginManager {
       logger: this._logger,
     });
     if (!built.ok) return { ok: false, kind: 'user', errors: built.errors };
-    return { ok: true, kind: 'user', plugin: built.plugin, meta: built.meta, errors: [] };
+    return {
+      ok: true,
+      kind: 'user',
+      plugin: built.plugin,
+      meta: /** @type {BuiltMeta} */ (built.meta),
+      errors: [],
+    };
   }
 
+  /**
+   * @param {CompiledOk} built
+   * @param {SourceRecord} rec
+   */
   _registerBuilt(built, rec) {
     if (built.kind === 'lx') {
-      registerLxProvider(built.runtime);
+      const runtime = /** @type {ManagedRuntime} */ (built.runtime);
+      const meta = /** @type {BuiltMeta} */ (built.meta);
+      registerLxProvider(/** @type {import('./lxProviders').LxRuntime} */ (/** @type {unknown} */ (runtime)));
       // 声明了 search/musicSearch 动作的 LX 源同时注册成一等搜索/取流插件
-      const direct = createLxSearchPlugin(built.runtime, this._logger);
+      const lxRuntime = /** @type {import('./lxSearchPlugin').LxSearchRuntime} */ (/** @type {unknown} */ (runtime));
+      const direct = /** @type {ManagedPlugin|null} */ (createLxSearchPlugin(lxRuntime, this._logger));
       const proxy = !direct && this._proxySearchEnabled && this._searchFn
-        ? createLxProxySearchPlugin(built.runtime, { searchFn: /** @type {any} */ (this._searchFn), logger: this._logger })
+        ? /** @type {ManagedPlugin|null} */ (createLxProxySearchPlugin(lxRuntime, { searchFn: /** @type {any} */ (this._searchFn), logger: this._logger }))
         : null;
       const searchPlugin = direct || proxy;
       if (searchPlugin) {
@@ -175,19 +259,21 @@ class SourcePluginManager {
       }
       this._compiled.set(rec.id, {
         kind: 'lx',
-        runtime: built.runtime,
-        meta: built.meta,
+        runtime,
+        meta,
         plugin: searchPlugin || null,
         proxy: !!proxy,
       });
       return;
     }
-    const { plugin, meta } = built;
+    const plugin = /** @type {ManagedPlugin} */ (built.plugin);
+    const meta = /** @type {BuiltMeta} */ (built.meta);
     if (this._registry.has(plugin.id)) this._registry.unregister(plugin.id);
     this._registry.register(plugin);
     this._compiled.set(meta.id, { kind: 'user', plugin, meta });
   }
 
+  /** @param {{id: string, kind?: string|null}|string} rec */
   _unregister(rec) {
     const id = typeof rec === 'string' ? rec : rec.id;
     const kind = typeof rec === 'string' ? null : rec.kind;
@@ -205,6 +291,7 @@ class SourcePluginManager {
     this._compiled.delete(id);
   }
 
+  /** @returns {{ok: boolean, error?: string}} */
   _persist() {
     try {
       atomicWriteJson(this._file, {
@@ -225,29 +312,32 @@ class SourcePluginManager {
       });
       return { ok: true };
     } catch (e) {
-      this._warn('保存用户音源配置失败:', (e && e.message) || e);
+      this._warn('保存用户音源配置失败:', e instanceof Error ? e.message : e);
       return { ok: false, error: '保存用户音源配置失败' };
     }
   }
 
+  /** @param {...unknown} args */
   _warn(...args) {
     try { if (this._logger && this._logger.warn) this._logger.warn('[user-source]', ...args); } catch (_e) { /* 忽略 */ }
   }
 
+  /** @param {SourceRecord} rec */
   _summary(rec) {
     const compiled = this._compiled.get(rec.id);
     const plugin = compiled && compiled.plugin ? compiled.plugin : null;
     const runtime = compiled && compiled.runtime ? compiled.runtime : null;
     const isLx = rec.kind === 'lx';
     const entry = rec.catalogId ? LX_CATALOG.find((e) => e.id === rec.catalogId) : null;
-    const directSearchPlatforms = runtime && runtime.platforms
-      ? Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].searchAction)
+    const platforms = runtime ? runtime.platforms : undefined;
+    const directSearchPlatforms = platforms
+      ? Object.keys(platforms).filter((p) => platforms[p].searchAction)
       : [];
     const proxySearch = isLx && !directSearchPlatforms.length && !!(compiled && compiled.proxy && plugin);
     const searchPlatforms = directSearchPlatforms.length
       ? directSearchPlatforms
-      : (proxySearch && runtime && runtime.platforms
-        ? Object.keys(runtime.platforms).filter((p) => runtime.platforms[p].canPlay)
+      : (proxySearch && platforms
+        ? Object.keys(platforms).filter((p) => platforms[p].canPlay)
         : []);
     const searchable = searchPlatforms.length > 0;
     const author = runtime && runtime.author ? runtime.author : (entry ? entry.author : '');
@@ -279,6 +369,7 @@ class SourcePluginManager {
   }
 
   /** 内置音源（供 UI 与用户源并列展示） */
+  /** @returns {Array<Record<string, unknown>>} */
   _builtinList() {
     const list = [];
     for (const plugin of this._registry.getAll()) {
@@ -355,10 +446,10 @@ class SourcePluginManager {
     try {
       this._registerBuilt(built, rec);
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '注册失败'] };
+      return { success: false, errors: [e instanceof Error ? (e.message || '注册失败') : '注册失败'] };
     }
     const saved = this._persist();
-    if (!saved.ok) return { success: false, errors: [saved.error] };
+    if (!saved.ok) return { success: false, errors: [saved.error || '保存用户音源配置失败'] };
     return {
       success: true,
       id,
@@ -429,7 +520,7 @@ class SourcePluginManager {
         script = text;
         break;
       } catch (e) {
-        errors.push(`${host}: ${(e && e.message) || e}`.slice(0, 160));
+        errors.push(`${host}: ${e instanceof Error ? e.message : e}`.slice(0, 160));
       }
     }
     if (!script) {
@@ -452,7 +543,7 @@ class SourcePluginManager {
     this._unregister(this._records[idx]);
     this._records.splice(idx, 1);
     const saved = this._persist();
-    if (!saved.ok) return { success: false, errors: [saved.error] };
+    if (!saved.ok) return { success: false, errors: [saved.error || '保存用户音源配置失败'] };
     return { success: true };
   }
 
@@ -476,7 +567,7 @@ class SourcePluginManager {
       try {
         this._registerBuilt(built, rec);
       } catch (e) {
-        rec.lastError = (e && e.message) || '注册失败';
+        rec.lastError = e instanceof Error ? (e.message || '注册失败') : '注册失败';
         rec.enabled = false;
         this._persist();
         return { success: false, errors: [rec.lastError] };
@@ -504,14 +595,15 @@ class SourcePluginManager {
       if (rec.kind !== 'lx' || !rec.enabled) continue;
       const compiled = this._compiled.get(rec.id);
       if (!compiled || !compiled.runtime) continue;
-      if (createLxSearchPlugin(compiled.runtime, null)) continue; // 自带搜索动作的 LX 源不受影响
+      const lxRuntime = /** @type {import('./lxSearchPlugin').LxSearchRuntime} */ (/** @type {unknown} */ (compiled.runtime));
+      if (createLxSearchPlugin(lxRuntime, null)) continue; // 自带搜索动作的 LX 源不受影响
       const pluginId = `lx:${rec.id}`;
       if (this._proxySearchEnabled) {
         if (!this._registry.has(pluginId)) {
-          const proxy = createLxProxySearchPlugin(compiled.runtime, {
+          const proxy = /** @type {ManagedPlugin|null} */ (createLxProxySearchPlugin(lxRuntime, {
             searchFn: /** @type {any} */ (this._searchFn),
             logger: this._logger,
-          });
+          }));
           if (proxy) {
             this._registry.register(proxy);
             compiled.plugin = proxy;
@@ -525,7 +617,7 @@ class SourcePluginManager {
       }
     }
     const saved = this._persist();
-    if (!saved.ok) return { success: false, errors: [saved.error] };
+    if (!saved.ok) return { success: false, errors: [saved.error || '保存用户音源配置失败'] };
     return { success: true, enabled: this._proxySearchEnabled };
   }
 

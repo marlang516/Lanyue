@@ -14,12 +14,21 @@ const { buildLxMusicInfo, pickLxQuality } = require('./lxCompat');
 
 const RESOLVE_DEADLINE_MS = 15000;
 
-/** @type {Map<string, Object>} runtime id → lx runtime */
+/**
+ * @typedef {Object} LxRuntime
+ * @property {string} id
+ * @property {string} name
+ * @property {Record<string, {qualitys?: string[]}>} [platforms]
+ * @property {(platform: string, quality: string, info: unknown) => Promise<string>} resolveUrl
+ * @property {() => void} [destroy]
+ */
+
+/** @type {Map<string, LxRuntime>} runtime id → lx runtime */
 const _providers = new Map();
 
 /**
  * 注册一个已启用的 LX 音源运行时。
- * @param {Object} runtime buildLxRuntime 返回的 runtime
+ * @param {LxRuntime} runtime buildLxRuntime 返回的 runtime
  */
 function registerLxProvider(runtime) {
   if (!runtime || typeof runtime.resolveUrl !== 'function') return false;
@@ -55,7 +64,11 @@ function lxProviderCount() {
   return _providers.size;
 }
 
-/** 从直链猜扩展名（无命中按 mp3，与其它兜底路径口径一致） */
+/**
+ * 从直链猜扩展名（无命中按 mp3，与其它兜底路径口径一致）
+ * @param {unknown} url
+ * @returns {string}
+ */
 function extFromLxUrl(url) {
   const s = String(url || '');
   const m = /\.(mp3|flac|m4a|aac|ogg|wav)(?:$|[?#])/i.exec(s);
@@ -65,8 +78,16 @@ function extFromLxUrl(url) {
   return 'mp3';
 }
 
+/**
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @returns {Promise<T|null>}
+ */
 function withDeadline(promise, ms) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
+  /** @type {Promise<null>} */
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve(null), ms);
   });
@@ -77,7 +98,7 @@ function withDeadline(promise, ms) {
  * 为歌曲调用已启用 LX 音源取流（并发，先到先得）。
  *
  * @param {Object} song lanyue 歌曲对象（需 id/source/title/artist/album/duration 等）
- * @param {string} quality standard | hq | lossless
+ * @param {string|undefined} quality standard | hq | lossless
  * @returns {Promise<{url:string, ext:string, lxSource:string, lxId:string}|null>}
  */
 async function resolveLxUrl(song, quality) {
@@ -88,7 +109,7 @@ async function resolveLxUrl(song, quality) {
   for (const rt of _providers.values()) {
     const decl = rt.platforms && rt.platforms[info.lxPlatform];
     if (!decl) continue;
-    const lxQuality = pickLxQuality(decl.qualitys, quality);
+    const lxQuality = pickLxQuality(/** @type {string[]} */ (decl.qualitys), /** @type {string} */ (quality));
     if (!lxQuality) continue;
     const attempt = Promise.resolve()
       .then(() => rt.resolveUrl(info.lxPlatform, lxQuality, info.musicInfo))

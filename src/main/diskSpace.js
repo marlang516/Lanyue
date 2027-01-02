@@ -21,11 +21,19 @@ const DEFAULT_ESTIMATE = 25 * MB;
 // 判定阈值 = 估算 + 余量（文件系统元数据、并发任务写同盘等）
 const SAFETY_MARGIN = 20 * MB;
 
+/**
+ * @param {string|undefined} quality
+ * @returns {number}
+ */
 function estimateSongBytes(quality) {
-  return ESTIMATE_BY_QUALITY[quality] || DEFAULT_ESTIMATE;
+  return /** @type {Record<string, number>} */ (ESTIMATE_BY_QUALITY)[quality || ''] || DEFAULT_ESTIMATE;
 }
 
-/** statfs 结果 → 当前用户可用字节（BigInt 安全转数字；异常入参给 0） */
+/**
+ * statfs 结果 → 当前用户可用字节（BigInt 安全转数字；异常入参给 0）
+ * @param {{bsize?: number|bigint, bavail?: number|bigint|null, bfree?: number|bigint}|null|undefined} st
+ * @returns {number}
+ */
 function availFromStatfs(st) {
   if (!st) return 0;
   const bsize = Number(st.bsize);
@@ -36,6 +44,8 @@ function availFromStatfs(st) {
 
 /**
  * 空间是否够下一首 quality 的曲子。
+ * @param {number} availBytes
+ * @param {string|undefined} quality
  * @returns {{ok:true, availBytes:number}|{ok:false, availBytes:number, neededBytes:number}}
  */
 function diskVerdict(availBytes, quality) {
@@ -45,15 +55,24 @@ function diskVerdict(availBytes, quality) {
   return { ok: false, availBytes: avail, neededBytes: needed };
 }
 
+/**
+ * @param {unknown} bytes
+ * @returns {string}
+ */
 function formatMB(bytes) {
   return (Math.max(0, Number(bytes) || 0) / MB).toFixed(0) + ' MB';
 }
 
 /** 生成给用户看的失败原因（ok 时返回 null） */
 const QUALITY_LABEL = { standard: '标准', hq: '高品质', lossless: '无损' };
+/**
+ * @param {{ok?: boolean, availBytes: number, neededBytes?: number}|null|undefined} verdict
+ * @param {string|undefined} quality
+ * @returns {string|null}
+ */
 function diskShortageMessage(verdict, quality) {
   if (!verdict || verdict.ok) return null;
-  const label = QUALITY_LABEL[quality] || quality || '高品质';
+  const label = /** @type {Record<string, string>} */ (QUALITY_LABEL)[quality || ''] || quality || '高品质';
   return `磁盘空间不足：目标盘仅剩约 ${formatMB(verdict.availBytes)}，`
     + `下载「${label}」音质约需 ${formatMB(verdict.neededBytes)}，请清理后点重试`;
 }

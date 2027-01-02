@@ -20,6 +20,27 @@
  * 默认模板：{artist} - {title}
  */
 
+/**
+ * @typedef {Object} NamingSong
+ * @property {unknown} [title]
+ * @property {unknown} [artist]
+ * @property {unknown} [album]
+ * @property {unknown} [source]
+ * @property {unknown} [id]
+ * @property {string} [quality]
+ * @property {number|string} [bitrate]
+ * @property {number|string} [trackNo]
+ * @property {number|string} [trackTotal]
+ * @property {string} [playlistName]
+ * @property {number|string} [year]
+ * @property {number|string} [pubdate]
+ */
+
+/**
+ * @typedef {{parts: Array<string|{key: string}>, needed: string[], literalHasSep: boolean}} FilePlan
+ * @typedef {{pieces: Array<{raw: string, parts: Array<string|{key: string}>, alwaysDrop: boolean}>, needed: string[]}} PathPlan
+ */
+
 const DEFAULT_TEMPLATE = '{artist} - {title}';
 
 // 平台 quality 档位 → 用户可读的码率/格式名（与搜索页音质下拉文案保持一致）
@@ -33,6 +54,10 @@ const CONTROL_RE = /[^\u0020-\u007E\u0080-\uFFFF]/g;
 // Windows 设备名。主干命中即加下划线：CON、con.mp3、nul.txt 都不能当文件名或目录段。
 const WIN_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
+/**
+ * @param {unknown} name
+ * @returns {string}
+ */
 function avoidReservedName(name) {
   const s = String(name || '');
   // 保留名只以 c/p/a/n/l 开头，先按首字母短路，避免每次渲染都跑正则
@@ -48,6 +73,7 @@ const SEP = String.fromCharCode(3) + 'SEP' + String.fromCharCode(3);
 
 // 占位符解析：变量名前后允许空格；别名在 ALIASES 收敛到规范名
 const PLACEHOLDER_RE = /{\s*([a-zA-Z][a-zA-Z0-9]*)\s*}/g;
+/** @type {Record<string, string>} */
 const ALIASES = { track: 'trackNo' };
 
 // 供设置页生成「可用变量」提示，避免 UI 文案与实现各写一份
@@ -71,7 +97,9 @@ const KNOWN_FIELDS = new Set(TEMPLATE_VARS.map((v) => v.key));
 // 编译产物把模板切成「字面量 / 字段引用」两种片段，并记录需要计算哪些字段，
 // 渲染时不再为没用到的变量（bitrate/year/date…）做清洗与日期构造。
 const TEMPLATE_CACHE_MAX = 64;
+/** @type {Map<string, FilePlan>} */
 const FILE_TEMPLATE_CACHE = new Map();
+/** @type {Map<string, PathPlan>} */
 const PATH_TEMPLATE_CACHE = new Map();
 const TEMPLATE_SEP_RE = /[\u002f\u005c]+/g;
 const SPACES_RE = /[\t ]{2,}/g;
@@ -85,17 +113,28 @@ const HOLE_DASH_RE = new RegExp(
 );
 const HOLE_SEP_RE = new RegExp('(' + HOLE + '(SEP)+|(SEP)+HOLE)', 'g');
 
+/**
+ * @template T
+ * @param {Map<string, T>} cache
+ * @param {string} key
+ * @param {T} value
+ */
 function cachePut(cache, key, value) {
   if (cache.size >= TEMPLATE_CACHE_MAX) cache.clear();
   cache.set(key, value);
 }
 
-/** 编译文件名模板：把占位符替换成字段引用，字面量原样保留 */
+/**
+ * 编译文件名模板：把占位符替换成字段引用，字面量原样保留
+ * @param {string|null|undefined} rawTemplate
+ * @returns {FilePlan}
+ */
 function compileFileTemplate(rawTemplate) {
   const template = rawTemplate || DEFAULT_TEMPLATE;
   const cached = FILE_TEMPLATE_CACHE.get(template);
   if (cached) return cached;
 
+  /** @type {Array<string|{key: string}>} */
   const parts = [];
   const needed = new Set();
   let literalHasSep = false;
@@ -130,7 +169,14 @@ function compileFileTemplate(rawTemplate) {
   return plan;
 }
 
-/** 只计算模板真正引用到的字段 */
+/**
+ * 只计算模板真正引用到的字段
+ * @param {string} key
+ * @param {NamingSong} s
+ * @param {Date} now
+ * @param {string} baseMissing
+ * @returns {string}
+ */
 function computeField(key, s, now, baseMissing) {
   switch (key) {
     case 'title': return fieldValue(s.title, baseMissing);
@@ -148,6 +194,10 @@ function computeField(key, s, now, baseMissing) {
   }
 }
 
+/**
+ * @param {string} s
+ * @returns {boolean}
+ */
 function needsClean(s) {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -160,8 +210,9 @@ function needsClean(s) {
 
 /**
  * 单个变量值：清洗 + 缺值回退
- * @param {*} v
+ * @param {unknown} v
  * @param {string} missingAs 缺值时填的东西（文件名用「未知」，目录段用空洞哨兵）
+ * @returns {string}
  */
 function fieldValue(v, missingAs) {
   if (v == null || v === '') return missingAs;
@@ -174,14 +225,23 @@ function fieldValue(v, missingAs) {
   return s || missingAs;
 }
 
-/** 扩展变量：缺值回退空洞哨兵 */
+/**
+ * 扩展变量：缺值回退空洞哨兵
+ * @param {unknown} v
+ * @returns {string}
+ */
 function optional(v) {
   return fieldValue(v, HOLE);
 }
 
-/** 码率：优先 quality 档位名，其次平台直接给的 bitrate（bps 按十进制折算，与音乐软件标注一致） */
+/**
+ * 码率：优先 quality 档位名，其次平台直接给的 bitrate（bps 按十进制折算，与音乐软件标注一致）
+ * @param {NamingSong} song
+ * @returns {string}
+ */
 function bitrateField(song) {
-  const label = QUALITY_LABELS[song.quality];
+  const label = /** @type {Record<string, string>} */ (QUALITY_LABELS)[song.quality || ''];
+  if (label) return label;
   if (label) return label;
   const raw = song.bitrate;
   if (raw == null || raw === '') return HOLE;
@@ -191,43 +251,52 @@ function bitrateField(song) {
   return kbps + 'k';
 }
 
-/** 年份：接受年份数字或日期字符串，范围外一律当无值 */
+/**
+ * 年份：接受年份数字或日期字符串，范围外一律当无值
+ * @param {NamingSong} song
+ * @returns {string}
+ */
 function yearField(song) {
   for (const raw of [song.year, song.pubdate]) {
     if (raw == null || raw === '') continue;
-    const y = parseInt(raw, 10);
+    const y = parseInt(String(raw), 10);
     if (Number.isFinite(y) && y >= 1900 && y <= 2100) return String(y);
   }
   return HOLE;
 }
 
-/** 歌单序号：按歌单总数补零，保证按文件名排序也能排对 */
+/**
+ * 歌单序号：按歌单总数补零，保证按文件名排序也能排对
+ * @param {NamingSong} song
+ * @returns {string}
+ */
 function trackNoField(song) {
-  const n = parseInt(song.trackNo, 10);
+  const n = song.trackNo == null || song.trackNo === '' ? NaN : parseInt(String(song.trackNo), 10);
   if (!Number.isFinite(n) || n < 1) return HOLE;
-  const total = parseInt(song.trackTotal, 10);
+  const total = song.trackTotal == null || song.trackTotal === '' ? NaN : parseInt(String(song.trackTotal), 10);
   const width = (Number.isFinite(total) && total >= 1)
     ? Math.max(2, String(total).length)
     : 2;
   return String(n).padStart(width, '0');
 }
 
-/** 下载日期 YYYYMMDD */
+/**
+ * 下载日期 YYYYMMDD
+ * @param {Date} now
+ * @returns {string}
+ */
 function dateField(now) {
+  /** @param {number} n */
   const pad2 = (n) => String(n).padStart(2, '0');
   return '' + now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate());
 }
 
-/**
- * 根据模板生成文件名
- * @param {string} template - 模板字符串
- * @param {object} song - 歌曲信息（title/artist/album/source/id + quality/
- *                        bitrate/trackNo/trackTotal/playlistName/year/pubdate）
- * @param {string} ext - 文件扩展名（不含点）
- * @param {object} [opts] - { now: Date } 固定渲染时间，供测试用
- * @returns {string} 完整文件名（含扩展名，不含目录）
- */
+/** @type {Map<string, string>} */
 const _extCache = new Map();
+/**
+ * @param {unknown} ext
+ * @returns {string}
+ */
 function cleanExt(ext) {
   const key = String(ext || 'mp3');
   const cached = _extCache.get(key);
@@ -238,6 +307,15 @@ function cleanExt(ext) {
   return out;
 }
 
+/**
+ * 根据模板生成文件名
+ * @param {string|null|undefined} template - 模板字符串
+ * @param {NamingSong|null|undefined} song - 歌曲信息（title/artist/album/source/id + quality/
+ *                        bitrate/trackNo/trackTotal/playlistName/year/pubdate）
+ * @param {unknown} ext - 文件扩展名（不含点）
+ * @param {{now?: Date|null}} [opts] - { now: Date } 固定渲染时间，供测试用
+ * @returns {string} 完整文件名（含扩展名，不含目录）
+ */
 function renderFileName(template, song, ext, opts) {
   const s = song || {};
   const plan = compileFileTemplate(template);
@@ -246,7 +324,7 @@ function renderFileName(template, song, ext, opts) {
   let now = (opts && opts.now instanceof Date) ? opts.now : null;
   for (const key of plan.needed) {
     if (key === 'date' && now === null) now = new Date();
-    fields[key] = computeField(key, s, now, '未知');
+    fields[key] = computeField(key, s, /** @type {Date} */ (now), '未知');
   }
 
   let result = '';
@@ -333,7 +411,11 @@ function renderPathSegments(pattern, song, opts) {
   return renderPathDetailed(pattern, song, opts).segments;
 }
 
-/** 编译目录模板：按分隔符切段，每段拆成字面量与字段引用；未知变量整段作废 */
+/**
+ * 编译目录模板：按分隔符切段，每段拆成字面量与字段引用；未知变量整段作废
+ * @param {string} raw
+ * @returns {PathPlan}
+ */
 function compilePathTemplate(raw) {
   const cached = PATH_TEMPLATE_CACHE.get(raw);
   if (cached) return cached;
@@ -372,10 +454,14 @@ function compilePathTemplate(raw) {
  * 「为什么我写的这段没建目录」是设置页要回答的问题，而答案只有这段代码知道。
  * 丢段规则若在这里之外再算一遍（比如渲染层自己 split 数个数），两份口径迟早分叉。
  *
+ * @param {unknown} pattern
+ * @param {NamingSong|null|undefined} song
+ * @param {{now?: Date|null}} [opts]
  * @returns {{ segments: string[], dropped: string[] }} dropped 是丢弃前的原始段文本
  */
 function renderPathDetailed(pattern, song, opts) {
   const raw = (pattern == null ? '' : String(pattern)).trim();
+  /** @type {{ segments: string[], dropped: string[] }} */
   const result = { segments: [], dropped: [] };
   if (!raw) return result;
   const s = song || {};
@@ -384,7 +470,7 @@ function renderPathDetailed(pattern, song, opts) {
   let now = (opts && opts.now instanceof Date) ? opts.now : null;
   for (const key of plan.needed) {
     if (key === 'date' && now === null) now = new Date();
-    fields[key] = computeField(key, s, now, HOLE);
+    fields[key] = computeField(key, s, /** @type {Date} */ (now), HOLE);
   }
 
   for (const piece of plan.pieces) {
@@ -456,7 +542,11 @@ function previewPathPattern(pattern) {
   return renderPathDetailed(pattern, PREVIEW_SONG, { now: PREVIEW_NOW });
 }
 
-/** 模板里写了但模板不支持的变量名（设置页用来提示） */
+/**
+ * 模板里写了但模板不支持的变量名（设置页用来提示）
+ * @param {unknown} template
+ * @returns {string[]}
+ */
 function unknownPlaceholders(template) {
   const known = new Set(TEMPLATE_VARS.map(v => v.key));
   const unknown = new Set();

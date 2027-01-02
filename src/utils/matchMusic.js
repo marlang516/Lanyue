@@ -15,6 +15,30 @@
  * 酷我（2026-09 接入）：免 Cookie、有免费 128k 直链，是有效的兜底源。
  */
 
+/**
+ * @typedef {Object} MatchSong
+ * @property {string|number} [id]
+ * @property {string} [title]
+ * @property {string} [artist]
+ * @property {number} [duration]
+ * @property {string} [source]
+ * @property {number} [fee]
+ * @property {{payplay?: number, paydownload?: number}} [pay]
+ */
+
+/**
+ * @typedef {Object} MatchDeps
+ * @property {(platformId: string, keyword: string|undefined) => Promise<MatchSong[]>|MatchSong[]} searchFn
+ * @property {(platformId: string|undefined) => boolean} hasCookie
+ */
+
+/**
+ * @typedef {Object} MatchCacheEntry
+ * @property {MatchSong[]} candidates
+ * @property {number} at
+ * @property {boolean} negative
+ */
+
 const logger = require('./logger');
 const { defaultRegistry, loadPlatformPlugins } = require('../api/pluginRegistry');
 
@@ -25,6 +49,7 @@ const { defaultRegistry, loadPlatformPlugins } = require('../api/pluginRegistry'
 // ⚠️ 必须惰性求值：单测会直接 require 本模块（不先加载 api/index），
 // 若在模块顶层派生，此时 registry 还是空的 ⇒ 候选集静默变成空数组。
 // loadPlatformPlugins() 是幂等的，谁先来谁触发扫描，结果一致。
+/** @type {string[]|null} */
 let _candidateSources = null;
 function getCandidateSources() {
   if (!_candidateSources) {
@@ -43,6 +68,10 @@ const CACHE_MAX = 200;             // LRU 上限
 // 但其 title 普遍是「歌名 - 歌手」「歌手 - 歌名」格式。匹配前先拆出
 // 真实歌名/歌手（带「-」分隔且两侧都像人名/歌名时才拆，避免误拆英文歌名）。
 // 装饰标题先剥壳：去【装饰段】与分隔符，保留《歌名》- 歌手结构。
+/**
+ * @param {unknown} title
+ * @returns {string}
+ */
 function _biliCoreTitle(title) {
   return String(title || '')
     .replace(/【[^】]*】/g, ' ')        // 【Hi-Res】【4K修复】 等装饰段（含其内部连字符）
@@ -51,6 +80,10 @@ function _biliCoreTitle(title) {
     .trim();
 }
 
+/**
+ * @param {MatchSong} song
+ * @returns {MatchSong}
+ */
 function splitBiliTitle(song) {
   if (song.source !== 'bilibili') return song;
   const core = _biliCoreTitle(song.title);
@@ -92,9 +125,15 @@ function splitBiliTitle(song) {
 // 换源匹配时同一首原曲会与几十上百条候选逐一比对，歌名/歌手的归一化（Unicode
 // 属性正则）会被重复计算上百次。归一化是纯函数，按原串做有界记忆化。
 const NORM_CACHE_MAX = 4000;
+/** @type {Map<string, string>} */
 const _nameCache = new Map();
+/** @type {Map<string, string>} */
 const _artistCache = new Map();
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 function normalizeName(s) {
   const key = String(s || '');
   const cached = _nameCache.get(key);
@@ -110,6 +149,10 @@ function normalizeName(s) {
   return out;
 }
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 function normalizeArtists(s) {
   const key = String(s || '');
   const cached = _artistCache.get(key);
@@ -140,6 +183,12 @@ const DEFAULT_VERSION_MODS = VERSION_MODIFIERS
   .slice()
   .sort((a, b) => b.length - a.length);
 
+/**
+ * @param {unknown} phrase
+ * @param {string[]} [tails]
+ * @param {string[]} [modifiers]
+ * @returns {boolean}
+ */
 function phraseIsVersion(phrase, tails, modifiers) {
   const n = normalizeName(phrase);
   if (!n) return false;
@@ -155,7 +204,13 @@ function phraseIsVersion(phrase, tails, modifiers) {
   return false;
 }
 
-/** 反复剥掉末尾「(Live)」「- 伴奏」「[DJ版]」这类标记。剥不动就停。 */
+/**
+ * 反复剥掉末尾「(Live)」「- 伴奏」「[DJ版]」这类标记。剥不动就停。
+ * @param {unknown} raw
+ * @param {string[]} [tails]
+ * @param {string[]} [modifiers]
+ * @returns {string}
+ */
 function peelVersionMarks(raw, tails, modifiers) {
   let s = String(raw || '').trim();
   for (let i = 0; i < 4; i++) {
@@ -188,8 +243,15 @@ function peelVersionMarks(raw, tails, modifiers) {
  * 比较用的歌名核。剥离只发生在分隔符/括号之后；剥完过短（不足 2 个字符）
  * 不采纳，退回未剥离的归一串，避免「A (Live)」被收成单字母后误配。
  */
+/** @type {Map<string, string>} */
 const _coreCache = new Map();
 
+/**
+ * @param {unknown} raw
+ * @param {string[]} [tails]
+ * @param {string[]} [modifiers]
+ * @returns {string}
+ */
 function normalizedVersionCore(raw, tails, modifiers) {
   const original = String(raw || '').trim();
   const isDefault = !tails && !modifiers;
@@ -214,12 +276,22 @@ function normalizedVersionCore(raw, tails, modifiers) {
  * 歌名比较：全等，或剥掉括号/分隔符后的版本标记再全等（「晴天 (Live)」≡「晴天」）。
  * 剥完必须全等——不做子串包含，也不剥粘在词里的 live（Alive ≠ A）。
  */
+/**
+ * @param {unknown} songTitle
+ * @param {unknown} candTitle
+ * @returns {boolean}
+ */
 function titleHit(songTitle, candTitle) {
   const a = normalizedVersionCore(songTitle);
   const b = normalizedVersionCore(candTitle);
   return !!a && !!b && a === b;
 }
 
+/**
+ * @param {MatchSong|null|undefined} song
+ * @param {MatchSong|null|undefined} cand
+ * @returns {'unknown'|'ok'|'mismatch'}
+ */
 function durationRelation(song, cand) {
   const a = Number(song && song.duration);
   const b = Number(cand && cand.duration);
@@ -235,6 +307,11 @@ function durationRelation(song, cand) {
  *   0 = 不匹配
  * 门槛：>=2 采纳。两侧时长都已知时必须相容，与 isCrossSourceSameSong 对齐；
  * 缺时长仍按原来的歌名+歌手给 2 分（咪咕等源没有时长）。
+ */
+/**
+ * @param {MatchSong} song
+ * @param {MatchSong} cand
+ * @returns {number}
  */
 function matchScore(song, cand) {
   const t = titleHit(song.title, cand.title);
@@ -256,13 +333,24 @@ function matchScore(song, cand) {
 // ── 候选过滤 ──────────────────────────────────────────
 
 // 无 Cookie 时跳过 VIP/付费候选：netease fee 1=VIP 4=专辑收费；qq pay.payplay/paydownload=1 付费
+/**
+ * @param {MatchSong} cand
+ * @returns {boolean}
+ */
 function isPaidCandidate(cand) {
   if (cand.source === 'netease' && (cand.fee === 1 || cand.fee === 4)) return true;
   if (cand.source === 'qq' && cand.pay && (cand.pay.payplay === 1 || cand.pay.paydownload === 1)) return true;
   return false;
 }
 
+/**
+ * @param {MatchSong[]} songs
+ * @param {MatchSong} origSong
+ * @param {(source: string|undefined) => boolean} hasCookie
+ * @returns {MatchSong[]}
+ */
 function filterCandidates(songs, origSong, hasCookie) {
+  /** @type {MatchSong[]} */
   const out = [];
   for (const cand of songs) {
     if (!cand || cand.id == null || cand.id === '' || !cand.source) continue;
@@ -276,11 +364,13 @@ function filterCandidates(songs, origSong, hasCookie) {
     out.push(cand);
   }
   // 分数降序，同分时长更近者优先；无 Cookie 时付费候选同分降 0.5 压后
+  /** @param {MatchSong} c */
   const scoreOf = (c) => {
     let s = matchScore(origSong, c);
     if (!hasCookie(c.source) && isPaidCandidate(c)) s -= 0.5;
     return s;
   };
+  /** @param {MatchSong} c */
   const durGap = c => (origSong.duration && c.duration)
     ? Math.abs(origSong.duration - c.duration) : Infinity;
   out.sort((x, y) => (scoreOf(y) - scoreOf(x)) || (durGap(x) - durGap(y)));
@@ -289,21 +379,30 @@ function filterCandidates(songs, origSong, hasCookie) {
 
 // ── 搜索与缓存 ────────────────────────────────────────
 
+/** @type {Map<string, Promise<MatchSong[]>>} */
 const _inflight = new Map();  // key → Promise（并发去重）
+/** @type {Map<string, MatchCacheEntry>} */
 const _cache = new Map();     // key → { candidates, at, negative }
 // Map 迭代序 = 插入序，删最旧即 LRU
+/**
+ * @param {string} key
+ * @param {MatchCacheEntry} val
+ */
 function cachePut(key, val) {
   _cache.delete(key);
   _cache.set(key, val);
-  if (_cache.size > CACHE_MAX) _cache.delete(_cache.keys().next().value);
+  if (_cache.size > CACHE_MAX) {
+    const oldest = _cache.keys().next().value;
+    if (oldest !== undefined) _cache.delete(oldest);
+  }
 }
 
 /**
  * 跨源找同曲候选（不含取 URL）
- * @param {object} deps 注入避免循环依赖：{ searchFn(platformId, keyword), hasCookie(platformId) }
+ * @param {MatchDeps} deps 注入避免循环依赖：{ searchFn(platformId, keyword), hasCookie(platformId) }
  *   searchFn 返回歌曲数组（plugin.search 形状）
- * @param {object} song { id, source, title, artist, duration }
- * @returns {Promise<Array>} 过滤排序后的候选（可能为空）
+ * @param {MatchSong} song { id, source, title, artist, duration }
+ * @returns {Promise<MatchSong[]>} 过滤排序后的候选（可能为空）
  */
 async function findMatchedCandidates(deps, song) {
   if (!song || !song.title || !song.source) return [];
@@ -314,7 +413,8 @@ async function findMatchedCandidates(deps, song) {
   const key = `${song.source}:${song.id || ''}|${normalizeName(orig.title)}|${normalizeArtists(orig.artist)}`;
 
   // in-flight 去重
-  if (_inflight.has(key)) return _inflight.get(key);
+  const inflight = _inflight.get(key);
+  if (inflight) return inflight;
 
   const cached = _cache.get(key);
   if (cached) {
@@ -325,8 +425,14 @@ async function findMatchedCandidates(deps, song) {
 
   const p = (async () => {
     const keyword = orig.artist ? `${orig.title} ${orig.artist}` : orig.title;
+    /**
+     * @param {Promise<MatchSong[]>|MatchSong[]} pr
+     * @returns {Promise<{timedOut: boolean, value: MatchSong[]}>}
+     */
     const withTimeout = (pr) => {
+      /** @type {ReturnType<typeof setTimeout>|null} */
       let timer = null;
+      /** @type {Promise<{timedOut: boolean, value: MatchSong[]}>} */
       const timeout = new Promise((resolve) => {
         timer = setTimeout(() => resolve({ timedOut: true, value: [] }), searchTimeoutMs);
       });
@@ -349,6 +455,7 @@ async function findMatchedCandidates(deps, song) {
         })
       ))
     );
+    /** @type {MatchSong[]} */
     const flat = [];
     for (const item of settled) {
       if (item && item.timedOut) anyTimeout = true;
@@ -373,6 +480,9 @@ function _resetForTest() {
   searchTimeoutMs = SEARCH_TIMEOUT_MS;
 }
 
+/**
+ * @param {unknown} ms
+ */
 function _setSearchTimeoutForTest(ms) {
   searchTimeoutMs = Number(ms) > 0 ? Number(ms) : SEARCH_TIMEOUT_MS;
 }

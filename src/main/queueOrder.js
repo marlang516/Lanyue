@@ -4,6 +4,12 @@
 // 约束：只有 pending 可移动；downloading/done/error 位置不受影响。
 // 就地修改 list，返回是否发生了变化。
 
+/**
+ * @param {unknown} list
+ * @param {string} taskId
+ * @param {string} action
+ * @returns {boolean}
+ */
 function queueMove(list, taskId, action) {
   if (!Array.isArray(list)) return false;
   const idx = list.findIndex(s => s && s.taskId === taskId);
@@ -37,6 +43,11 @@ function queueMove(list, taskId, action) {
   return false;
 }
 
+/**
+ * @param {Array<{taskId?: string, status?: string}>} list
+ * @param {number} i
+ * @param {number} j
+ */
 function _swap(list, i, j) {
   const tmp = list[i];
   list[i] = list[j];

@@ -43,12 +43,21 @@ const MAX_SEGMENTS = 8;
 // 否则 D:\Music 与 d:\music 会被当成两个目录，把合法模板误判成越界。
 const CASE_INSENSITIVE = process.platform === 'win32' || process.platform === 'darwin';
 
+/**
+ * @param {unknown} p
+ * @returns {string}
+ */
 function normDir(p) {
   const s = path.resolve(String(p));
   return CASE_INSENSITIVE ? s.toLowerCase() : s;
 }
 
-/** target 是否落在 base 内（含 base 自身） */
+/**
+ * target 是否落在 base 内（含 base 自身）
+ * @param {string|null|undefined} base
+ * @param {string|null|undefined} target
+ * @returns {boolean}
+ */
 function isInsideDir(base, target) {
   if (!base || !target) return false;
   const b = normDir(base);
@@ -57,8 +66,10 @@ function isInsideDir(base, target) {
 
 /**
  * 绝对模板路径 → 相对下载根目录的片段
- * @returns {string|null} 在内（含正好是根目录 → ''）
- *   参数不全或不在根目录内时返回 null（与上一条合并为 string|null）
+ * 在内（含正好是根目录）返回 ''；参数不全或不在根目录内时返回 null
+ * @param {unknown} absPath
+ * @param {unknown} saveDir
+ * @returns {string|null}
  */
 function subpathFromAbsolute(absPath, saveDir) {
   if (typeof absPath !== 'string' || !absPath.trim()) return null;
@@ -67,7 +78,12 @@ function subpathFromAbsolute(absPath, saveDir) {
   return path.relative(path.resolve(saveDir), path.resolve(absPath));
 }
 
-/** 只按 id 取活动模板；id 缺失或查不到都算「没有模板」，不猜第一个 */
+/**
+ * 只按 id 取活动模板；id 缺失或查不到都算「没有模板」，不猜第一个
+ * @param {Array<{id?: string}>|null|undefined} templates
+ * @param {string|null|undefined} activeId
+ * @returns {{id?: string, subpath?: string, path?: string}|null}
+ */
 function activePathTemplate(templates, activeId) {
   if (!activeId || !Array.isArray(templates)) return null;
   return templates.find((t) => t && t.id === activeId) || null;
@@ -75,7 +91,7 @@ function activePathTemplate(templates, activeId) {
 
 /**
  * 规划这首歌唱到哪个目录
- * @param {object|null} template 活动模板 { subpath } 或老数据 { path }
+ * @param {{subpath?: string, path?: string}|null} template 活动模板 { subpath } 或老数据 { path }
  * @param {string} saveDir 生效的下载根目录（绝对；逐曲覆盖目录也算根目录）
  * @param {object} song 歌曲信息
  * @param {object} [opts] { now: Date } 透传给变量渲染

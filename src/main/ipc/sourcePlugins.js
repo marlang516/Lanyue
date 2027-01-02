@@ -38,7 +38,7 @@ function register() {
     try {
       const { dialog } = require('electron');
       const win = require('../context').getMainWindow && require('../context').getMainWindow();
-      const res = await dialog.showOpenDialog(win || undefined, {
+      const res = await dialog.showOpenDialog(/** @type {import('electron').BaseWindow} */ (/** @type {unknown} */ (win || undefined)), {
         title: '选择用户音源脚本',
         properties: ['openFile'],
         filters: [{ name: '音源脚本', extensions: ['js', 'cjs', 'txt'] }],

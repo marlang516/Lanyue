@@ -41,6 +41,21 @@
  * 纯函数：不碰 fs / IPC / prefs / 网络（与 qualityPolicy 同一纪律）。
  */
 
+/**
+ * @typedef {Object} AggSong
+ * @property {string|number} [id]
+ * @property {string} [source]
+ * @property {string} [title]
+ * @property {string} [artist]
+ * @property {number} [duration]
+ * @property {string[]} [_dupOf]
+ * @property {number} [_dupCount]
+ * @property {boolean} [_crossSource]
+ * @property {'duration'|'artist'} [_undecidable]
+ * @property {boolean} [_primary]
+ * @property {boolean} [_variant]
+ */
+
 const { normalizeName, normalizeArtists, normalizedVersionCore } = require('./matchMusic');
 
 /**
@@ -63,6 +78,8 @@ const DURATION_TOLERANCE_MS = 5000;
  * 条件 3 是与裸 matchScore 的关键差异：它让「同名同歌手但时长对不上」
  * （伴奏 / 现场 / 变速）落在判定之外。
  *
+ * @param {AggSong|null|undefined} a
+ * @param {AggSong|null|undefined} b
  * @returns {boolean}
  */
 function isCrossSourceSameSong(a, b) {
@@ -72,7 +89,12 @@ function isCrossSourceSameSong(a, b) {
   return durationCompatible(a.duration, b.duration);
 }
 
-/** 时长是否可比且在容差内（缺任一侧 ⇒ 不可判，不算同曲） */
+/**
+ * 时长是否可比且在容差内（缺任一侧 ⇒ 不可判，不算同曲）
+ * @param {unknown} x
+ * @param {unknown} y
+ * @returns {boolean}
+ */
 function durationCompatible(x, y) {
   const a = Number(x);
   const b = Number(y);
@@ -80,7 +102,11 @@ function durationCompatible(x, y) {
   return Math.abs(a - b) <= DURATION_TOLERANCE_MS;
 }
 
-/** 时长是否已知（fivesing / migu 的搜索接口不返回时长，恒为 0） */
+/**
+ * 时长是否已知（fivesing / migu 的搜索接口不返回时长，恒为 0）
+ * @param {AggSong|null|undefined} song
+ * @returns {boolean}
+ */
 function hasKnownDuration(song) {
   const d = Number(song && song.duration);
   return Number.isFinite(d) && d > 0;
@@ -95,6 +121,7 @@ function hasKnownDuration(song) {
  * 后者静默不标重复，用户看到的是「这平台没有这首歌」，与事实相反。
  * 所以聚合要把它显式回报给界面，而不是当作"没有重复"。
  *
+ * @param {AggSong|null|undefined} song
  * @returns {'duration'|'artist'|null} null 表示判据齐全
  */
 function undecidableReason(song) {
@@ -104,7 +131,12 @@ function undecidableReason(song) {
   return null;
 }
 
-/** 歌手：两侧都存在且归一后相等（多人歌手顺序无关） */
+/**
+ * 歌手：两侧都存在且归一后相等（多人歌手顺序无关）
+ * @param {unknown} x
+ * @param {unknown} y
+ * @returns {boolean}
+ */
 function sameArtist(x, y) {
   if (!x || !y) return false;
   const na = normalizeArtists(x);
@@ -131,11 +163,20 @@ const VERSION_MODIFIERS = ['版', '版本', 'mv', 'officialvideo'];
  * 不能在 normalizeName 之后按后缀硬剥：Alive → a，Discover → dis。
  * 剥完不足 2 个字符则不采纳，退回原串（见 matchMusic.normalizedVersionCore）。
  */
+/**
+ * @param {unknown} raw
+ * @returns {string}
+ */
 function versionCore(raw) {
   return normalizedVersionCore(raw, VERSION_TAILS, VERSION_MODIFIERS);
 }
 
-/** 歌名：归一后相等，或剥掉尾部版本词后相等（(Live) 不算换曲） */
+/**
+ * 歌名：归一后相等，或剥掉尾部版本词后相等（(Live) 不算换曲）
+ * @param {unknown} x
+ * @param {unknown} y
+ * @returns {boolean}
+ */
 function sameTitle(x, y) {
   const a = normalizeName(x);
   const b = normalizeName(y);
@@ -151,6 +192,10 @@ function sameTitle(x, y) {
  * 「七里香」与「七里香 (Live)」会分进不同桶，两两比较永不发生，
  * 判定函数返回 true 也没用——**粗筛比判定更严会把真同曲筛掉**。
  * 所以这里复用 versionCore，与 isCrossSourceSameSong 走同一套口径。
+ */
+/**
+ * @param {AggSong|null|undefined} song
+ * @returns {string}
  */
 function clusterKey(song) {
   const t = versionCore(song && song.title);
@@ -181,8 +226,8 @@ const SOURCE_FETCH_LIMIT = 2000;
  * 这也是把上限挂在本函数参数上（调用方声明事实）而不是猜数字的原因。
  *
  * @param {string} source
- * @param {Array} songs 去重后结果
- * @param {{fetched?: Object<string, number>}} [opts]
+ * @param {AggSong[]|null|undefined} songs 去重后结果
+ * @param {{fetched?: Record<string, number>}} [opts]
  * @returns {boolean}
  */
 function isSourceTruncated(source, songs, opts) {
@@ -191,7 +236,7 @@ function isSourceTruncated(source, songs, opts) {
   const limit = Number(limits[source]);
   if (!Number.isFinite(limit) || limit <= 0) return false;
   let n = 0;
-  for (const s of songs) if (s && s.source === source) n += 1;
+  for (const s of songs || []) if (s && s.source === source) n += 1;
   return n >= limit;
 }
 
@@ -206,27 +251,38 @@ function isSourceTruncated(source, songs, opts) {
  * 三者混排会互相掩护：把 truncated 塞进 failed，用户看到的是"该源不可用"，
  * 事实是它返回了 2000 首。
  *
- * @returns {{truncated: Object<string, number>}} source -> 实际取到的条数
+ * @param {AggSong[]|null|undefined} songs
+ * @param {{fetched?: Record<string, number>}} [opts]
+ * @returns {{truncated: Record<string, number>}} source -> 实际取到的条数
  */
 function markTruncation(songs, opts) {
-  /** @type {Object<string, number>} */
+  /** @type {Record<string, number>} */
   const truncated = {};
-  for (const s of new Set((songs || []).map((x) => x && x.source).filter(Boolean))) {
+  const sourceList = /** @type {string[]} */ ((songs || []).map((x) => x && x.source).filter(Boolean));
+  for (const s of new Set(sourceList)) {
     if (!isSourceTruncated(s, songs, opts)) continue;
     let n = 0;
-    for (const x of songs) if (x && x.source === s) n += 1;
+    for (const x of songs || []) if (x && x.source === s) n += 1;
     truncated[s] = n;
   }
   return { truncated };
 }
 
-/** 跨源标识：同一首歌在同一平台内可能有多个条目（不同专辑的同一首） */
+/**
+ * 跨源标识：同一首歌在同一平台内可能有多个条目（不同专辑的同一首）
+ * @param {AggSong|null|undefined} song
+ * @returns {string}
+ */
 function songKey(song) {
   if (!song || song.id == null || song.id === '') return '';
   return String(song.source || '') + '␟' + String(song.id);
 }
 
-/** 有效曲目：有 id 与 source 才能下载/去重；垃圾项静默丢弃 */
+/**
+ * 有效曲目：有 id 与 source 才能下载/去重；垃圾项静默丢弃
+ * @param {AggSong|null|undefined} song
+ * @returns {boolean}
+ */
 function isUsableSong(song) {
   return !!(song && song.id != null && song.id !== '' && song.source);
 }
@@ -234,11 +290,9 @@ function isUsableSong(song) {
 /**
  * 聚合 + 跨源去重标记（纯函数，不修改传入的分组结构）
  *
- * @param {Array<{source:string, songs:Array}>} groups 按来源分组的曲目
- * @param {Object} [opts]
- * @param {boolean} [opts.markDuplicates=true] 是否标记跨源同曲
- * @param {Object<string, number>} [opts.fetched] 各源本次拉取上限（截断提示用，见 isSourceTruncated）
- * @returns {{songs:Array, stats:{total:number, sources:number, duplicates:number, groups:number, undecidable:number}}}
+ * @param {Array<{source?: string, songs?: AggSong[]}>|null|undefined} groups 按来源分组的曲目
+ * @param {{markDuplicates?: boolean, fetched?: Record<string, number>}} [opts]
+ * @returns {{songs: AggSong[], stats: {total: number, sources: number, duplicates: number, groups: number, undecidable: number}}}
  *   命中标记的曲目会多出：
  *     _dupOf: string[]     同曲的其他条目 key（跨源重复时才有）
  *     _dupCount: number    同曲条目总数（含自己）
@@ -247,12 +301,13 @@ function isUsableSong(song) {
  *     _undecidable: 'duration'|'artist'  判不了的原因（界面据此说明）
  */
 function aggregateAcrossSources(groups, opts = {}) {
+  /** @type {AggSong[]} */
   const out = [];
   const seenKeys = new Set(); // 同平台同 id 只收一次（歌单之间天然重叠）
 
   for (const g of (Array.isArray(groups) ? groups : [])) {
     if (!g || !Array.isArray(g.songs)) continue;
-    for (const s of g.songs) {
+    for (const s of /** @type {AggSong[]} */ (g.songs)) {
       if (!isUsableSong(s)) continue;
       const k = songKey(s);
       if (seenKeys.has(k)) continue;
@@ -273,6 +328,7 @@ function aggregateAcrossSources(groups, opts = {}) {
   }
 
   // 粗分组：归一后歌名+歌手相同的一批（把 O(n²) 的比较压到 O(n·k)）
+  /** @type {Map<string, AggSong[]>} */
   const buckets = new Map();
   for (const s of out) {
     const k = clusterKey(s);
@@ -287,7 +343,12 @@ function aggregateAcrossSources(groups, opts = {}) {
 
     // 并查集：把判定为同曲的条目并到一簇
     const parent = bucket.map((_, i) => i);
+    /** @param {number} i */
     const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    /**
+     * @param {number} a
+     * @param {number} b
+     */
     const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent[rb] = ra; };
 
     for (let i = 0; i < bucket.length; i++) {
@@ -296,6 +357,7 @@ function aggregateAcrossSources(groups, opts = {}) {
       }
     }
 
+    /** @type {Map<number, AggSong[]>} */
     const clusters = new Map();
     bucket.forEach((s, i) => {
       const r = find(i);
@@ -325,6 +387,7 @@ function aggregateAcrossSources(groups, opts = {}) {
   // 与任何正常条目都不同桶，从头到尾进不了比较循环 —— 而它恰恰最需要被告知。
   // 所以这里单独按「剥版本词后的歌名」建候选索引，只用它判断
   // 「别的平台上是否存在同名的潜在重复」，不去改判定本身。
+  /** @type {Map<string, AggSong[]>} */
   const titleBuckets = new Map();
   for (const s of out) {
     const t = versionCore(s.title);
@@ -359,24 +422,26 @@ function aggregateAcrossSources(groups, opts = {}) {
  *   2. 时长已知且非零的优先 —— 时长是同曲判定的必要条件之一
  *   3. 其余保持原顺序（Array#sort 在 V8 上稳定）
  *
- * @param {Array} members 同一簇的曲目
+ * @param {unknown} members 同一簇的曲目
  * @param {Set<string>|string[]} [loggedIn] 已登录平台集合
  * @param {Set<string>|string[]} [preferSources] 无条件最优先的源（如 'local'）
- * @returns {Object|null} 代表条目（members 为空则 null）
+ * @returns {AggSong|null} 代表条目（members 为空则 null）
  */
 function pickRepresentative(members, loggedIn, preferSources) {
+  /** @type {AggSong[]} */
   const list = (Array.isArray(members) ? members : []).filter(Boolean);
   if (!list.length) return null;
   if (list.length === 1) return list[0];
 
   const auth = loggedIn instanceof Set ? loggedIn : new Set(loggedIn || []);
   const prefer = preferSources instanceof Set ? preferSources : new Set(preferSources || []);
+  /** @param {AggSong} s */
   const hasDur = (s) => Number.isFinite(Number(s && s.duration)) && Number(s.duration) > 0;
 
   const ranked = list.map((s, i) => ({
     s, i,
-    pref: prefer.has(s.source) ? 1 : 0,
-    auth: auth.has(s.source) ? 1 : 0,
+    pref: s.source !== undefined && prefer.has(s.source) ? 1 : 0,
+    auth: s.source !== undefined && auth.has(s.source) ? 1 : 0,
     dur: hasDur(s) ? 1 : 0,
   }));
   ranked.sort((a, b) => (b.pref - a.pref) || (b.auth - a.auth) || (b.dur - a.dur) || (a.i - b.i));
@@ -395,20 +460,23 @@ function pickRepresentative(members, loggedIn, preferSources) {
  *
  * 纯函数：会原地给成员补 _primary 布尔（代表 true / 非代表 false），返回新数组。
  *
- * @param {Array} songs 已跑过 aggregateAcrossSources 的列表
+ * @param {unknown} songs 已跑过 aggregateAcrossSources 的列表
  * @param {Set<string>|string[]} [loggedIn] 已登录平台集合
  * @param {Set<string>|string[]} [preferSources] 无条件最优先的源（如 'local'，005）
- * @returns {Array} 重排后的新数组（成员对象为原引用）
+ * @returns {AggSong[]} 重排后的新数组（成员对象为原引用）
  */
 function orderMergedResults(songs, loggedIn, preferSources) {
+  /** @type {AggSong[]} */
   const list = (Array.isArray(songs) ? songs : []).filter(Boolean);
 
   // 由 _dupOf 邻接重建簇（aggregateAcrossSources 已保证簇内成员互指）
+  /** @type {Map<string, AggSong>} */
   const byKey = new Map();
   for (const s of list) {
     const k = songKey(s);
     if (k && !byKey.has(k)) byKey.set(k, s);
   }
+  /** @type {Map<string, string>} */
   const clusterFirstKey = new Map(); // 成员 key -> 簇首 key（首见即建，簇内共享）
   for (const s of list) {
     if (!s._crossSource) continue;
@@ -417,6 +485,7 @@ function orderMergedResults(songs, loggedIn, preferSources) {
   }
 
   // 簇成员表（簇首 key -> 按原序的成员对象），避免代表处再扫全表
+  /** @type {Map<string, AggSong[]>} */
   const membersByFirst = new Map();
   for (const s of list) {
     const first = clusterFirstKey.get(songKey(s));
@@ -427,6 +496,7 @@ function orderMergedResults(songs, loggedIn, preferSources) {
   }
 
   // 每簇选代表并打 _primary（preferSources 级最优先，见 pickRepresentative）
+  /** @type {Map<string, AggSong|null>} */
   const repByFirst = new Map(); // 簇首 key -> 代表对象
   for (const [first, members] of membersByFirst) {
     if (members.length < 2) continue;
@@ -436,6 +506,7 @@ function orderMergedResults(songs, loggedIn, preferSources) {
   }
 
   // 按原顺序输出；非簇成员原位，簇在代表首次出现处整块输出（代表最前）
+  /** @type {AggSong[]} */
   const out = [];
   const emittedClusters = new Set();
   for (const s of list) {
@@ -464,10 +535,12 @@ function orderMergedResults(songs, loggedIn, preferSources) {
  *
  * 纯函数：原地补 _variant 布尔。
  *
- * @param {Array} songs 已跑过 aggregateAcrossSources 的列表
+ * @param {unknown} songs 已跑过 aggregateAcrossSources 的列表
  */
 function markVariants(songs) {
+  /** @type {AggSong[]} */
   const list = (Array.isArray(songs) ? songs : []).filter(Boolean);
+  /** @type {Map<string, AggSong[]>} */
   const families = new Map(); // clusterKey -> 成员数组
   for (const s of list) {
     const k = clusterKey(s);

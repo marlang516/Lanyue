@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/api/index.js",
+    "src/api/recommendations.js",
+    "src/api/services/fallbackPolicy.js",
+    "src/api/services/resolveTrackService.js",
+    "src/api/sourcePlugins/hostBridge.js",
+    "src/api/sourcePlugins/lxProviders.js",
+    "src/api/sourcePlugins/lxSearchPlugin.js",
+    "src/api/sourcePlugins/manager.js",
+    "src/api/sourcePlugins/runtime.js",
+    "src/main/context.js",
+    "src/main/diskSpace.js",
+    "src/main/downloadQueue/songTask.js",
+    "src/main/ipc/download/queue.js",
+    "src/main/ipc/playlist/domain/index.js",
+    "src/main/ipc/window.js",
+    "src/main/playCache.js",
+    "src/main/queueOrder.js",
+    "src/main/taskbarProgress.js",
+    "src/utils/crossSourceAggregate.js",
+    "src/utils/downloadPath.js",
+    "src/utils/matchMusic.js",
+    "src/utils/naming.js",
+    "src/utils/sourceHealth.js"
+  ]
+}

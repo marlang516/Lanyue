@@ -16,7 +16,8 @@ function platformIdOf(s) {
 async function getPlatformPlaylistSongs(source, playlistId) {
   const { getPlaylistSongs } = require('../../../../api');
   const r = await getPlaylistSongs(platformIdOf(source), playlistId, SOURCE_FETCH_LIMIT);
-  return (r && (r.songs || r.list)) || [];
+  const page = /** @type {{songs?: unknown[], list?: unknown[]}} */ (r);
+  return (r && (page.songs || page.list)) || [];
 }
 
 module.exports = {

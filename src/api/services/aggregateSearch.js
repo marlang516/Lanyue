@@ -29,7 +29,7 @@ function planAggregateSearch(plugins, page) {
 
 /**
  * 按该源的聚合上限截取本页。limit <= 0 表示不参与，返回空数组。
- * @param {unknown[]} songs
+ * @param {unknown} songs
  * @param {number} limit
  * @returns {unknown[]}
  */

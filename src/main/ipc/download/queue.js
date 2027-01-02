@@ -23,14 +23,32 @@ const logger = require('../../../utils/logger');
  * 由装配层（src/main/index.js 的 registerAllIpcHandlers）一次性传入引擎能力；
  * 缺失必填项时在注册期即抛，避免拖到首个 IPC 调用才以 undefined 的形式暴露。
  *
+/**
+ * @typedef {Object} QueueEntry
+ * @property {string|number} [id]
+ * @property {string} [source]
+ * @property {string} [taskId]
+ * @property {string} [status]
+ * @property {number} [progress]
+ * @property {number} [addedAt]
+ * @property {string|null} [error]
+ * @property {string|null} [errorCode]
+ * @property {string} [savePath]
+ * @property {number} [finishedAt]
+ * @property {boolean} [_processing]
+ * @property {boolean} [_cancelRequested]
+ * @property {boolean} [forceRedownload]
+ */
+
+/**
  * @typedef {Object} QueueDeps
- * @property {() => Array<Object>} getQueue 取引擎内部队列数组（活引用）
+ * @property {() => QueueEntry[]} getQueue 取引擎内部队列数组（活引用）
  * @property {() => void} persistQueue 落盘（引擎内部已做 500ms 防抖）
  * @property {() => void} processQueue 触发调度
- * @property {(taskId: string) => boolean} [requestCancel] 取消在途任务
+ * @property {(taskId: string|undefined) => boolean} [requestCancel] 取消在途任务
  * @property {(paused: boolean) => void} [setPaused] 切换暂停态
  * @property {() => boolean} [isPaused] 回读暂停态
- * @property {{ emitQueueUpdated: (rows?: ReadonlyArray<Object>) => void }} progress
+ * @property {{ emitQueueUpdated: (rows?: ReadonlyArray<QueueEntry>) => void }} progress
  *   队列快照统一出口（与引擎共用同一个 ProgressPort 实现）
  */
 
@@ -62,8 +80,8 @@ function register(queueDeps = /** @type {any} */ ({})) {
    * 走到 cancelled 终态；反过来的话 requestCancel 已找不到这条任务。
    * 终态仍由队列引擎落盘（.tmp 由传输层失败路径清理），这里只管"别让它偷偷下完"。
    *
-   * @param {Object} song 队列条目
-   * @param {(taskId: string) => boolean} [requestCancel] 引擎取消入口（注入）
+   * @param {QueueEntry} song 队列条目
+   * @param {(taskId: string|undefined) => boolean} [requestCancel] 引擎取消入口（注入）
    */
   const cancelInFlight = (song, requestCancel) => {
     if (!song) return false;
@@ -77,7 +95,7 @@ function register(queueDeps = /** @type {any} */ ({})) {
     try {
       requestCancel(song.taskId);
     } catch (e) {
-      logger.warn('[ipc] 取消在途任务失败:', e.message);
+      logger.warn('[ipc] 取消在途任务失败:', e instanceof Error ? e.message : e);
       song._cancelRequested = true;
     }
     return true;
@@ -97,7 +115,7 @@ function register(queueDeps = /** @type {any} */ ({})) {
     // 传 forceRedownload 静默跳过，不走对话框）
     if (!song.forceRedownload) {
       // P2-9：异步判活。网络盘上单次同步 stat 就够窗口卡一下，这里没有理由例外。
-      const done = await history.findDownloadedAsync(song.id, song.source);
+      const done = /** @type {{savePath?: string, finishedAt?: number}|null} */ (await history.findDownloadedAsync(song.id, song.source));
       if (done) {
         return {
           queued: false,
@@ -196,7 +214,7 @@ function register(queueDeps = /** @type {any} */ ({})) {
   handle('set-queue-paused', (_, paused) => {
     if (typeof setPaused !== 'function') return { ok: false, error: '引擎未就绪' };
     setPaused(!!paused);
-    return { ok: true, paused: !!isPaused() };
+    return { ok: true, paused: typeof isPaused === 'function' ? !!isPaused() : false };
   });
 
   // 清空已完成
@@ -302,7 +320,7 @@ function register(queueDeps = /** @type {any} */ ({})) {
     return { queued, skipped: skippedDup, skippedDownloaded };
     } catch (e) {
       logger.warn('[add-playlist-to-queue] 失败:', e);
-      return { queued: 0, skipped: 0, error: e.message || String(e) };
+      return { queued: 0, skipped: 0, error: e instanceof Error ? (e.message || String(e)) : String(e) };
     }
   });
 }
@@ -325,7 +343,12 @@ const ENGINE_OWNED_KEYS = new Set([
   'status', 'taskId', 'progress', 'addedAt',
   'error', 'errorCode', 'savePath', 'finishedAt',
 ]);
+/**
+ * @param {Record<string, unknown>} song
+ * @returns {Record<string, unknown>}
+ */
 function sanitizeQueueSong(song) {
+  /** @type {Record<string, unknown>} */
   const out = {};
   for (const key of Object.keys(song)) {
     if (key.startsWith('_') || ENGINE_OWNED_KEYS.has(key)) continue;
