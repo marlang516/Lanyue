@@ -14,10 +14,28 @@ const { AppError } = require('../../shared/errors');
 /** 视频搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的结果。 */
 const SEARCH_PAGE_SIZE = 20;
 
+/**
+ * @typedef {{data?: {b_3?: string, b_4?: string}}} SpiResponse
+ * @typedef {{data?: {wbi_img?: {img_url?: string, sub_url?: string}}}} NavResponse
+ * @typedef {{data?: {isLogin?: boolean, uname?: string, vipType?: number}}} VerifyResponse
+ * @typedef {{bvid?: string, aid?: number, cid?: number, title?: string, pic?: string, duration?: number, owner?: {name?: string}}} BiliViewData
+ * @typedef {{data?: BiliViewData}} BiliViewResponse
+ * @typedef {{lan?: string, ai_type?: number, subtitle_url?: string}} BiliSubtitle
+ * @typedef {{data?: {subtitle?: {subtitle_list?: BiliSubtitle[], subtitles?: BiliSubtitle[]}}}} SubtitleResponse
+ * @typedef {{from?: number, to?: number, content?: string}} BiliSubtitleSeg
+ * @typedef {{body?: BiliSubtitleSeg[]}} SubtitleBody
+ * @typedef {{baseUrl?: string, base_url?: string, bandwidth: number}} DashAudio
+ * @typedef {{data?: {dash?: {audio?: DashAudio[]}}}} PlayUrlResponse
+ * @typedef {{bvid?: string, aid?: number, title?: string, author?: string, uploader?: string, pic?: string, duration?: string|number, play?: number}} BiliVideo
+ * @typedef {{data?: {result?: BiliVideo[]}}} SearchResponse
+ * @typedef {{data?: BiliVideo[]}} RankingResponse
+ */
+
 // ── 访客 Cookie（无登录态时自动获取）──────────────────
 // B 站 2024 起匿名请求带假 buvid3 会被风控：playurl 不返回 DASH 音频流
 // （走 LOGIN_REQUIRED 误判）。spi 接口可拿正式访客指纹 buvid3/buvid4，
 // 实测带它就能匿名取到 DASH。进程内缓存，spi 挂了回退假 buvid3（老行为）。
+/** @type {string|null} */
 let _visitorCookie = null;
 let _visitorCookieAt = 0;
 const VISITOR_COOKIE_TTL = 3600 * 1000;
@@ -26,10 +44,10 @@ async function getVisitorCookie() {
   const now = Date.now();
   if (_visitorCookie && now - _visitorCookieAt < VISITOR_COOKIE_TTL) return _visitorCookie;
   try {
-    const r = await request('https://api.bilibili.com/x/frontend/finger/spi', {
+    const r = /** @type {SpiResponse} */ (await request('https://api.bilibili.com/x/frontend/finger/spi', {
       headers: { 'Referer': 'https://www.bilibili.com/' },
       timeout: 6000,
-    });
+    }));
     const b3 = r?.data?.b_3;
     const b4 = r?.data?.b_4;
     if (b3) {
@@ -38,12 +56,16 @@ async function getVisitorCookie() {
       return _visitorCookie;
     }
   } catch (e) {
-    logger.warn('[bilibili] 访客指纹获取失败:', e.message);
+    logger.warn('[bilibili] 访客指纹获取失败:', e instanceof Error ? e.message : String(e));
   }
   return 'buvid3=anon;'; // 兜底：老行为（可能拿不到 DASH）
 }
 
 // 统一 Cookie 决策：用户登录态优先，否则访客指纹
+/**
+ * @param {string} [cookie]
+ * @returns {Promise<string>}
+ */
 async function resolveCookie(cookie) {
   if (cookie) return cookie;
   return getVisitorCookie();
@@ -51,13 +73,15 @@ async function resolveCookie(cookie) {
 
 /**
  * 解析时长字符串 "mm:ss" 或 "hh:mm:ss" → 秒
+ * @param {string|number|undefined} str
+ * @returns {number}
  */
 function parseDuration(str) {
   if (!str) return 0;
   const parts = String(str).split(':').map(Number);
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return parseInt(str) || 0;
+  return parseInt(String(str), 10) || 0;
 }
 
 
@@ -68,17 +92,27 @@ const WBI_MIXIN_TAB = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 
 const WBI_KEY_TTL = 12 * 3600 * 1000;
 const BILI_REFERER = 'https://www.bilibili.com/';
 
+/** @type {string|null} */
 let _wbiKey = null;
 let _wbiKeyAt = 0;
+/** @type {Map<string, {bvid:string, aid:number|undefined, cid:number, at:number}>} */
 const _cidCache = new Map(); // bvid -> { bvid, aid, cid, at }
 
+/**
+ * @param {string} str
+ * @returns {string}
+ */
 function md5hex(str) {
   const crypto = require('crypto');
   return crypto.createHash('md5').update(str, 'utf8').digest('hex');
 }
 
+/**
+ * @param {unknown} url
+ * @returns {string}
+ */
 function basenameNoExt(url) {
-  const name = String(url || '').split('/').pop();
+  const name = String(url || '').split('/').pop() || '';
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(0, dot) : name;
 }
@@ -87,10 +121,10 @@ async function getWbiKey() {
   const now = Date.now();
   if (_wbiKey && now - _wbiKeyAt < WBI_KEY_TTL) return _wbiKey;
   try {
-    const r = await request('https://api.bilibili.com/x/web-interface/nav', {
+    const r = /** @type {NavResponse} */ (await request('https://api.bilibili.com/x/web-interface/nav', {
       headers: { 'Referer': BILI_REFERER, 'Cookie': await resolveCookie() },
       timeout: 8000,
-    });
+    }));
     const img = r?.data?.wbi_img;
     const raw = basenameNoExt(img?.img_url) + basenameNoExt(img?.sub_url);
     if (raw.length >= 64) {
@@ -103,14 +137,20 @@ async function getWbiKey() {
     }
     logger.warn('[bilibili] WBI 混钥解析失败：wbi_img 文件名异常');
   } catch (e) {
-    logger.warn('[bilibili] WBI 混钥获取失败:', e.message);
+    logger.warn('[bilibili] WBI 混钥获取失败:', e instanceof Error ? e.message : String(e));
   }
   return null;
 }
 
+/**
+ * @param {string} pathName
+ * @param {Record<string, string|number>} params
+ * @returns {Promise<unknown>}
+ */
 async function wbiGet(pathName, params) {
   const key = await getWbiKey();
   if (!key) return null;
+  /** @type {Record<string, string|number>} */
   const p = { ...params, wts: Math.floor(Date.now() / 1000) };
   const signed = Object.keys(p).sort().map(k => k + '=' + encodeURIComponent(p[k])).join('&');
   p.w_rid = md5hex(signed + key);
@@ -121,34 +161,42 @@ async function wbiGet(pathName, params) {
       timeout: 10000,
     });
   } catch (e) {
-    logger.warn('[bilibili] wbi 请求失败:', e.message);
+    logger.warn('[bilibili] wbi 请求失败:', e instanceof Error ? e.message : String(e));
     return null;
   }
 }
 
 // 视频 id -> { bvid, aid, cid }，进程内缓存（同一稿件的 cid 不变）
+/**
+ * @param {unknown} id
+ * @returns {Promise<{bvid:string, aid:number|undefined, cid:number, at:number}|null>}
+ */
 async function resolveVideoCid(id) {
   const key = String(id || '').trim();
   if (!key) return null;
   const hit = _cidCache.get(key);
   if (hit && Date.now() - hit.at < WBI_KEY_TTL) return hit;
   try {
-    const r = await request(
+    const r = /** @type {BiliViewResponse} */ (await request(
       'https://api.bilibili.com/x/web-interface/view?bvid=' + encodeURIComponent(key),
       { headers: { 'Referer': BILI_REFERER, 'Cookie': await resolveCookie() }, timeout: 10000 },
-    );
+    ));
     const d = r?.data;
     if (!d || !d.cid) return null;
     const v = { bvid: d.bvid || key, aid: d.aid, cid: d.cid, at: Date.now() };
     _cidCache.set(key, v);
     return v;
   } catch (e) {
-    logger.warn('[bilibili] 解析 cid 失败:', e.message);
+    logger.warn('[bilibili] 解析 cid 失败:', e instanceof Error ? e.message : String(e));
     return null;
   }
 }
 
 // 人工上传的中文轨优先，其次任意中文轨（含 AI 生成），最后任意轨
+/**
+ * @param {BiliSubtitle[]} list
+ * @returns {BiliSubtitle|null}
+ */
 function bilibiliPickSubtitle(list) {
   if (!Array.isArray(list) || list.length === 0) return null;
   const zh = list.filter(s => /^zh/i.test(s.lan || ''));
@@ -157,6 +205,10 @@ function bilibiliPickSubtitle(list) {
 }
 
 // B 站字幕 JSON { body: [{from, to, content}] }（单位秒）→ LRC
+/**
+ * @param {BiliSubtitleSeg[]} body
+ * @returns {string}
+ */
 function bilibiliSubtitleToLrc(body) {
   if (!Array.isArray(body)) return '';
   const lines = [];
@@ -184,23 +236,23 @@ async function bilibiliGetLyrics(bvid) {
   try {
     const v = await resolveVideoCid(bvid);
     if (!v) return '';
-    const r = await wbiGet('/x/player/wbi/v2', {
-      aid: v.aid, cid: v.cid, bvid: v.bvid, qn: 126, fnval: 16, fnver: 0, fourk: 1,
-    });
+    const r = /** @type {SubtitleResponse} */ (await wbiGet('/x/player/wbi/v2', {
+      aid: v.aid ?? 0, cid: v.cid, bvid: v.bvid, qn: 126, fnval: 16, fnver: 0, fourk: 1,
+    }));
     // 字幕列表的键名随接口版本变过：老响应是 subtitle_list，现网返回 subtitles
     const subObj = r?.data?.subtitle;
-    const pick = bilibiliPickSubtitle(subObj?.subtitle_list || subObj?.subtitles);
+    const pick = bilibiliPickSubtitle(subObj?.subtitle_list || subObj?.subtitles || []);
     if (!pick || !pick.subtitle_url) return '';
     const abs = pick.subtitle_url.startsWith('http') ? pick.subtitle_url : 'https:' + pick.subtitle_url;
-    const sub = await request(abs, {
+    const sub = /** @type {SubtitleBody} */ (await request(abs, {
       headers: { 'Referer': BILI_REFERER, 'Cookie': await resolveCookie() },
       timeout: 10000,
-    });
-    const lrc = bilibiliSubtitleToLrc(sub?.body);
+    }));
+    const lrc = bilibiliSubtitleToLrc(sub?.body || []);
     logger.info('[bilibili] 字幕转歌词:', v.bvid, '→', lrc ? lrc.split('\n').length + ' 行' : '空');
     return lrc;
   } catch (e) {
-    logger.warn('[bilibili] getLyrics 失败:', e.message);
+    logger.warn('[bilibili] getLyrics 失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }
@@ -210,18 +262,19 @@ async function bilibiliGetLyrics(bvid) {
  * @param {string} keyword
  * @param {number} page
  * @param {string} cookie
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function bilibiliSearch(keyword, page = 1, cookie = '') {
   if (!keyword || typeof keyword !== 'string') return [];
   const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&page_size=${SEARCH_PAGE_SIZE}&order=totalrank`;
 
-  const result = await readSearchJson(request, url, {
+  const result = /** @type {SearchResponse} */ (await readSearchJson(request, url, {
     headers: {
       'Referer': 'https://www.bilibili.com/',
       'Cookie': await resolveCookie(cookie),
     },
     timeout: 8000,
-  });
+  }));
 
   const videos = result?.data?.result || [];
   return videos.slice(0, SEARCH_PAGE_SIZE).map((v) => asSong({
@@ -242,31 +295,32 @@ async function bilibiliSearch(keyword, page = 1, cookie = '') {
  * @param {string} bvid
  * @param {string} quality - standard | 其他（hq）
  * @param {string} cookie
+ * @returns {Promise<{url:string, ext:string, referer:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function bilibiliGetUrl(bvid, quality, cookie = '') {
   try {
     const c = await resolveCookie(cookie);
     // 1) 先拿 cid 和 aid
-    const infoResult = await request(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
+    const infoResult = /** @type {BiliViewResponse} */ (await request(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
       headers: { 'Referer': 'https://www.bilibili.com/', 'Cookie': c },
       timeout: 10000,
-    });
+    }));
     const cid = infoResult?.data?.cid;
     const aid = infoResult?.data?.aid;
     if (!cid) throw new Error('获取 cid 失败');
 
     // 2) 拿 DASH 播放地址（fnval=16 必带）
-    const streamResult = await request(
+    const streamResult = /** @type {PlayUrlResponse} */ (await request(
       `https://api.bilibili.com/x/player/playurl?avid=${Number(aid) || 0}&cid=${Number(cid) || 0}&fnval=16&fnver=0&fourk=1&bvid=${encodeURIComponent(bvid)}&qn=112`,
       { headers: { 'Referer': 'https://www.bilibili.com/', 'Cookie': c }, timeout: 12000 }
-    );
+    ));
 
     const dash = streamResult?.data?.dash;
     if (dash && dash.audio && dash.audio.length > 0) {
       const audios = [...dash.audio].sort((a, b) => b.bandwidth - a.bandwidth);
       const audio = quality === 'standard' ? audios[audios.length - 1] : audios[0];
       return {
-        url: audio.baseUrl || audio.base_url,
+        url: audio.baseUrl || audio.base_url || '',
         ext: 'm4a',
         referer: 'https://www.bilibili.com/',
       };
@@ -279,8 +333,9 @@ async function bilibiliGetUrl(bvid, quality, cookie = '') {
     }
     return AppError.loginRequired('B站');
   } catch (e) {
-    logger.warn('[bilibili] getPlayUrl 失败:', e.message);
-    return { error: 'B站获取URL异常: ' + (e.message || e), code: 'BILI_URL_ERROR', fatal: true };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[bilibili] getPlayUrl 失败:', message);
+    return { error: 'B站获取URL异常: ' + (message || String(e)), code: 'BILI_URL_ERROR', fatal: true };
   }
 }
 
@@ -292,10 +347,10 @@ async function bilibiliGetUrl(bvid, quality, cookie = '') {
  */
 async function bilibiliGetSongDetail(bvid, cookie = '') {
   try {
-    const result = await request(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
+    const result = /** @type {BiliViewResponse} */ (await request(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
       headers: { 'Referer': 'https://www.bilibili.com/', 'Cookie': await resolveCookie(cookie) },
       timeout: 10000,
-    });
+    }));
     const d = result?.data;
     if (!d || !d.bvid) return null;
     return {
@@ -309,25 +364,27 @@ async function bilibiliGetSongDetail(bvid, cookie = '') {
       source: 'bilibili',
     };
   } catch (e) {
-    logger.warn(`[bilibili] song detail 失败 (bvid=${bvid}):`, e.message || e);
+    logger.warn(`[bilibili] song detail 失败 (bvid=${bvid}):`, e instanceof Error ? e.message : String(e));
     return null;
   }
 }
 
 /**
  * 验证 B 站 Cookie
+ * @param {string} cookie
+ * @returns {Promise<{valid:boolean, nickname?:string, vip?:boolean}>}
  */
 async function bilibiliVerifyCookie(cookie) {
   try {
-    const result = await request('https://api.bilibili.com/x/web-interface/nav', {
+    const result = /** @type {VerifyResponse} */ (await request('https://api.bilibili.com/x/web-interface/nav', {
       headers: { 'Referer': 'https://www.bilibili.com/', 'Cookie': cookie },
       timeout: 8000,
-    });
+    }));
     if (result?.data?.isLogin) {
-      return { valid: true, nickname: result.data.uname, vip: result.data.vipType > 0 };
+      return { valid: true, nickname: result.data.uname, vip: (result.data.vipType || 0) > 0 };
     }
   } catch (e) {
-    logger.warn('B站 Cookie 验证失败:', e.message || e);
+    logger.warn('B站 Cookie 验证失败:', e instanceof Error ? e.message : String(e));
   }
   return { valid: false };
 }
@@ -339,13 +396,13 @@ async function bilibiliVerifyCookie(cookie) {
  */
 async function bilibiliGetRanking(limit = 10, cookie = '') {
   try {
-    const result = await request('https://api.bilibili.com/x/web-interface/ranking/region?rid=3&day=3', {
+    const result = /** @type {RankingResponse} */ (await request('https://api.bilibili.com/x/web-interface/ranking/region?rid=3&day=3', {
       headers: {
         'Referer': 'https://www.bilibili.com/',
         'User-Agent': 'Mozilla/5.0',
         'Cookie': await resolveCookie(cookie),
       },
-    });
+    }));
     return (result?.data || []).slice(0, limit).map(v => ({
       id: v.bvid,
       title: (v.title || '').replace(/<[^>]+>/g, ''),
@@ -356,7 +413,7 @@ async function bilibiliGetRanking(limit = 10, cookie = '') {
       source: 'bilibili',
     }));
   } catch (e) {
-    logger.warn('[bilibili] getTopList 失败:', e.message);
+    logger.warn('[bilibili] getTopList 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -375,9 +432,9 @@ module.exports = {
   ],
   linkPatterns: [
     // 视频：/video/BVxxxx
-    { type: 'song', re: /bilibili\.com\/video\/(BV[A-Za-z0-9]{8,12})(?:[?/\s]|$)/, extract: m => m[1] },
+    { type: 'song', re: /bilibili\.com\/video\/(BV[A-Za-z0-9]{8,12})(?:[?/\s]|$)/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 音频：/audio/auxxxx
-    { type: 'song', re: /bilibili\.com\/audio\/(au\d{5,12})(?:[?/\s]|$)/, extract: m => m[1] },
+    { type: 'song', re: /bilibili\.com\/audio\/(au\d{5,12})(?:[?/\s]|$)/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
   ],
   // ⚠️ fallbackSource: false —— 唯一不参与跨源换源的平台。
   // B 站搜索结果的 artist 是 UP 主名，与音乐源的真实歌手永远对不上，

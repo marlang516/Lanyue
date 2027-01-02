@@ -1,3 +1,5 @@
+/// <reference path="../../types/qq-music-api.d.ts" />
+
 /**
  * QQ 音乐平台实现
  *
@@ -19,6 +21,106 @@ const {
   detectQQCookieType,
 } = require('../../utils/cookie');
 const logger = require('../../utils/logger');
+
+/**
+ * @typedef {Object} QqSingerRef
+ * @property {string} [name]
+ * @property {string} [mid]
+ * @typedef {Object} QqAlbumRef
+ * @property {string} [name]
+ * @property {string} [mid]
+ * @typedef {Object} QqSong
+ * @property {string|number} [songmid]
+ * @property {string|number} [mid]
+ * @property {string|number} [songid]
+ * @property {string|number} [id]
+ * @property {string} [songname]
+ * @property {string} [name]
+ * @property {string} [albumname]
+ * @property {string} [albummid]
+ * @property {QqAlbumRef} [album]
+ * @property {QqSingerRef[]} [singer]
+ * @property {number} [interval]
+ * @property {number} [pay]
+ * @typedef {Object} QqSmartSinger
+ * @property {string} [id]
+ * @property {string} [mid]
+ * @property {string} [name]
+ * @property {string} [pic]
+ * @typedef {Object} QqAlbumItem
+ * @property {string} id
+ * @property {string} mid
+ * @property {string} title
+ * @property {string} artist
+ * @property {string} cover
+ * @property {string} publishTime
+ * @property {number} [songCount]
+ * @property {string} source
+ * @typedef {Object} QqSingerAlbumApi
+ * @property {string} [albumid]
+ * @property {string} [album_mid]
+ * @property {string} [album_name]
+ * @property {string} [albumtype]
+ * @property {string} [singer_name]
+ * @property {string} [pub_time]
+ * @property {{song_count?: number}} [latest_song]
+ * @typedef {Object} QqVkeyInfo
+ * @property {string} [songmid]
+ * @property {string} [purl]
+ * @property {number} [result]
+ * @typedef {Object} QqVkeyResponse
+ * @property {number} [code]
+ * @property {string} [message]
+ * @property {{data?: {midurlinfo?: QqVkeyInfo[], sip?: string[]}, errMsg?: string, code?: number}} [req_0]
+ * @typedef {Object} QqLoginResponse
+ * @property {string} [message]
+ * @property {{data?: {musickey?: string, loginKey?: string, errMsg?: string}, errMsg?: string, code?: number}} [req1]
+ * @typedef {Object} QqPlaylistItem
+ * @property {string|number} [content_id]
+ * @property {string|number} [id]
+ * @property {string} [title]
+ * @property {string} [name]
+ * @property {string} [cover]
+ * @property {string} [pic]
+ * @property {string} [image]
+ * @property {string} [picUrl]
+ * @property {string} [coverUrl]
+ * @property {number} [listen_num]
+ * @property {number} [playCount]
+ * @typedef {Object} QqDissItem
+ * @property {string|number} [dissid]
+ * @property {string|number} [id]
+ * @property {string} [dissname]
+ * @property {string} [title]
+ * @property {string} [name]
+ * @property {string} [imgurl]
+ * @property {string} [cover]
+ * @property {string} [img]
+ * @property {string} [pic]
+ * @property {string} [image]
+ * @property {number} [listennum]
+ * @property {number} [access_num]
+ * @typedef {Object} QqHotSinger
+ * @property {string} [singer_mid]
+ * @property {string} [mid]
+ * @property {string} [singer_pic_mid]
+ * @property {string} [pic_mid]
+ * @property {string} [singer_name]
+ * @property {string} [name]
+ * @typedef {Object} QqRadioStation
+ * @property {string|number} [id]
+ * @property {string} [title]
+ * @property {string} [name]
+ * @property {string} [pic_url]
+ * @property {string} [subscript_picurl]
+ * @property {string} [picUrl]
+ * @property {number} [listenNum]
+ * @property {number} [listen_num]
+ * @typedef {Object} QqRadioGroup
+ * @property {string} [title]
+ * @property {QqRadioStation[]} [list]
+ * @typedef {{radiolist?: {data?: {radio_list?: QqRadioGroup[]}}}} QqRadioResponse
+ */
 
 /** 专辑搜索：4xx / 非对象必须抛，不能被外层 catch 折成空列表。 */
 /** 单曲搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
@@ -84,7 +186,7 @@ process.on('unhandledRejection', _handleQQEscape);
  * 本函数只做「统一入口 + 正常 reject 透传」，让所有调用点形状一致。
  *
  * @param {string} path 路由路径，如 'top'
- * @param {object} [query]
+ * @param {Record<string, unknown>} [query]
  * @returns {Promise<*>} 与 qqMusic.api 同语义
  */
 function safeQQApi(path, query = {}) {
@@ -114,10 +216,13 @@ function _qqEscapeCount() {
 
 /**
  * 获取歌手热门歌曲（通过 singer/songs 路由）
+ * @param {string} singerMid
+ * @param {number} [limit]
+ * @returns {Promise<Array<import('../songShape').Song & Record<string, unknown>>>}
  */
 async function qqGetSingerSongs(singerMid, limit = 20) {
   try {
-    const result = await safeQQApi('singer/songs', { singermid: singerMid, num: limit });
+    const result = /** @type {{list?: QqSong[]}} */ (await safeQQApi('singer/songs', { singermid: singerMid, num: limit }));
     // 返回结构: { list: [...], singer, desc, total, num, singermid }
     // list 项字段: mid, id, name, album={mid,name}, singer=[{mid,name}], interval
     const list = result?.list || [];
@@ -136,17 +241,21 @@ async function qqGetSingerSongs(singerMid, limit = 20) {
       source: 'qq',
     }));
   } catch (e) {
-    logger.warn('[qq] getSingerSongs 失败:', e.message);
+    logger.warn('[qq] getSingerSongs 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
 
 /**
  * 获取歌手专辑列表（通过 singer/album 路由）
+ * @param {string} singerMid
+ * @param {number} [pageNo]
+ * @param {number} [pageSize]
+ * @returns {Promise<{albums: QqAlbumItem[], total: number, singerName: string}>}
  */
 async function qqGetSingerAlbums(singerMid, pageNo = 1, pageSize = 20) {
   try {
-    const result = await safeQQApi('singer/album', { singermid: singerMid, pageNo, pageSize });
+    const result = /** @type {{list?: QqSingerAlbumApi[], name?: string, total?: number}} */ (await safeQQApi('singer/album', { singermid: singerMid, pageNo, pageSize }));
     // 返回结构: { list, id, singermid, name, total, pageNo, pageSize }
     // list 项字段（2026-11-12 实测）: albumid / album_mid / album_name / pub_time /
     // singer_name / latest_song —— 与 qqSearchAlbum 的 singer/album 映射同源。
@@ -167,22 +276,25 @@ async function qqGetSingerAlbums(singerMid, pageNo = 1, pageSize = 20) {
       singerName: result?.name || '',
     };
   } catch (e) {
-    logger.warn('[qq] getSingerAlbums 失败:', e.message);
+    logger.warn('[qq] getSingerAlbums 失败:', e instanceof Error ? e.message : String(e));
     return { albums: [], total: 0, singerName: '' };
   }
 }
 
 /**
  * 搜索歌手
+ * @param {string} keyword
+ * @param {number} [page]
+ * @returns {Promise<{singers: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function qqSearchSinger(keyword, page = 1) {
   // smartbox API 是唯一还能返回歌手列表的 QQ 接口（2026 年起 client_search_cp t=9 空数据）
   if (page > 1) return { singers: [], total: 0, page };
   try {
-    const result = await request(
+    const result = /** @type {{data?: {singer?: {itemlist?: QqSmartSinger[]}}}} */ (await request(
       `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(keyword)}&g_tk=5381&_t=${Date.now()}&format=json`,
       { headers: { 'Referer': 'https://y.qq.com' } }
-    );
+    ));
     const itemlist = result?.data?.singer?.itemlist || [];
     return {
       singers: itemlist.map(s => ({
@@ -200,23 +312,26 @@ async function qqSearchSinger(keyword, page = 1) {
       page,
     };
   } catch (e) {
-    logger.warn('[qqSearchSinger] smartbox 失败:', e.message);
+    logger.warn('[qqSearchSinger] smartbox 失败:', e instanceof Error ? e.message : String(e));
     return { singers: [], total: 0, page };
   }
 }
 
 /**
  * 搜索歌曲（通过 search 路由）
+ * @param {string} keyword
+ * @param {number} [page]
+ * @returns {Promise<Array<import('../songShape').Song & Record<string, unknown>>>}
  */
 async function qqSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
   try {
-    const result = await safeQQApi('search', {
+    const result = /** @type {{list?: QqSong[]}} */ (await safeQQApi('search', {
       key: keyword,
       pageNo: page,
       pageSize: SEARCH_PAGE_SIZE,
       t: 0, // 0=单曲
-    });
+    }));
     const songs = result?.list || [];
     return songs.map((s) => asSong({
       id: String(s.songmid || ''),
@@ -232,7 +347,7 @@ async function qqSearch(keyword, page = 1) {
       pay: s.pay,
     }));
   } catch (e) {
-    logger.warn('[qqSearch] 失败:', e.message);
+    logger.warn('[qqSearch] 失败:', e instanceof Error ? e.message : String(e));
     // M1：向上抛错，聚合搜索才能把 qq 记入 failed[]。
     // 单源搜索由 gateway.search 的 safeRun 兜底为 []，UX 不变。
     throw e;
@@ -243,7 +358,7 @@ async function qqSearch(keyword, page = 1) {
  * 搜索专辑
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<{albums: Array, total: number, page: number}>}
+ * @returns {Promise<{albums: QqAlbumItem[], total: number, page: number}>}
  */
 async function qqSearchAlbum(keyword, page = 1) {
   /**
@@ -257,12 +372,14 @@ async function qqSearchAlbum(keyword, page = 1) {
   const pageSize = 99;
   try {
     // ── Step 1: smartbox（直接专辑 + 歌手 mid） ──
+    /** @type {QqAlbumItem[]} */
     let smartAlbums = [];
+    /** @type {string[]} */
     const singerMids = [];
-    const smartData = await readSearchJson(request, 
+    const smartData = /** @type {{data?: {album?: {itemlist?: Array<{id?: string|number, mid?: string, name?: string, singer?: string, pic?: string}>}, singer?: {itemlist?: QqSmartSinger[]}}}} */ (await readSearchJson(request,
       `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${encodeURIComponent(keyword)}&g_tk=5381&_t=${Date.now()}&format=json`,
       { headers: { 'Referer': 'https://y.qq.com' } }
-    );
+    ));
     // 仅 page=1 包含直接专辑命中（smartbox 不支持分页）
     if (page === 1) {
       smartAlbums = (smartData?.data?.album?.itemlist || []).map(a => ({
@@ -281,12 +398,13 @@ async function qqSearchAlbum(keyword, page = 1) {
     });
 
     // ── Step 2: 通过歌手 mid 拿到专辑列表（支持分页） ──
+    /** @type {QqAlbumItem[]} */
     const singerAlbums = [];
     for (const sMid of singerMids) {
       try {
-        const sa = await safeQQApi('singer/album', {
+        const sa = /** @type {{list?: QqSingerAlbumApi[]}} */ (await safeQQApi('singer/album', {
           singermid: sMid, pageNo: page, pageSize,
-        });
+        }));
         const list = sa?.list || [];
         list.forEach(a => {
           const mid = a.album_mid || '';
@@ -306,12 +424,14 @@ async function qqSearchAlbum(keyword, page = 1) {
           });
         });
       } catch (e) {
-        logger.warn('[qqSearchAlbum] singer/album 失败:', sMid, e.message);
+        logger.warn('[qqSearchAlbum] singer/album 失败:', sMid, e instanceof Error ? e.message : String(e));
       }
     }
 
     // ── Step 3: 合并去重 → 补充时间 → 按发布时间倒序 ──
+    /** @type {Map<string, number>} */
     const seen = new Map(); // mid → index in allAlbums
+    /** @type {QqAlbumItem[]} */
     const allAlbums = [];
     // page=1：smartbox 优先（直接命中）
     if (page === 1) {
@@ -328,6 +448,7 @@ async function qqSearchAlbum(keyword, page = 1) {
       if (seen.has(a.mid)) {
         // smartbox 已有这条，补充它缺失的发布时间
         const idx = seen.get(a.mid);
+        if (idx === undefined) return;
         if (a.publishTime && !allAlbums[idx].publishTime) {
           allAlbums[idx].publishTime = a.publishTime;
         }
@@ -351,7 +472,7 @@ async function qqSearchAlbum(keyword, page = 1) {
       page,
     };
   } catch (e) {
-    logger.warn('[qqSearchAlbum] 搜索失败:', e.message);
+    logger.warn('[qqSearchAlbum] 搜索失败:', e instanceof Error ? e.message : String(e));
     // 向上抛：gateway.searchAlbum 的 safeRun 仍会兜成空列表；
     // searchAlbumRaw / fanOut 才能把这个源记进 failed。
     throw e;
@@ -365,6 +486,7 @@ async function qqSearchAlbum(keyword, page = 1) {
  *   M800 + mid + mid + .mp3  = 320k 高品 MP3
  *   M500 + mid + mid + .mp3  = 128k 标准 MP3
  */
+/** @type {Record<string, {s:string, e:string, ext:string}>} */
 const QUALITY_MAP = {
   lossless: { s: 'F000', e: '.flac', ext: 'flac' },
   hq:       { s: 'M800', e: '.mp3',  ext: 'mp3' },
@@ -378,7 +500,7 @@ QUALITY_MAP.sd = QUALITY_MAP.standard;
  * @param {string} id - songmid
  * @param {string} quality - lossless | hq | sd
  * @param {string} cookie
- * @returns {Promise<{url,ext}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function qqGetUrl(id, quality, cookie = '') {
   const auth = detectQQCookieType(cookie);
@@ -406,13 +528,13 @@ async function qqGetUrl(id, quality, cookie = '') {
         platform: '20',
       },
     },
-    comm: {
+    comm: /** @type {{uin:string, format:string, ct:number, cv:number, authst:string, tmeLoginType?: number}} */ ({
       uin,
       format: 'json',
       ct: 19,    // 官方 song/url 用 19（PC 客户端标识）
       cv: 0,
       authst: qqmusicKey,    // 新版 QQ 鉴权签名（VIP/FLAC 必备）
-    },
+    }),
   };
   if (auth.tmeLoginType === 1 || auth.tmeLoginType === 2) {
     dataObj.comm.tmeLoginType = auth.tmeLoginType;
@@ -428,6 +550,7 @@ async function qqGetUrl(id, quality, cookie = '') {
   const url = `https://u.y.qq.com/cgi-bin/musicu.fcg?-=getplaysongvkey${Date.now()}&g_tk=5381&loginUin=${encodeURIComponent(uin)}&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0`;
 
   try {
+    /** @type {Record<string, string>} */
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       'Referer': 'https://y.qq.com/',
@@ -435,7 +558,7 @@ async function qqGetUrl(id, quality, cookie = '') {
     };
     if (cookie) headers['Cookie'] = cookie;
 
-    const result = await request(url, { method: 'POST', body: bodyStr, headers, timeout: 15000 });
+    const result = /** @type {QqVkeyResponse} */ (await request(url, { method: 'POST', body: bodyStr, headers, timeout: 15000 }));
     // 回包里连 req_0 都没有 = 服务端压根没解析这条请求（协议/接口级失败；2026-09-21
     // 实测的 {"code":500001} 就是这个形状）。它和「平台明确回了这首这档不给」是两回事：
     // 一起算成 VIP_REQUIRED，用户就会拿着完全有效的 Cookie 反复重登。
@@ -473,14 +596,18 @@ async function qqGetUrl(id, quality, cookie = '') {
     }
     return AppError.vipRequired('QQ音乐');
   } catch (e) {
-    logger.warn('[qqGetUrl] 失败:', e.message);
-    return AppError.internal('QQ音乐', { error: 'QQ音乐获取URL异常: ' + (e.message || e) });
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[qqGetUrl] 失败:', message);
+    return AppError.internal('QQ音乐', { error: 'QQ音乐获取URL异常: ' + (message || String(e)) });
   }
 }
 
 /**
  * 尝试刷新 QQ 音乐 musickey（不依赖已有的 musickey）
  * 用 QQConnectLogin 接口尝试获取一个新的登录 key
+ * @param {string} cookie
+ * @param {string} uin
+ * @param {boolean} wechat
  * @returns {Promise<string>} 新的 musickey，或空字符串
  */
 async function _tryRefreshMusickey(cookie, uin, wechat) {
@@ -521,12 +648,12 @@ async function _tryRefreshMusickey(cookie, uin, wechat) {
     `&format=json&inCharset=utf8&outCharset=utf-8` +
     `&data=${encodeURIComponent(JSON.stringify(data))}`;
 
-  const result = await request(url, {
+  const result = /** @type {QqLoginResponse} */ (await request(url, {
     headers: {
       'Referer': 'https://y.qq.com/',
       'Cookie': cookie,
     },
-  });
+  }));
 
   const payload = result?.req1?.data || {};
   return payload.musickey || payload.loginKey || '';
@@ -539,7 +666,7 @@ async function _tryRefreshMusickey(cookie, uin, wechat) {
  */
 async function qqGetSongDetail(mid) {
   try {
-    const result = await safeQQApi('song', { songmid: String(mid) });
+    const result = /** @type {{data?: {track_info?: QqSong}, trackInfo?: QqSong, track_info?: QqSong}} */ (await safeQQApi('song', { songmid: String(mid) }));
     const track = result?.data?.track_info || result?.trackInfo || result?.track_info;
     if (!track || !track.mid) return null;
     return {
@@ -557,12 +684,16 @@ async function qqGetSongDetail(mid) {
       pay: track.pay,
     };
   } catch (e) {
-    logger.warn(`[qq] song detail 失败 (mid=${mid}):`, e.message || e);
+    logger.warn(`[qq] song detail 失败 (mid=${mid}):`, e instanceof Error ? e.message : String(e));
     return null;
   }
 }
 
 
+/**
+ * @param {string} cookie
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function qqVerifyCookie(cookie) {
   const detect = detectQQCookieType(cookie);
   const musicId = detect.musicId && detect.musicId !== '0' ? detect.musicId : '';
@@ -650,12 +781,12 @@ async function qqVerifyCookie(cookie) {
     `&data=${encodeURIComponent(JSON.stringify(data))}`;
 
   try {
-    const result = await request(url, {
+    const result = /** @type {QqLoginResponse} */ (await request(url, {
       headers: {
         'Referer': 'https://y.qq.com/',
         'Cookie': cookie,
       },
-    });
+    }));
 
     const payload = result?.req1?.data || {};
     const freshKey = payload.musickey || payload.loginKey || '';
@@ -687,7 +818,7 @@ async function qqVerifyCookie(cookie) {
     return {
       valid: false,
       type: 'unknown',
-      reason: '请求 QQ 验证接口失败: ' + (e.message || e),
+      reason: '请求 QQ 验证接口失败: ' + (e instanceof Error ? e.message : String(e)),
       fields: detect.fields,
     };
   }
@@ -696,9 +827,13 @@ async function qqVerifyCookie(cookie) {
 /**
  * QQ 首页 · 热门推荐歌单（个性化推荐）
  */
+/**
+ * @param {number} [limit]
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function qqGetRecommendPlaylists(limit = 6) {
   try {
-    const result = await safeQQApi('recommend/playlist/u');
+    const result = /** @type {{list?: QqPlaylistItem[]}} */ (await safeQQApi('recommend/playlist/u'));
     return (result?.list || []).slice(0, limit).map(p => {
       const cover = p.cover || p.pic || p.image || p.picUrl || p.coverUrl || '';
       return {
@@ -710,7 +845,7 @@ async function qqGetRecommendPlaylists(limit = 6) {
       };
     });
   } catch (e) {
-    logger.warn('[qq] getPlaylist 失败:', e.message);
+    logger.warn('[qq] getPlaylist 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -720,11 +855,12 @@ async function qqGetRecommendPlaylists(limit = 6) {
  * @param {number} categoryId - 分类 ID（3317=官方, 59=经典, 71=情歌, 3056=网络, 64=KTV）
  * @param {number} pageNo
  * @param {number} pageSize - 单页条数（QQ 接口一般 20-30）
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function qqGetCategoryPlaylists(categoryId = 3317, pageNo = 1, pageSize = 30) {
   try {
     // 使用 songlist/list 接口获取分类歌单
-    const result = await safeQQApi('songlist/list', { category: categoryId, pageNo, pageSize });
+    const result = /** @type {{data?: {list?: QqDissItem[]}, list?: QqDissItem[]}} */ (await safeQQApi('songlist/list', { category: categoryId, pageNo, pageSize }));
     // result 可能是 undefined（QQ API 返回 400 时），安全兜底
     const list = (result?.data?.list || result?.list || []).map(p => {
       const cover = p.imgurl || p.cover || p.img || p.pic || p.image || '';
@@ -739,7 +875,7 @@ async function qqGetCategoryPlaylists(categoryId = 3317, pageNo = 1, pageSize = 
     return list.slice(0, pageSize);
   } catch (e) {
     // categoryId 无效时 QQ API 返回 400，静默跳过
-    logger.warn(`[qq] categoryPlaylist categoryId=${categoryId} failed: ${e.message}`);
+    logger.warn(`[qq] categoryPlaylist categoryId=${categoryId} failed: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
 }
@@ -748,10 +884,11 @@ async function qqGetCategoryPlaylists(categoryId = 3317, pageNo = 1, pageSize = 
  * QQ 首页 · 排行榜（热歌榜/新歌榜/飙升榜等）
  * @param {number} topId - 排行榜 ID（QQ 接口 top 路由）
  * @param {number} limit
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function qqGetTopList(topId = 4, limit = 50) {
   try {
-    const result = await safeQQApi('top', { id: topId, pageSize: limit });
+    const result = /** @type {{list?: Array<QqSong & {data?: QqSong}>}} */ (await safeQQApi('top', { id: topId, pageSize: limit }));
     // qq-music-api 的 top 路由直接 resolve data，歌曲在 result.list
     const songs = result?.list || [];
     return songs.slice(0, limit).map(s => {
@@ -770,7 +907,7 @@ async function qqGetTopList(topId = 4, limit = 50) {
       };
     });
   } catch (e) {
-    logger.warn('[qq] getTopList 失败:', e.message);
+    logger.warn('[qq] getTopList 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -779,11 +916,12 @@ async function qqGetTopList(topId = 4, limit = 50) {
  * QQ 首页 · 新歌首发
  * @param {number} type - new/songs 的 type：0=最新, 1=内地, 2=港台, 3=欧美, 4=韩国, 5=日本
  * @param {number} limit
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function qqGetNewSongs(type = 1, limit = 30) {
   try {
     // new/songs 路由参数 type 含义：0=最新, 1=内地, 2=港台, 3=欧美, 4=韩国, 5=日本
-    const result = await safeQQApi('new/songs', { type, num: limit });
+    const result = /** @type {{list?: Array<QqSong & {songInfo?: QqSong, data?: QqSong, singer?: QqSingerRef[]}>}} */ (await safeQQApi('new/songs', { type, num: limit }));
     // resolve 出 data: { lan, list, type }
     const songs = result?.list || [];
     return songs.slice(0, limit).map(s => {
@@ -803,7 +941,7 @@ async function qqGetNewSongs(type = 1, limit = 30) {
       };
     });
   } catch (e) {
-    logger.warn('[qq] getNewSongs 失败:', e.message);
+    logger.warn('[qq] getNewSongs 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -831,11 +969,12 @@ function _radioPayload() {
  * 实测响应形态：
  *   { radiolist: { data: { radio_list: [
  *       { id, title, group_type, list: [ { id, title, listenNum, pic_url } ] } ] } } }
- * @param {object} raw 原始响应
+ * @param {QqRadioResponse|null|undefined} raw 原始响应
  * @param {number} limit 最多返回多少台
- * @returns {Array<{id,name,cover,playCount,group,source}>}
+ * @returns {Array<{id:string,name:string,cover:string,playCount:number,group:string,source:string}>}
  */
 function mapRadioStations(raw, limit = 20) {
+  /** @type {Array<{id:string,name:string,cover:string,playCount:number,group:string,source:string}>} */
   const out = [];
   // limit<=0 时直接返回空：不能先 push 再判长度，否则 limit=0 会漏出 1 条
   if (!(limit > 0)) return out;
@@ -863,10 +1002,10 @@ async function qqGetRadioStations(limit = 20) {
   try {
     const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=' +
       encodeURIComponent(JSON.stringify(_radioPayload()));
-    const result = await request(url, { headers: { 'Referer': 'https://y.qq.com' } });
+    const result = /** @type {QqRadioResponse} */ (await request(url, { headers: { 'Referer': 'https://y.qq.com' } }));
     return mapRadioStations(result, limit);
   } catch (e) {
-    logger.warn('[qq] getRadioStations 失败:', e.message);
+    logger.warn('[qq] getRadioStations 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -874,10 +1013,14 @@ async function qqGetRadioStations(limit = 20) {
 /**
  * QQ 首页 · 热门歌手
  */
+/**
+ * @param {number} [limit]
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function qqGetHotSingers(limit = 20) {
   try {
     // singer/list 路由参数 area/sex/genre/index 任意，-100 = 不限
-    const result = await safeQQApi('singer/list', { area: -100, sex: -100, genre: -100, index: -100, pageSize: limit });
+    const result = /** @type {{list?: QqHotSinger[]}} */ (await safeQQApi('singer/list', { area: -100, sex: -100, genre: -100, index: -100, pageSize: limit }));
     // data.list: { totalNum, totalPage, pageSize, ...}
     const list = result?.list || [];
     return list.slice(0, limit).map(s => {
@@ -893,7 +1036,7 @@ async function qqGetHotSingers(limit = 20) {
       };
     });
   } catch (e) {
-    logger.warn('[qq] getHotSingers 失败:', e.message);
+    logger.warn('[qq] getHotSingers 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -901,9 +1044,14 @@ async function qqGetHotSingers(limit = 20) {
 /**
  * QQ 专辑歌曲
  */
+/**
+ * @param {string} albumMid
+ * @param {number} [limit]
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function qqGetAlbumSongs(albumMid, limit = 999) {
   try {
-    const result = await safeQQApi('album/songs', { albummid: albumMid, begin: 0, num: limit });
+    const result = /** @type {{list?: QqSong[]}} */ (await safeQQApi('album/songs', { albummid: albumMid, begin: 0, num: limit }));
     // 返回结构: { list: [...songInfo], total, albummid }
     const list = result?.list || [];
     return list.map(s => ({
@@ -920,7 +1068,7 @@ async function qqGetAlbumSongs(albumMid, limit = 999) {
       source: 'qq',
     }));
   } catch (e) {
-    logger.warn('[qqGetAlbumSongs] failed:', e.message);
+    logger.warn('[qqGetAlbumSongs] failed:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -933,11 +1081,11 @@ async function qqGetAlbumSongs(albumMid, limit = 999) {
 async function qqGetLyrics(songmid) {
   if (!songmid) return '';
   try {
-    const result = await safeQQApi('lyric', { songmid });
+    const result = /** @type {{lyric?: string, data?: {lyric?: string}}} */ (await safeQQApi('lyric', { songmid }));
     const lrc = result?.lyric || result?.data?.lyric || '';
     return lrc;
   } catch (e) {
-    logger.warn('QQ获取歌词失败:', e.message);
+    logger.warn('QQ获取歌词失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }
@@ -945,9 +1093,14 @@ async function qqGetLyrics(songmid) {
 /**
  * QQ 歌单歌曲
  */
+/**
+ * @param {string} id
+ * @param {number} [limit]
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function qqGetPlaylistSongs(id, limit = 200) {
   try {
-    const result = await safeQQApi('songlist', { id });
+    const result = /** @type {{songlist?: QqSong[]}} */ (await safeQQApi('songlist', { id }));
     return (result?.songlist || []).slice(0, limit).map(s => {
       // 兼容多种字段：songmid / mid / id
       const songmid = s.songmid || s.mid || s.id || '';
@@ -967,9 +1120,9 @@ async function qqGetPlaylistSongs(id, limit = 200) {
     // 失败必须向上抛：return [] 会让"接口挂了"与"这个歌单确实是空的"
     // 在调用方看来完全一样。跨源聚合据此把该源记进 failed 提示用户，
     // 吞成空列表则用户看到的是"聚合成功，就是没歌"——失败被伪装成了空数据。
-    logger.warn('[qqGetPlaylistSongs] 失败:', e.message);
+    logger.warn('[qqGetPlaylistSongs] 失败:', e instanceof Error ? e.message : String(e));
     throw Object.assign(
-      new Error(`QQ 歌单拉取失败（歌单 ${id}）：${e && e.message}`),
+      new Error(`QQ 歌单拉取失败（歌单 ${id}）：${e instanceof Error ? e.message : String(e)}`),
       { source: 'qq', playlistId: id, cause: e },
     );
   }
@@ -997,11 +1150,11 @@ module.exports = {
   ],
   linkPatterns: [
     // 单曲新版路由：/n/ryqq/songDetail/MID（mid 是 14 位字母数字）
-    { type: 'song', re: /y\.qq\.com\/n\/ryqq\/(?:songDetail|player)\/([A-Za-z0-9]{10,18})(?:[?/]|$)/, extract: m => m[1] },
+    { type: 'song', re: /y\.qq\.com\/n\/ryqq\/(?:songDetail|player)\/([A-Za-z0-9]{10,18})(?:[?/]|$)/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 单曲播放页：playsong.html?songmid=XXX
-    { type: 'song', re: /y\.qq\.com\/[^?]*playsong\.html[^"'\s]*?[?&]songmid=([A-Za-z0-9]{10,18})/, extract: m => m[1] },
+    { type: 'song', re: /y\.qq\.com\/[^?]*playsong\.html[^"'\s]*?[?&]songmid=([A-Za-z0-9]{10,18})/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 专辑：/n/ryqq/albumDetail/MID
-    { type: 'album', re: /y\.qq\.com\/n\/ryqq\/albumDetail\/([A-Za-z0-9]{10,18})(?:[?/]|$)/, extract: m => m[1] },
+    { type: 'album', re: /y\.qq\.com\/n\/ryqq\/albumDetail\/([A-Za-z0-9]{10,18})(?:[?/]|$)/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
   ],
   // aggregateLimit = 单曲搜索页大小。小于页大小会把已经取回的歌丢掉。
   policies: { order: 20, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },

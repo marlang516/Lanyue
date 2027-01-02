@@ -55,9 +55,19 @@ const SEARCH_PAGE_SIZE = 10;
 
 /** 音质档位：sq 无损 / hq 320k / lq 128k（三档对应三个不同文件） */
 const QUALITY_ORDER = ['sq', 'hq', 'lq'];
+/** @type {Record<string, number|null>} */
 const QUALITY_BR = { sq: null, hq: 320000, lq: 128000 };
 
+/** @type {Record<string, string>} */
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' };
+
+/**
+ * @typedef {Object} FivesingSongItem
+ * @property {string|number} [songId]
+ * @property {string} [typeEname]
+ * @property {string} [songName]
+ * @property {string} [singer]
+ */
 
 /**
  * 剥 HTML 标签与实体（歌名/歌手里的高亮标签必须清掉）
@@ -115,8 +125,8 @@ function decodeId(id) {
  * ⚠️ 伴奏曲的 singer 字面值是字符串 "NULL"，要归一成空串 —— 否则会作为
  * 歌手名进入跨源匹配（normalizeArtists 后得到 "null"）与文件名。
  *
- * @param {object} s
- * @returns {{id,title,artist,album,cover,duration,source}|null}
+ * @param {FivesingSongItem} s
+ * @returns {import('../songShape').Song|null}
  */
 function mapSong(s) {
   const songId = String(s?.songId ?? '').trim();
@@ -140,7 +150,7 @@ function mapSong(s) {
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page - 从 1 开始
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function fivesingSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
@@ -151,9 +161,9 @@ async function fivesingSearch(keyword, page = 1) {
     filter: '0',
     type: '0',
   });
-  const res = await readSearchJson(request, `${SEARCH_HOST}/home/json?${params}`, { headers: HEADERS, timeout: 8000 });
+  const res = /** @type {{list?: FivesingSongItem[], data?: {list?: FivesingSongItem[]}}} */ (await readSearchJson(request, `${SEARCH_HOST}/home/json?${params}`, { headers: HEADERS, timeout: 8000 }));
   const list = (res && res.list) || (res && res.data && res.data.list) || [];
-  return (Array.isArray(list) ? list : []).map(mapSong).filter(Boolean);
+  return (Array.isArray(list) ? list : []).map(mapSong).filter((s) => s !== null);
 }
 
 /**
@@ -164,16 +174,16 @@ async function fivesingSearch(keyword, page = 1) {
  *
  * @param {string} id - `<songId>_<typeEname>`
  * @param {string} [quality] - lossless | hq | standard
- * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string, size:number|null|undefined, br:number|null, requestedBr:number|null, via:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function fivesingGetUrl(id, quality = 'standard') {
   const parsed = decodeId(id);
   if (!parsed) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };
   try {
-    const res = await request(
+    const res = /** @type {{data?: Record<string, unknown>}} */ (await request(
       `${API_HOST}/song/getSongUrl?songid=${encodeURIComponent(parsed.songId)}&songtype=${encodeURIComponent(parsed.type)}`,
       { headers: HEADERS, timeout: 8000 },
-    );
+    ));
     const d = (res && res.data) || {};
 
     const start = quality === 'lossless' ? 0 : quality === 'hq' ? 1 : 2;
@@ -199,8 +209,9 @@ async function fivesingGetUrl(id, quality = 'standard') {
     }
     return { error: '5sing 暂无可用音源', code: 'UNAVAILABLE', fatal: true };
   } catch (e) {
-    logger.warn('[fivesing] getUrl 失败:', e.message);
-    return { error: e.message, code: 'FETCH_FAILED', fatal: false };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[fivesing] getUrl 失败:', message);
+    return { error: message, code: 'FETCH_FAILED', fatal: false };
   }
 }
 
@@ -234,14 +245,14 @@ async function fivesingGetLyrics(id) {
   const parsed = decodeId(id);
   if (!parsed) return '';
   try {
-    const res = await request(
+    const res = /** @type {{data?: {dynamicWords?: string}}} */ (await request(
       `${API_HOST}/song/newget?songid=${encodeURIComponent(parsed.songId)}&songtype=${encodeURIComponent(parsed.type)}&songfields=&userfields=`,
       { headers: HEADERS, timeout: 6000 },
-    );
+    ));
     const d = (res && res.data) || {};
-    return lrcFromDynamicWords(d.dynamicWords);
+    return lrcFromDynamicWords(d.dynamicWords || '');
   } catch (e) {
-    logger.warn('[fivesing] 歌词获取失败:', e.message);
+    logger.warn('[fivesing] 歌词获取失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }

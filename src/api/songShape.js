@@ -1,4 +1,15 @@
 /**
+ * @typedef {Object} Song
+ * @property {string} id
+ * @property {string} title
+ * @property {string} artist
+ * @property {string} album
+ * @property {string} cover
+ * @property {number} duration
+ * @property {string} source
+ */
+
+/**
  * 各平台「歌曲」条目的规范结构 + 收敛助手
  *
  * ── 为什么需要它 ─────────────────────────────────────────
@@ -31,8 +42,8 @@
  *   - 只做类型收敛：把 API 回来可能是 null/NaN/数字字符串的核心字段
  *     收敛成上面约定的类型，杜绝 NaN 流进渲染层。
  *
- * @param {object} song 平台已按「字段取值」组装好的歌曲对象（可带扩展字段）
- * @returns {object} 收敛后的规范歌曲对象
+ * @param {Record<string, unknown>} song 平台已按「字段取值」组装好的歌曲对象（可带扩展字段）
+ * @returns {Song & Record<string, unknown>} 收敛后的规范歌曲对象
  */
 function asSong(song) {
   const d = Number(song.duration);

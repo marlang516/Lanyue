@@ -59,6 +59,7 @@ const TONE_FLAG = 'PQ';
 const RESOURCE_TYPE = '2';
 
 /** 音质 → toneFlag 映射。免登录下服务端不区分，保留映射以备后续带 Cookie 时生效。 */
+/** @type {Record<string, {toneFlag: string, resourceType: string}>} */
 const QUALITY_TONE = {
   lossless: { toneFlag: 'SQ', resourceType: 'E' },
   hq: { toneFlag: 'HQ', resourceType: '2' },
@@ -66,13 +67,26 @@ const QUALITY_TONE = {
 };
 
 /**
+ * @typedef {Object} MiguSongItem
+ * @property {string|number} [contentId]
+ * @property {string} [name]
+ * @property {Array<{name?: string}>} [singers]
+ * @property {string} [singer]
+ * @property {Array<{name?: string}>} [albums]
+ * @property {string} [albumName]
+ * @property {Array<{img?: string}>} [imgItems]
+ * @typedef {{songResultData?: {result?: MiguSongItem[]}}} MiguSearchResponse
+ * @typedef {{resource?: {lrcUrl?: string}|Array<{lrcUrl?: string}>}} MiguResourceResponse
+ */
+
+/**
  * 搜索结果条目 → 项目统一歌曲结构
  *
  * 字段形态必须按真实返回处理：singers / albums / imgItems 都是**数组**
  * （裸取 s.singer 会是 undefined —— 实测踩过）。时长字段服务端不返回。
  *
- * @param {object} s
- * @returns {{id,title,artist,album,cover,duration,source}|null}
+ * @param {MiguSongItem} s
+ * @returns {import('../songShape').Song|null}
  */
 function mapSong(s) {
   const id = String(s?.contentId || '').trim();
@@ -100,7 +114,7 @@ function mapSong(s) {
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page - 从 1 开始（服务端 pageNo 语义即从 1 开始）
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function miguSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
@@ -115,12 +129,12 @@ async function miguSearch(keyword, page = 1) {
     pageSize: String(SEARCH_PAGE_SIZE),
     searchSwitch,
   });
-  const res = await readSearchJson(request, `${SEARCH_HOST}/MIGUM2.0/v1.0/content/search_all.do?${params}`, {
+  const res = /** @type {MiguSearchResponse} */ (await readSearchJson(request, `${SEARCH_HOST}/MIGUM2.0/v1.0/content/search_all.do?${params}`, {
     headers: { Referer: REFERER },
     timeout: 8000,
-  });
+  }));
   const list = (res && res.songResultData && res.songResultData.result) || [];
-  return (Array.isArray(list) ? list : []).map(mapSong).filter(Boolean);
+  return (Array.isArray(list) ? list : []).map(mapSong).filter((s) => s !== null);
 }
 
 /**
@@ -168,7 +182,7 @@ function headLocation(url, timeout = 8000) {
  *
  * @param {string} id - contentId
  * @param {string} [quality] - lossless | hq | standard（免登录下服务端不区分）
- * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string, size:number|null|undefined, br:number, requestedBr:number|null, via:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function miguGetUrl(id, quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };
@@ -199,8 +213,9 @@ async function miguGetUrl(id, quality = 'standard') {
       via: 'official:listen-song/v2.3',
     };
   } catch (e) {
-    logger.warn('[migu] getUrl 失败:', e.message);
-    return { error: e.message, code: 'FETCH_FAILED', fatal: false };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[migu] getUrl 失败:', message);
+    return { error: message, code: 'FETCH_FAILED', fatal: false };
   }
 }
 
@@ -216,17 +231,18 @@ async function miguGetUrl(id, quality = 'standard') {
 async function miguGetLyrics(id) {
   if (!id) return '';
   try {
-    const info = await request(
+    const info = /** @type {MiguResourceResponse} */ (await request(
       `${API_HOST}/MIGUM2.0/v1.0/content/resourceinfo.do?resourceId=${encodeURIComponent(id)}&resourceType=2&needSimple=00`,
       { headers: { Referer: REFERER }, timeout: 6000 },
-    );
-    const res = Array.isArray(info && info.resource) ? info.resource[0] : (info && info.resource);
+    ));
+    const rawRes = info && info.resource;
+    const res = /** @type {{lrcUrl?: string}|undefined} */ (Array.isArray(rawRes) ? rawRes[0] : rawRes);
     const lrcUrl = String((res && res.lrcUrl) || '');
     if (!/^https?:\/\//.test(lrcUrl)) return '';
     const lrc = await request(lrcUrl, { headers: { Referer: REFERER }, timeout: 6000 });
     return typeof lrc === 'string' ? lrc.trim() : '';
   } catch (e) {
-    logger.warn('[migu] 歌词获取失败:', e.message);
+    logger.warn('[migu] 歌词获取失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }

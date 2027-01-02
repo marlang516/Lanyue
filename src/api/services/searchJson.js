@@ -10,11 +10,11 @@
  * 测试桩改 require.cache 后重新 require 平台模块，传进来的就是这个桩。
  */
 /**
- * @param {((url: string, options?: unknown) => Promise<unknown>) & {
- *   consumeSearchBody?: (url: string, options?: unknown) => Promise<unknown>
+ * @param {((url: string, options?: import('../request').RequestOptions) => Promise<unknown>) & {
+ *   consumeSearchBody?: (url: string, options?: import('../request').RequestOptions) => Promise<unknown>
  * }} request
  * @param {string} url
- * @param {unknown} [options]
+ * @param {import('../request').RequestOptions} [options]
  * @returns {Promise<object>}
  */
 async function readSearchJson(request, url, options) {

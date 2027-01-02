@@ -88,7 +88,23 @@ const CLIENT_PARAMS = {
 
 const PAGE_SIZE = 20;
 
-/** 查询串编码：与实测脚本一致（encodeURIComponent，`*` 不编码） */
+/**
+ * @typedef {{id?: string|number, name?: string, artists?: Array<{name?: string}>, album?: {name?: string, url_cover?: {uri?: string, urls?: string[]}|string}, duration?: number}} SodaTrack
+ * @typedef {{data?: Array<{entity?: {track?: SodaTrack}, track?: SodaTrack}>}} SodaGroup
+ * @typedef {{result_groups?: SodaGroup[]}} SodaSearchResponse
+ * @typedef {{startMs?: number, endMs?: number, text?: string, words?: Array<{text?: string, startMs?: number, endMs?: number}>}} SodaSentence
+ * @typedef {{url?: string, duration?: number, trackName?: string, artistName?: string, lyrics?: {sentences?: SodaSentence[]}}} SodaAudioOption
+ * @typedef {{audioWithLyricsOption?: SodaAudioOption}} SodaSharePage
+ * @typedef {{loaderData?: {track_page?: SodaSharePage}}} SodaRouterData
+ * @typedef {{url:string, duration:number, lyrics:SodaSentence[], name:string, artist:string}} ShareData
+ * @typedef {{meta: Record<string, unknown>, lines: Array<{startMs:number,durMs:number,text:string,words:Array<{text:string,startMs:number,durMs:number}>}>}} Karaoke
+ */
+
+/**
+ * 查询串编码：与实测脚本一致（encodeURIComponent，`*` 不编码）
+ * @param {Record<string, unknown>} params
+ * @returns {string}
+ */
 function buildQuery(params) {
   return Object.keys(params)
     .filter((k) => params[k] !== undefined && params[k] !== null)
@@ -103,7 +119,7 @@ function buildQuery(params) {
  * 拼接方式为 `urls[0] + uri + '~c5_375x375.jpg'`
  * —— 与分享页直接给出的 coverURL 逐字节一致（实测比对过），故这个后缀是准的。
  *
- * @param {{uri?:string,urls?:string[]}|string} urlCover
+ * @param {{uri?:string,urls?:string[]}|string|undefined|null} urlCover
  * @param {string} [suffix]
  * @returns {string}
  */
@@ -118,8 +134,8 @@ function pickCover(urlCover, suffix = '~c5_375x375.jpg') {
 
 /**
  * 搜索结果条目 → 项目统一歌曲结构
- * @param {object} tk - entity.track
- * @returns {{id,title,artist,album,cover,duration,source}|null}
+ * @param {SodaTrack} tk - entity.track
+ * @returns {import('../songShape').Song|null}
  */
 function mapTrack(tk) {
   const id = String(tk?.id ?? '').trim();
@@ -143,7 +159,7 @@ function mapTrack(tk) {
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page - 从 1 开始（映射为 cursor = (page-1)*20）
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function sodaSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
@@ -155,11 +171,12 @@ async function sodaSearch(keyword, page = 1) {
     count: String(PAGE_SIZE),
     _rticket: String(Date.now()),
   });
-  const res = await readSearchJson(request, `${SEARCH_HOST}/luna/search/track?${query}`, {
+  const res = /** @type {SodaSearchResponse} */ (await readSearchJson(request, `${SEARCH_HOST}/luna/search/track?${query}`, {
     headers: SEARCH_HEADERS,
     timeout: 10000,
-  });
+  }));
   const groups = (res && res.result_groups) || [];
+  /** @type {Array<import('../songShape').Song>} */
   const out = [];
   for (const g of (Array.isArray(groups) ? groups : [])) {
     for (const it of ((g && g.data) || [])) {
@@ -179,7 +196,7 @@ async function sodaSearch(keyword, page = 1) {
  * 扫描时需跟踪字符串状态与转义，否则引号内的花括号会算错层级。
  *
  * @param {string} html
- * @returns {object|null}
+ * @returns {SodaRouterData|null}
  */
 function extractRouterData(html) {
   const s = String(html || '');
@@ -213,6 +230,7 @@ function extractRouterData(html) {
 }
 
 /** 分享页解析结果的短时缓存（getUrl 与 getLyrics 常先后命中同一 track） */
+/** @type {Map<string, {at:number, data:ShareData}>} */
 const _shareCache = new Map();
 const SHARE_TTL_MS = 5 * 60 * 1000;
 const SHARE_CACHE_MAX = 50;
@@ -220,14 +238,14 @@ const SHARE_CACHE_MAX = 50;
 /**
  * 拉取并解析分享页
  * @param {string} trackId
- * @returns {Promise<{url,duration,lyrics,name,artist}|null>}
+ * @returns {Promise<ShareData|null>}
  */
 async function fetchShare(trackId) {
   const key = String(trackId);
   const hit = _shareCache.get(key);
   if (hit && Date.now() - hit.at < SHARE_TTL_MS) return hit.data;
 
-  const html = await request(
+  const html = /** @type {string} */ (await request(
     `${SHARE_HOST}/qishui/share/track?track_id=${encodeURIComponent(key)}`,
     {
       headers: {
@@ -238,11 +256,12 @@ async function fetchShare(trackId) {
       retries: 1,
       maxBytes: 8 * 1024 * 1024,
     },
-  );
+  ));
   const meta = extractRouterData(html);
   if (!meta) return null;
   const page = (meta.loaderData && meta.loaderData.track_page) || {};
   const awl = page.audioWithLyricsOption || {};
+  /** @type {ShareData} */
   const data = {
     url: String(awl.url || '').trim(),
     duration: (Number(awl.duration) || 0) * 1000, // 统一为毫秒：分享页给的是秒，搜索路径给的是毫秒
@@ -251,11 +270,18 @@ async function fetchShare(trackId) {
     artist: String(awl.artistName || '').trim(),
   };
   _shareCache.set(key, { at: Date.now(), data });
-  if (_shareCache.size > SHARE_CACHE_MAX) _shareCache.delete(_shareCache.keys().next().value);
+  if (_shareCache.size > SHARE_CACHE_MAX) {
+    const oldest = _shareCache.keys().next().value;
+    if (oldest !== undefined) _shareCache.delete(oldest);
+  }
   return data;
 }
 
-/** 毫秒 → `mm:ss.xx`（LRC 时间轴，渲染层 parseLrc 只认这个形态） */
+/**
+ * 毫秒 → `mm:ss.xx`（LRC 时间轴，渲染层 parseLrc 只认这个形态）
+ * @param {number} ms
+ * @returns {string}
+ */
 function fmtLrcTime(ms) {
   // 先按 10ms 取整再换算：否则 59.999s 会被 toFixed(2) 进成 "60.00"，
   // 输出 `[01:60.00]` 这种非法时间轴（秒位不该出现 60）
@@ -290,16 +316,18 @@ function sentencesToLrc(sentences) {
  * 不补、不均分。endMs 不是有限的正时长（含末句 MAX_SAFE_INTEGER）时 durMs 为 0，
  * 交给渲染层用下一词的起点收口。
  * @param {Array<{startMs?:number,text?:string,words?:Array<{text?:string,startMs?:number,endMs?:number}>}>} sentences
- * @returns {{ meta: Object, lines: Array<{startMs:number,durMs:number,text:string,words:Array<{text:string,startMs:number,durMs:number}>}> }}
+ * @returns {Karaoke}
  */
 function sentencesToKaraoke(sentences) {
+  /** @type {Karaoke['lines']} */
   const lines = [];
   for (const s of (Array.isArray(sentences) ? sentences : [])) {
     const startMs = Number(s && s.startMs);
     const text = String((s && s.text) || '').replace(/\s+/g, ' ').trim();
     if (!Number.isFinite(startMs) || startMs < 0 || !text) continue;
+    /** @type {Array<{text:string,startMs:number,durMs:number}>} */
     const words = [];
-    for (const w of (Array.isArray(s && s.words) ? s.words : [])) {
+    for (const w of (s && Array.isArray(s.words) ? s.words : [])) {
       const wtext = String((w && w.text) || '');
       const wt = Number(w && w.startMs);
       if (!wtext || !Number.isFinite(wt) || wt < 0) continue;
@@ -312,7 +340,12 @@ function sentencesToKaraoke(sentences) {
   return { meta: {}, lines };
 }
 
-/** 由体积与时长估算码率（分享页给的是秒，正好可用） */
+/**
+ * 由体积与时长估算码率（分享页给的是秒，正好可用）
+ * @param {number|null|undefined} sizeBytes
+ * @param {number} durationSec
+ * @returns {number|null}
+ */
 function estimateBr(sizeBytes, durationSec) {
   if (!sizeBytes || !durationSec) return null;
   const kbps = Math.round((sizeBytes * 8) / durationSec / 1000);
@@ -337,7 +370,7 @@ const MIN_MUSIC_BITRATE = 64000;
  * 下游任何「拿体积核对长度」的判据都会被这层自洽屏蔽，只有在 soda 本地
  * 用「码率物理下限」这个**独立**证据才拆得穿（见文件顶部的实测三例）。
  *
- * @param {number|null} sizeBytes 预检实测字节数
+ * @param {number|null|undefined} sizeBytes 预检实测字节数
  * @param {number|null} durationSec 分享页声称时长（秒）
  * @returns {boolean}
  */
@@ -355,14 +388,14 @@ function isImpliedBitrateImpossible(sizeBytes, durationSec) {
  *
  * @param {string} id - track id
  * @param {string} [_quality] - 免登录下服务端只有一档，本参数不产生差异
- * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string, size:number|null|undefined, br:number|null, requestedBr:number|null, via:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function sodaGetUrl(id, _quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };
   try {
     const share = await fetchShare(id);
     const url = (share && share.url) || '';
-    if (!/^https?:\/\//.test(url)) {
+    if (!share || !/^https?:\/\//.test(url)) {
       return {
         error: '汽水暂无可用音源（该曲可能需要会员）',
         code: 'VIP_REQUIRED',
@@ -394,8 +427,9 @@ async function sodaGetUrl(id, _quality = 'standard') {
       via: 'share:_ROUTER_DATA',
     };
   } catch (e) {
-    logger.warn('[soda] getUrl 失败:', e.message);
-    return { error: e.message, code: 'FETCH_FAILED', fatal: false };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[soda] getUrl 失败:', message);
+    return { error: message, code: 'FETCH_FAILED', fatal: false };
   }
 }
 
@@ -408,14 +442,14 @@ async function sodaGetLyrics(id) {
   if (!id) return '';
   try {
     const share = await fetchShare(id);
-    const sentences = share && share.lyrics;
+    const sentences = (share && share.lyrics) || [];
     const lrc = sentencesToLrc(sentences);
     if (!lrc) return '';
     const karaoke = sentencesToKaraoke(sentences);
     if (karaoke.lines.some((line) => line.words.length)) return { lrc, karaoke };
     return lrc;
   } catch (e) {
-    logger.warn('[soda] 歌词获取失败:', e.message);
+    logger.warn('[soda] 歌词获取失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }

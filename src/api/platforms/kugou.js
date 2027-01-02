@@ -21,13 +21,125 @@ const { decodeKrc } = require('../../utils/krcCodec');
 /** 单曲搜索每页条数。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
 const SEARCH_PAGE_SIZE = 30;
 
+/**
+ * @typedef {Object} KugouSearchSong
+ * @property {string} [SongName]
+ * @property {string} [SingerName]
+ * @property {string} [AlbumName]
+ * @property {string} [FileHash]
+ * @property {number} [Duration]
+ * @property {string} [SQFileHash]
+ * @property {string} [HQFileHash]
+ * @typedef {Object} KugouApiSong
+ * @property {string} [hash]
+ * @property {string} [sqhash]
+ * @property {string} [hqhash]
+ * @property {string} [filename]
+ * @property {string} [songname]
+ * @property {string} [album_name]
+ * @property {string} [imgurl]
+ * @property {number} [duration]
+ * @typedef {Object} KugouAlbumApi
+ * @property {string|number} [albumid]
+ * @property {string|number} [albumID]
+ * @property {string} [albumname]
+ * @property {string} [albumName]
+ * @property {string} [singername]
+ * @property {string} [singerName]
+ * @property {string} [imgurl]
+ * @property {number} [songcount]
+ * @property {number} [songCount]
+ * @property {string} [publishtime]
+ * @property {string} [publishTime]
+ * @typedef {Object} KugouSingerApi
+ * @property {string|number} [singerid]
+ * @property {string|number} [singerID]
+ * @property {string|number} [id]
+ * @property {string} [singername]
+ * @property {string} [singerName]
+ * @property {string} [imgurl]
+ * @property {string} [pic]
+ * @property {string} [imgsmall]
+ * @property {number} [songcount]
+ * @property {number} [songCount]
+ * @property {number} [albumcount]
+ * @property {number} [albumCount]
+ * @typedef {Object} KugouInfoResult
+ * @property {string} [url]
+ * @property {string} [play_url]
+ * @property {string} [error]
+ * @typedef {Object} KugouLyricCandidate
+ * @property {string} [id]
+ * @property {number|string} [krctype]
+ * @property {number|string} [contenttype]
+ * @property {string} [accesskey]
+ * @typedef {{candidates?: KugouLyricCandidate[]}} KugouLyricSearch
+ * @typedef {{content?: string}} KugouLyricDownload
+ * @typedef {Object} KugouRankSong
+ * @property {string} [hash]
+ * @property {string} [songname]
+ * @property {string} [filename]
+ * @property {string} [h5_author_name]
+ * @property {Array<{author_name?: string}>} [authors]
+ * @property {string} [sqhash]
+ * @property {string} [remark]
+ * @property {string|number} [album_id]
+ * @property {string} [album_sizable_cover]
+ * @property {number} [duration]
+ * @typedef {Object} KugouRankNode
+ * @property {string|number} [rankid]
+ * @property {string|number} [id]
+ * @property {string} [rankname]
+ * @property {string} [img_9]
+ * @property {string} [banner_9]
+ * @property {KugouRankNode[]} [children]
+ * @typedef {Object} KugouPlaylistApi
+ * @property {string|number} [specialid]
+ * @property {string|number} [global_specialid]
+ * @property {string} [specialname]
+ * @property {string} [intro]
+ * @property {string} [imgurl]
+ * @property {number} [playcount]
+ * @property {number} [songcount]
+ * @typedef {Object} KugouSongDetail
+ * @property {string} [hash]
+ * @property {string} [FileName]
+ * @property {string} [songname]
+ * @property {string} [sq_hash]
+ * @property {string} [SQFileHash]
+ * @property {string} [hq_hash]
+ * @property {string} [HQFileHash]
+ * @property {string} [filename]
+ * @property {string} [singername]
+ * @property {string} [SingerName]
+ * @property {string} [albumname]
+ * @property {string} [AlbumName]
+ * @property {number} [duration]
+ * @property {number} [Duration]
+ * @typedef {Object} KugouTopMap
+ * @property {number} 飙升榜
+ * @property {number} 网络热歌榜
+ * @property {number} 短视频热歌榜
+ * @property {number} TOP500
+ */
+
 // 编码/解码三种音质的 hash 到 id
 const HASH_SEP = '::';
 
+/**
+ * @param {string} fileHash
+ * @param {string} sqHash
+ * @param {string} hqHash
+ * @returns {string}
+ */
 function encodeKugouId(fileHash, sqHash, hqHash) {
   return `${fileHash}${HASH_SEP}${sqHash || ''}${HASH_SEP}${hqHash || ''}`;
 }
 
+/**
+ * @param {string} encodedId
+ * @returns {{fileHash:string, sqHash:string, hqHash:string}}
+ */
 function decodeKugouId(encodedId) {
   const parts = encodedId.split(HASH_SEP);
   return {
@@ -44,8 +156,9 @@ function decodeKugouId(encodedId) {
  * duration），只差标题回退来源：album/song 在 filename 缺失时还能摊到
  * songname，singer/song 没有这个字段。id 统一走 encodeKugouId，字段收敛走 asSong。
  *
- * @param {object} s 接口条目
+ * @param {KugouApiSong} s 接口条目
  * @param {string} splitText 用来切「歌手 - 歌名」的原始串
+ * @returns {import('../songShape').Song}
  */
 function kugouSongFromApi(s, splitText) {
   const parts = (splitText || '').split(' - ');
@@ -62,7 +175,11 @@ function kugouSongFromApi(s, splitText) {
   });
 }
 
-/** 专辑接口条目 → 专辑对象（搜索专辑与歌手专辑共用，字段口径一致） */
+/**
+ * 专辑接口条目 → 专辑对象（搜索专辑与歌手专辑共用，字段口径一致）
+ * @param {KugouAlbumApi} a
+ * @returns {{id:string, mid:string, title:string, artist:string, cover:string, songCount:number, publishTime:string, source:string}}
+ */
 function kugouAlbumFromApi(a) {
   return {
     id: String(a.albumid || a.albumID || ''),
@@ -90,12 +207,12 @@ function getMid() {
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function kugouSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
   const url = `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=${SEARCH_PAGE_SIZE}&platform=WebFilter`;
-  const result = await readSearchJson(request, url, { timeout: 10000 });
+  const result = /** @type {{data?: {lists?: KugouSearchSong[]}}} */ (await readSearchJson(request, url, { timeout: 10000 }));
   const songs = result?.data?.lists || [];
   return songs.map((s) => asSong({
     title: s.SongName || '',
@@ -114,6 +231,9 @@ async function kugouSearch(keyword, page = 1) {
 
 /**
  * 获取下载 URL（使用酷狗移动端 API v3）
+ * @param {string} id
+ * @param {string} [quality]
+ * @returns {Promise<{url:string, ext:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function kugouGetUrl(id, quality = 'standard') {
   const { fileHash, sqHash, hqHash } = decodeKugouId(id);
@@ -136,8 +256,9 @@ async function kugouGetUrl(id, quality = 'standard') {
     let payError = '';
     const info = await request(`https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(hash)}`, { timeout: 10000 });
     if (info && typeof info === 'object') {
-      playUrl = info.url || info.play_url || '';
-      payError = info.error || '';
+      const infoObj = /** @type {KugouInfoResult} */ (info);
+      playUrl = infoObj.url || infoObj.play_url || '';
+      payError = infoObj.error || '';
     }
 
     // 备选：trackercdn v2（key=md5(hash+kgcloudv2)）——部分网络下仍可用
@@ -146,8 +267,8 @@ async function kugouGetUrl(id, quality = 'standard') {
         const crypto = require('crypto');
         const key = crypto.createHash('md5').update(hash + 'kgcloudv2').digest('hex').toLowerCase();
         const cdnUrl = `https://trackercdn.kugou.com/i/v2/?appid=1005&pid=2&cmd=25&behavior=play&hash=${encodeURIComponent(hash)}&key=${encodeURIComponent(key)}&br=${quality === 'lossless' ? 2000 : quality === 'hq' ? 320 : 128}&mid=${encodeURIComponent(getMid())}`;
-        const cdnResult = await request(cdnUrl, { timeout: 8000 });
-        const cdnData = cdnResult?.data || cdnResult || {};
+        const cdnResult = /** @type {{data?: KugouInfoResult}|KugouInfoResult} */ (await request(cdnUrl, { timeout: 8000 }));
+        const cdnData = /** @type {KugouInfoResult} */ (/** @type {{data?: KugouInfoResult}} */ (cdnResult)?.data || cdnResult || {});
         if (cdnData.play_url) playUrl = cdnData.play_url;
       } catch (_e) { /* 备选失败走降级链 */ }
     }
@@ -167,7 +288,8 @@ async function kugouGetUrl(id, quality = 'standard') {
 
     return { url: playUrl, ext };
   } catch (e) {
-    logger.warn('[kugou] getPlayUrl 失败:', e.message);
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[kugou] getPlayUrl 失败:', message);
     // 2026-10-13：这里原先是 `return { error: e.message }` —— 既无 code 也无 fatal，
     // 是取流成功率上的一个黑洞：既不触发跨源换源（无 code 可匹配白名单），
     // 也不被判为 fatal，队列会拿它去重试 maxAttempts 次，而网络故障重试是对的，
@@ -177,7 +299,7 @@ async function kugouGetUrl(id, quality = 'standard') {
     //   · 有 HTTP 状态 ⇒ 那条链的状态码本身就是最有价值的分类线索（403 = 签名
     //     过期，换源有意义；404/410 = 资源没了；5xx/429 = 网络侧，重试有意义）
     //   · 否则按 netClass 判是不是传输故障
-    const status = Number(e && e.statusCode) || null;
+    const status = Number(e && typeof e === 'object' ? /** @type {{statusCode?: number|string}} */ (e).statusCode : undefined) || null;
     const isTransport = (() => {
       try { return require('../../shared/netClass').isTransportFailure(e); } catch (_x) { return false; }
     })();
@@ -190,7 +312,7 @@ async function kugouGetUrl(id, quality = 'standard') {
     }
     return fail(
       isTransport ? 'NETWORK_ERROR' : 'PLATFORM_CHANGED',
-      e.message || '请求失败',
+      message || '请求失败',
       { status, fatal: !isTransport },
     );
   }
@@ -214,14 +336,15 @@ async function fetchLyricByHash(fileHash, timelengthMs = 0) {
   if (!fileHash) return { lrc: '' };
   const timelength = timelengthMs > 0 ? `&timelength=${Number(timelengthMs) || 0}` : '';
   const searchUrl = `https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${encodeURIComponent(fileHash)}&hash=${encodeURIComponent(fileHash)}&lrctxt=1${timelength}`;
-  const searchResult = await request(searchUrl, { timeout: 8000 });
+  const searchResult = /** @type {KugouLyricSearch} */ (await request(searchUrl, { timeout: 8000 }));
   const candidates = searchResult?.candidates || [];
   if (!candidates.length || !candidates[0].id) return { lrc: '' };
 
   const first = candidates[0];
+  const firstId = String(first.id);
   const fmt = (Number(first.krctype) === 1 && Number(first.contenttype) !== 1) ? 'krc' : 'lrc';
-  const dlUrl = `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(first.id)}&accesskey=${encodeURIComponent(first.accesskey || '')}&fmt=${fmt}&charset=utf8`;
-  const dl = await request(dlUrl, { timeout: 8000 });
+  const dlUrl = `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(firstId)}&accesskey=${encodeURIComponent(first.accesskey || '')}&fmt=${fmt}&charset=utf8`;
+  const dl = /** @type {KugouLyricDownload} */ (await request(dlUrl, { timeout: 8000 }));
   const content = dl?.content || '';
   if (!content) return { lrc: '' };
 
@@ -230,7 +353,7 @@ async function fetchLyricByHash(fileHash, timelengthMs = 0) {
       const { parsed, lrc } = decodeKrc(content);
       return { lrc, karaoke: parsed };
     } catch (e) {
-      logger.warn('[kugou] KRC 解码失败（不影响其余链路）:', e.message);
+      logger.warn('[kugou] KRC 解码失败（不影响其余链路）:', e instanceof Error ? e.message : String(e));
       return { lrc: '' };
     }
   }
@@ -245,6 +368,7 @@ async function fetchLyricByHash(fileHash, timelengthMs = 0) {
 /**
  * 获取歌词（按歌曲 id）。返回 { lrc, karaoke? }。
  * @param {string} id - encodeKugouId 编码的三 hash 串
+ * @returns {Promise<{lrc:string, karaoke?:Object}>}
  */
 async function kugouGetLyrics(id) {
   if (!id) return { lrc: '' };
@@ -252,23 +376,26 @@ async function kugouGetLyrics(id) {
     const { fileHash } = decodeKugouId(id);
     return await fetchLyricByHash(fileHash);
   } catch (e) {
-    logger.warn('酷狗获取歌词失败:', e.message);
+    logger.warn('酷狗获取歌词失败:', e instanceof Error ? e.message : String(e));
     return { lrc: '' };
   }
 }
 
 /**
  * 按「歌名+歌手」取歌词：先歌曲搜索解析出 hash 与时长，再走同一歌词链路。
+ * @param {string} title
+ * @param {string} [artist]
+ * @returns {Promise<{lrc:string, karaoke?:Object}>}
  */
 async function kugouGetLyricsByTitle(title, artist) {
   if (!title) return { lrc: '' };
   try {
     const songs = await kugouSearch(`${title} ${artist || ''}`.trim(), 1);
     if (!songs.length) return { lrc: '' };
-    const { fileHash } = decodeKugouId(songs[0].id);
+    const { fileHash } = decodeKugouId(String(songs[0].id));
     return await fetchLyricByHash(fileHash, songs[0].duration || 0);
   } catch (e) {
-    logger.warn('酷狗歌词 fallback 搜索失败:', e.message);
+    logger.warn('酷狗歌词 fallback 搜索失败:', e instanceof Error ? e.message : String(e));
     return { lrc: '' };
   }
 }
@@ -277,11 +404,11 @@ async function kugouGetLyricsByTitle(title, artist) {
  * 搜索专辑
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<{albums: Array, total: number, page: number}>}
+ * @returns {Promise<{albums: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function kugouSearchAlbum(keyword, page = 1) {
   const url = `https://mobilecdn.kugou.com/api/v3/search/album?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=30&sort=1`;
-  const result = await readSearchJson(request, url, { timeout: 10000 });
+  const result = /** @type {{data?: {info?: KugouAlbumApi[], total?: number}}} */ (await readSearchJson(request, url, { timeout: 10000 }));
   const list = result?.data?.info || [];
   const total = result?.data?.total || 0;
   return {
@@ -295,13 +422,13 @@ async function kugouSearchAlbum(keyword, page = 1) {
  * 搜索歌手
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<{singers: Array, total: number, page: number}>}
+ * @returns {Promise<{singers: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function kugouSearchSinger(keyword, page = 1) {
   const url = `https://mobilecdn.kugou.com/api/v3/search/singer?keyword=${encodeURIComponent(keyword)}&page=${Number(page) || 1}&pagesize=10`;
-  const result = await readSearchJson(request, url, { timeout: 10000 });
-  const list = Array.isArray(result?.data) ? result.data : (result?.data?.info || []);
-  const total = result?.data?.total || list.length;
+  const result = /** @type {{data?: KugouSingerApi[]|{info?: KugouSingerApi[], total?: number}}} */ (await readSearchJson(request, url, { timeout: 10000 }));
+  const list = /** @type {KugouSingerApi[]} */ (Array.isArray(result?.data) ? result.data : (/** @type {{info?: KugouSingerApi[]}} */ (result?.data || {}).info || []));
+  const total = /** @type {{total?: number}} */ (result?.data || {}).total || list.length;
   return {
     singers: list.map(s => ({
       id: String(s.singerid || s.singerID || s.id || ''),
@@ -321,30 +448,38 @@ async function kugouSearchSinger(keyword, page = 1) {
  * 获取专辑内歌曲
  * @param {string|number} albumId
  * @param {number} limit
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function kugouGetAlbumSongs(albumId, limit = 999) {
   const url = `https://mobilecdn.kugou.com/api/v3/album/song?albumid=${encodeURIComponent(albumId)}&page=1&pagesize=${encodeURIComponent(limit)}`;
-  const result = await request(url, { timeout: 10000 });
+  const result = /** @type {{data?: {info?: KugouApiSong[]}}} */ (await request(url, { timeout: 10000 }));
   const list = result?.data?.info || [];
   return list.map(s => kugouSongFromApi(s, s.filename || s.songname || ''));
 }
 
 /**
  * 获取歌手热门歌曲
+ * @param {string|number} singerId
+ * @param {number} [limit]
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function kugouGetSingerSongs(singerId, limit = 50) {
   const url = `https://mobilecdn.kugou.com/api/v3/singer/song?singerid=${encodeURIComponent(singerId)}&page=1&pagesize=${encodeURIComponent(Math.min(limit, 100))}`;
-  const result = await request(url, { timeout: 10000 });
+  const result = /** @type {{data?: {info?: KugouApiSong[]}}} */ (await request(url, { timeout: 10000 }));
   const list = result?.data?.info || [];
   return list.slice(0, limit).map(s => kugouSongFromApi(s, s.filename || ''));
 }
 
 /**
  * 获取歌手专辑列表
+ * @param {string|number} singerId
+ * @param {number} [pageNo]
+ * @param {number} [pageSize]
+ * @returns {Promise<{albums: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function kugouGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
   const url = `https://mobilecdn.kugou.com/api/v3/singer/album?singerid=${encodeURIComponent(singerId)}&page=${encodeURIComponent(pageNo)}&pagesize=${encodeURIComponent(pageSize)}`;
-  const result = await request(url, { timeout: 10000 });
+  const result = /** @type {{data?: {info?: KugouAlbumApi[], total?: number}}} */ (await request(url, { timeout: 10000 }));
   const list = result?.data?.info || [];
   const total = result?.data?.total || 0;
   return {
@@ -364,6 +499,7 @@ async function kugouGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
  * 且榜名仍是飙升榜 / 网络热歌榜 / 短视频热歌榜 / TOP500）。
  * 这里只登记要上首页的四个，与 netease 的「飙升/热歌/新歌/原创」四榜对齐。
  */
+/** @type {KugouTopMap} */
 const KUGOU_TOP_MAP = {
   飙升榜: 6666,
   网络热歌榜: 82831,
@@ -377,7 +513,11 @@ const KUGOU_TOP_MAP = {
  */
 const KUGOU_RANK_PAGE_SIZE = 100;
 
-/** 榜单歌曲列表。新接口在 data.info，旧桩与旧响应在 songs.list。 */
+/**
+ * 榜单歌曲列表。新接口在 data.info，旧桩与旧响应在 songs.list。
+ * @param {{data?: {info?: KugouRankSong[]}, songs?: {list?: KugouRankSong[]}}|null|undefined} result
+ * @returns {KugouRankSong[]}
+ */
 function kugouRankSongList(result) {
   if (Array.isArray(result?.data?.info)) return result.data.info;
   if (Array.isArray(result?.songs?.list)) return result.songs.list;
@@ -401,6 +541,10 @@ function kugouRankSongList(result) {
  *    实测 https 下同一路径返回 200 image/jpeg。{size} 占位符替换为 240
  *    （榜单行封面实际渲染 36px，取 240 是为 2x/3x 屏留余量）。
  */
+/**
+ * @param {KugouRankSong|null|undefined} s
+ * @returns {import('../songShape').Song & Record<string, unknown>|null}
+ */
 function kugouRankItemToSong(s) {
   if (!s || typeof s !== 'object') return null;
   const fileHash = s.hash || '';
@@ -419,13 +563,15 @@ function kugouRankItemToSong(s) {
     artist = String(s.filename).split(' - ')[0];
   }
 
+  const raw = /** @type {Record<string, unknown>} */ (s);
+  const hqHash = typeof raw['320hash'] === 'string' ? raw['320hash'] : '';
   return {
-    id: encodeKugouId(fileHash, s.sqhash || '', s['320hash'] || ''),
+    id: encodeKugouId(fileHash, s.sqhash || '', hqHash),
     title,
     artist,
     album: s.remark || '',
     albumMid: s.album_id ? String(s.album_id) : '',
-    cover: kugouNormalizeCover(s.album_sizable_cover),
+    cover: kugouNormalizeCover(s.album_sizable_cover || ''),
     duration: (s.duration || 0) * 1000,
     source: 'kugou',
   };
@@ -447,15 +593,16 @@ function kugouNormalizeCover(url, size = 240) {
  *
  * @param {string|number} name - 榜单名（见 KUGOU_TOP_MAP）或直接给 rankid
  * @param {number} limit - 期望条数；单页最多 KUGOU_RANK_PAGE_SIZE，超出再翻页
- * @returns {Promise<Array>} 标准歌曲对象数组；失败返回 []
+ * @returns {Promise<Array<import('../songShape').Song>>} 标准歌曲对象数组；失败返回 []
  */
 async function kugouGetTopList(name, limit = 30) {
-  const rankId = typeof name === 'number' ? name : KUGOU_TOP_MAP[name];
+  const rankId = typeof name === 'number' ? name : KUGOU_TOP_MAP[/** @type {keyof KugouTopMap} */ (name)];
   if (!rankId) return [];
 
   try {
     const want = Math.max(1, Number(limit) || 1);
     const pages = Math.ceil(want / KUGOU_RANK_PAGE_SIZE);
+    /** @type {Array<import('../songShape').Song>} */
     const out = [];
 
     // m.kugou.com/rank/info 自 2026-11 起只回防爬壳（__Tpl=outsidetpl.html，
@@ -463,10 +610,10 @@ async function kugouGetTopList(name, limit = 30) {
     // 不需要签名，字段与旧映射兼容。
     for (let page = 1; page <= pages; page++) {
       const url = `https://mobileservice.kugou.com/api/v3/rank/song?rankid=${encodeURIComponent(rankId)}&page=${encodeURIComponent(page)}&pagesize=${KUGOU_RANK_PAGE_SIZE}`;
-      const result = await request(url, {
+      const result = /** @type {{data?: {info?: KugouRankSong[]}, songs?: {list?: KugouRankSong[]}}} */ (await request(url, {
         timeout: 10000,
         headers: { Referer: 'https://m.kugou.com/' },
-      });
+      }));
       const list = kugouRankSongList(result);
       if (!list.length) break;
       for (const raw of list) {
@@ -479,7 +626,7 @@ async function kugouGetTopList(name, limit = 30) {
 
     return out.slice(0, want);
   } catch (e) {
-    logger.warn(`[kugou] getTopList 失败 (rankid=${rankId}):`, e.message || e);
+    logger.warn(`[kugou] getTopList 失败 (rankid=${rankId}):`, e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -491,7 +638,9 @@ async function kugouGetTopList(name, limit = 30) {
  * 硬编码映射一旦过期就会静默返回空榜单 —— 这个方法让「榜单还有效吗」
  * 可被主动查询，而不是只能靠用户发现首页空了。
  *
- * @returns {Array<Object>} 扁平的节点数组（同步返回，不是 Promise）
+ * @param {KugouRankNode[]} nodes
+ * @param {KugouRankNode[]} [out]
+ * @returns {KugouRankNode[]} 扁平的节点数组（同步返回，不是 Promise）
  */
 function flattenRankNodes(nodes, out = []) {
   for (const node of nodes || []) {
@@ -502,13 +651,16 @@ function flattenRankNodes(nodes, out = []) {
   return out;
 }
 
+/**
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function kugouGetRankList() {
   try {
     // 与榜单曲目同一主机。旧 m.kugou.com/rank/list 现在也是防爬壳。
-    const result = await request('https://mobileservice.kugou.com/api/v3/rank/list', {
+    const result = /** @type {{data?: {info?: KugouRankNode[]}, rank?: {list?: KugouRankNode[]}}} */ (await request('https://mobileservice.kugou.com/api/v3/rank/list', {
       timeout: 10000,
       headers: { Referer: 'https://m.kugou.com/' },
-    });
+    }));
     const list = flattenRankNodes(result?.data?.info || result?.rank?.list || []);
     return list.map(r => ({
       id: String(r.rankid || r.id || ''),
@@ -517,7 +669,7 @@ async function kugouGetRankList() {
       source: 'kugou',
     })).filter(r => r.id && r.name && r.id !== '0');
   } catch (e) {
-    logger.warn('[kugou] getRankList 失败:', e.message || e);
+    logger.warn('[kugou] getRankList 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -542,15 +694,15 @@ async function kugouGetRankList() {
  * 若后续发现更合适的接口，只需替换本函数体，manifest 与 UI 都不用动。
  *
  * @param {number} limit
- * @returns {Promise<Array<{id,name,cover,playCount,source}>>}
+ * @returns {Promise<Array<{id:string, name:string, cover:string, playCount:number, songCount:number, source:string}>>}
  */
 async function kugouGetRecommendPlaylists(limit = 30) {
   try {
     const size = Math.max(1, Number(limit) || 30);
-    const result = await request(
+    const result = /** @type {{data?: {info?: KugouPlaylistApi[]}, plist?: {list?: {info?: KugouPlaylistApi[]}}}} */ (await request(
       `https://mobileservice.kugou.com/api/v3/category/special?page=1&pagesize=${encodeURIComponent(size)}`,
       { timeout: 10000, headers: { Referer: 'https://m.kugou.com/' } },
-    );
+    ));
     const info = result?.data?.info || result?.plist?.list?.info || [];
     return info
       .filter(p => p && (p.specialid || p.global_specialid))
@@ -565,7 +717,7 @@ async function kugouGetRecommendPlaylists(limit = 30) {
       .filter(p => p.name)
       .slice(0, limit);
   } catch (e) {
-    logger.warn('[kugou] getRecommendPlaylists 失败:', e.message || e);
+    logger.warn('[kugou] getRecommendPlaylists 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -582,8 +734,8 @@ async function kugouGetSongDetail(hash) {
   if (!hash) return null;
   try {
     const url = `https://mobilecdn.kugou.com/api/v3/song/detail?hash=${encodeURIComponent(hash)}&mid=${encodeURIComponent(getMid())}`;
-    const detail = await request(url, { timeout: 10000 });
-    const info = detail?.data?.info?.[0] || detail?.data || {};
+    const detail = /** @type {{data?: {info?: KugouSongDetail[], [key: string]: unknown}}} */ (await request(url, { timeout: 10000 }));
+    const info = /** @type {KugouSongDetail} */ (detail?.data?.info?.[0] || detail?.data || {});
     if (!info || (!info.hash && !info.FileName && !info.songname)) return null;
     // 接口同时回传 SQ/HQ hash 时编码进 id，下载侧可上更高音质
     const fileHash = info.hash || hash;
@@ -603,7 +755,7 @@ async function kugouGetSongDetail(hash) {
       source: 'kugou',
     };
   } catch (e) {
-    logger.warn(`[kugou] song detail 失败 (hash=${String(hash).slice(0, 12)}...):`, e.message || e);
+    logger.warn(`[kugou] song detail 失败 (hash=${String(hash).slice(0, 12)}...):`, e instanceof Error ? e.message : String(e));
     return null;
   }
 }
@@ -630,11 +782,11 @@ module.exports = {
   ],
   linkPatterns: [
     // 单曲：mixsong/12345.html（数字即 id）
-    { type: 'song', re: /kugou\.com\/mixsong\/(\d{4,15})\.html/, extract: m => m[1] },
+    { type: 'song', re: /kugou\.com\/mixsong\/(\d{4,15})\.html/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 单曲：/song/xxx.html?hash=YYYY（hash 即 id）
-    { type: 'song', re: /kugou\.com\/song\/[a-z0-9]+\.html\?hash=([A-Fa-f0-9]{20,40})/, extract: m => m[1] },
+    { type: 'song', re: /kugou\.com\/song\/[a-z0-9]+\.html\?hash=([A-Fa-f0-9]{20,40})/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 专辑：/album/xxx.html（slug 型 id，保持原样）
-    { type: 'album', re: /kugou\.com\/album\/([a-z0-9_-]{6,40})\.html/, extract: m => m[1] },
+    { type: 'album', re: /kugou\.com\/album\/([a-z0-9_-]{6,40})\.html/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
   ],
   policies: { order: 40, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },
 
