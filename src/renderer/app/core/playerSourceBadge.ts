@@ -16,6 +16,8 @@
  * 表里的字面量必须与 zh.json 逐字一致，测试钉住。
  */
 import { t } from './translate';
+import { ERROR_CODES } from '../../../shared/errorCodes.mjs';
+import { readIpcFailure } from './ipcError';
 
 /** 失败句子的中文兜底表（缺省翻译用） */
 const ZH: Record<string, string> = {
@@ -75,19 +77,19 @@ function isSoda(source: unknown): boolean {
  */
 function failureKey(code: string, source: unknown): string | null {
   if (!code) return null;
-  if (code === 'VIP_REQUIRED' && isSoda(source)) return 'toast.srcVipSoda';
-  if (code === 'NO_AUDIO_STREAM' && isSoda(source)) return 'toast.srcOnlySoda';
+  if (code === ERROR_CODES.VIP_REQUIRED && isSoda(source)) return 'toast.srcVipSoda';
+  if (code === ERROR_CODES.NO_AUDIO_STREAM && isSoda(source)) return 'toast.srcOnlySoda';
   switch (code) {
-    case 'VIP_REQUIRED': return 'toast.vipRequired';
-    case 'NO_AUDIO_STREAM': return 'toast.srcNoStream';
-    case 'CDN_EMPTY': return 'toast.srcCdnEmpty';
-    case 'UNAVAILABLE': return 'toast.srcUnavailable';
-    case 'COPYRIGHT_RESTRICTED': return 'toast.srcCopyright';
-    case 'LOGIN_REQUIRED': return 'toast.srcLogin';
+    case ERROR_CODES.VIP_REQUIRED: return 'toast.vipRequired';
+    case ERROR_CODES.NO_AUDIO_STREAM: return 'toast.srcNoStream';
+    case ERROR_CODES.CDN_EMPTY: return 'toast.srcCdnEmpty';
+    case ERROR_CODES.UNAVAILABLE: return 'toast.srcUnavailable';
+    case ERROR_CODES.COPYRIGHT_RESTRICTED: return 'toast.srcCopyright';
+    case ERROR_CODES.LOGIN_REQUIRED: return 'toast.srcLogin';
     default: break;
   }
   const expired = code.startsWith('AUTH_') && code.endsWith('EXPIRED');
-  if (expired || code === 'COOKIE_INVALID') return 'toast.srcCookie';
+  if (expired || code === ERROR_CODES.COOKIE_INVALID) return 'toast.srcCookie';
   return null;
 }
 
@@ -146,8 +148,9 @@ export function humanPlayFailure(
   translate?: (key: string) => string,
 ): string {
   const pick = typeof translate === 'function' ? translate : defaultT;
-  const rawErr = result && result.error != null ? String(result.error).trim() : '';
-  const rawCode = result && typeof result.code === 'string' ? result.code.trim() : '';
+  const failure = readIpcFailure(result);
+  const rawErr = failure ? String(failure.error).trim() : '';
+  const rawCode = failure ? failure.code.trim() : '';
   const code = rawCode || (isErrorCode(rawErr) ? rawErr : '');
   const key = failureKey(code, source);
   if (key) {

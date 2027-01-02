@@ -6,7 +6,6 @@
 
 const { handle } = require('./register');
 const prefs = require('../../utils/prefs');
-const { ALLOWED_PREF_KEYS } = require('./prefs');
 const history = require('../../utils/history');
 const secretStore = require('../../utils/secretStore');
 const webdav = require('../../utils/webdav');
@@ -20,6 +19,8 @@ const path = require('path');
 const logger = require('../../utils/logger');
 // 备份 schema 的唯一权威：导出写它、导入按它升级（见 utils/dataMigration.js）
 const { BACKUP_SCHEMA_VERSION, migrateBackup } = require('../../utils/dataMigration');
+// 导入/导出可携键清单由唯一的 prefs schema 派生（见 src/shared/prefSchema.mjs）
+const { NONPORTABLE_PREF_KEYS, IMPORTABLE_PREF_KEYS } = require('../../shared/prefSchema.mjs');
 // 主进程即 UI 线程：文件 IO 必须异步
 const fsa = require('../../utils/fsAsync');
 
@@ -34,28 +35,14 @@ let _ports = {
   confirmInsecureHttp: null,
 };
 
-// 不随备份走的键：凭证级数据（prefs.SECRET_KEYS，落盘是 safeStorage 密文，跨机
-// 根本解不开，留在备份里只是把密钥材料抄进一个用户可能随手分享的文件）
-// + 本机同步配置（WebDAV 连接参数、MCP 令牌、主进程原生授权登记）。
-// 这份清单同时喂导出与导入两侧 —— 曾经导出侧另抄了一份 5 键字面量，漏掉了
-// 当时的计费密钥键，结果每次导出都把密钥密文写进备份，148 之后导入侧还会把
-// 别机器的解不开的密文当本地配置装上。derive 之后新增凭证键自动两侧跟上。
-const NONPORTABLE_PREF_KEYS = new Set([...prefs.SECRET_KEYS,
-  'webdavUrl', 'webdavUser', 'webdavPass', 'webdavLastSyncAt', 'webdavAllowInsecure', 'mcpToken',
-  GRANT_PREF_KEY,
-  // 听歌记录（Last.fm / ListenBrainz）：凭证与账号状态仅属于本机，不随备份迁移
-  ...require('../scrobble/service').NONPORTABLE_KEYS,
-  // 同步墓碑只对「同一远端快照」有意义：随备份搬到别的同步关系里只会误删
-  'syncTombstones']);
-
-// 导入允许写入的 prefs 键：以 ipc/prefs.js 的 ALLOWED_PREF_KEYS 为唯一来源。
-// 曾经这里也手抄过一份字面量清单，结果每加一个设置键就漂移一次——备份里明明
-// 存着 换源排除平台/歌词逐曲覆写/倍速/队列完成后动作…，导入时被静默丢弃，
-// 换机恢复完用户只看到"设置少了一半"。
-const IMPORTABLE_PREF_KEYS = new Set([...ALLOWED_PREF_KEYS,
-  // 主进程内部维护的数据键（导出时单独收集，导入时回写）
-  'userPlaylists', 'activeDownloadTemplate']);
-for (const k of NONPORTABLE_PREF_KEYS) IMPORTABLE_PREF_KEYS.delete(k);
+// 不随备份走的键：凭证级数据（secret:true，落盘是 safeStorage 密文，跨机根本
+// 解不开）、本机同步配置（WebDAV / MCP / 原生授权登记）、听歌记录账号状态与
+// 同步墓碑。清单住在 prefs schema 的 portable:false 上，导出与导入两侧同源。
+//
+// 导入允许写入的 prefs 键：schema 里可写且可携的键 + 主进程内部数据键
+// （userPlaylists / activeDownloadTemplate）。曾经这里也手抄过一份字面量清单，
+// 结果每加一个设置键就漂移一次——备份里明明存着 换源排除平台/歌词逐曲覆写/倍速，
+// 导入时被静默丢弃，换机恢复完用户只看到"设置少了一半"。
 
 // 导出前挑掉不可携键；返回剔除计数，便于导出侧如实报告
 function pickExportablePrefs(raw) {

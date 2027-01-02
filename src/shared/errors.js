@@ -10,36 +10,9 @@
  *   return AppError.networkError('网易云');
  */
 
-// ── 错误码定义 ──────────────────────────────────────────
+// ── 错误码定义（唯一源码在 errorCodes.mjs，渲染层共用同一份）────
 
-const ERROR_CODES = {
-  // 认证相关
-  VIP_REQUIRED:       'VIP_REQUIRED',        // 需要 VIP 会员
-  AUTH_EXPIRED:       'AUTH_EXPIRED',        // Cookie/鉴权过期
-  LOGIN_REQUIRED:     'LOGIN_REQUIRED',      // 需要登录
-  COOKIE_INVALID:     'COOKIE_INVALID',      // Cookie 无效
-
-  // 版权/可用性
-  COPYRIGHT_RESTRICTED: 'COPYRIGHT_RESTRICTED', // 版权限制
-  UNAVAILABLE:        'UNAVAILABLE',          // 歌曲下架/不可用
-  NO_AUDIO_STREAM:    'NO_AUDIO_STREAM',      // 无音频流
-
-  // 平台相关
-  PLATFORM_CHANGED:   'PLATFORM_CHANGED',    // 平台接口变更
-  UNKNOWN_PLATFORM:   'UNKNOWN_PLATFORM',    // 未知平台
-  CDN_EMPTY:          'CDN_EMPTY',           // CDN 地址为空
-
-  // 网络相关
-  NETWORK_TIMEOUT:    'NETWORK_TIMEOUT',     // 请求超时
-  NETWORK_ERROR:      'NETWORK_ERROR',       // 网络错误
-
-  // 搜索相关
-  SEARCH_EMPTY:       'SEARCH_EMPTY',        // 搜索无结果
-  KEYWORD_INVALID:    'KEYWORD_INVALID',     // 关键词无效
-
-  // 内部错误
-  INTERNAL_ERROR:     'INTERNAL_ERROR',      // 内部错误
-};
+const { ERROR_CODES } = require('./errorCodes.mjs');
 
 // ── 用户友好消息映射 ──────────────────────────────────────
 
@@ -66,6 +39,7 @@ const ERROR_MESSAGES = {
 
   [ERROR_CODES.SEARCH_EMPTY]:         (/** @type {string|undefined} */ p) => `在 ${p || ''}未找到相关结果`,
   [ERROR_CODES.KEYWORD_INVALID]:      () =>  '搜索关键词不能为空',
+  [ERROR_CODES.INVALID_ARGS]:         () =>  '参数非法',
 
   [ERROR_CODES.INTERNAL_ERROR]:       (/** @type {string|undefined} */ p) => `${p || ''}内部错误，请重试`,
 };
@@ -73,27 +47,54 @@ const ERROR_MESSAGES = {
 // ── 错误对象工厂 ──────────────────────────────────────────
 
 /**
- * 统一错误对象形状。`extra` 中的键会被展开合并到该对象上。
+ * 统一的 IPC 失败形状：`{ error, code, fatal, ...extra }`。
+ *
+ * 所有 handler 失败（`{error, fatal}` 返回与 throw 两条路径）都收口到这一形状：
+ *   - `error`：给人看的句子（平台/自定义文案优先，否则按 code 查文案表）
+ *   - `code`：∈ ERROR_CODES，渲染层据它映射界面提示（core/ipcError.ts 读取）
+ *   - `fatal`：true = 重试无意义（VIP/版权/无流），false = 可重试
  * @typedef {{ error: string, code: string, fatal: boolean, platform?: string }} AppErrorResult
  */
 
 /**
- * 创建标准化错误对象
+ * 统一失败构造。`fail(code)`、`fail(code, '人话')`、`fail(code, { message, fatal, ... })`
+ * 三种形态都接受，返回形状恒为 `{ error, code, fatal }`。
+ * @param {string} code - 错误码（ERROR_CODES 之一）
+ * @param {string | Record<string, any>} [messageOrExtra] - 自定义文案，或额外字段（可含 message）
+ * @param {Record<string, any>} [extra]
+ * @returns {AppErrorResult}
+ */
+function fail(code, messageOrExtra, extra = {}) {
+  /** @type {Record<string, any>} */
+  let opts = {};
+  if (typeof messageOrExtra === 'string') opts = { message: messageOrExtra };
+  else if (messageOrExtra && typeof messageOrExtra === 'object') opts = messageOrExtra;
+  /** @type {Record<string, any>} */
+  const merged = { ...opts, ...extra };
+  const msgFn = ERROR_MESSAGES[code];
+  const platform = merged.platform;
+  const message = typeof merged.message === 'string' && merged.message
+    ? merged.message
+    : (msgFn ? msgFn(platform) : `${platform || ''}未知错误`);
+  const out = /** @type {AppErrorResult} */ ({ error: message, code, fatal: true });
+  if (platform) out.platform = String(platform);
+  for (const [k, v] of Object.entries(merged)) {
+    if (k === 'message' || v === undefined) continue;
+    /** @type {Record<string, any>} */ (out)[k] = v;
+  }
+  out.fatal = merged.fatal === undefined ? true : !!merged.fatal;
+  return out;
+}
+
+/**
+ * 创建标准化错误对象（`fail` 的别名，保留旧调用点）。
  * @param {string} code - 错误码
  * @param {string} [platform] - 平台名称（可选）
  * @param {Record<string, any>} [extra] - 额外信息（可选）
  * @returns {AppErrorResult}
  */
 function createError(code, platform, extra = {}) {
-  const msgFn = ERROR_MESSAGES[code];
-  const message = msgFn ? msgFn(platform) : `${platform || ''}未知错误`;
-  return {
-    error: message,
-    code,
-    fatal: true,
-    platform: platform || undefined,
-    ...extra,
-  };
+  return fail(code, { platform, ...extra });
 }
 
 /**
@@ -104,7 +105,36 @@ function createError(code, platform, extra = {}) {
  * @returns {AppErrorResult}
  */
 function createRetryableError(code, platform, extra = {}) {
-  return { ...createError(code, platform, extra), fatal: false };
+  return fail(code, { platform, ...extra, fatal: false });
+}
+
+/**
+ * 是否统一的 IPC 失败结果（非成功载荷；带 success 字段的产品回包不算）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isIpcFailure(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const o = /** @type {Record<string, unknown>} */ (value);
+  if (typeof o.error !== 'string') return false;
+  if (Object.prototype.hasOwnProperty.call(o, 'success')) return false;
+  return typeof o.fatal === 'boolean' || typeof o.code === 'string';
+}
+
+/**
+ * 主进程 handler 返回值收口：把缺字段的失败对象补齐成统一形状；
+ * 其他返回值原样返回（零行为改动）。
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function normalizeIpcFailure(value) {
+  if (!isIpcFailure(value)) return value;
+  const o = /** @type {Record<string, any>} */ (value);
+  return {
+    ...o,
+    code: typeof o.code === 'string' && o.code ? o.code : ERROR_CODES.INTERNAL_ERROR,
+    fatal: typeof o.fatal === 'boolean' ? o.fatal : true,
+  };
 }
 
 // ── 快捷工厂方法 ──────────────────────────────────────────
@@ -137,7 +167,10 @@ const AppError = {
 module.exports = {
   ERROR_CODES,
   ERROR_MESSAGES,
+  fail,
   createError,
   createRetryableError,
+  isIpcFailure,
+  normalizeIpcFailure,
   AppError,
 };

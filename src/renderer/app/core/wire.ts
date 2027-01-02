@@ -24,6 +24,7 @@
 import { fileUrlFromPath } from '../../../shared/fileUrl.mjs';
 import { extOf, isUndecodablePath } from '../../../shared/audioFormats.mjs';
 import { humanPlayFailure } from './playerSourceBadge';
+import { ipcErrorMessage } from './ipcError';
 import { t } from './translate';
 import { createAudioPool } from './audioPool';
 import type {
@@ -117,11 +118,7 @@ const PLAY_REFERERS: Record<string, string> = Object.freeze({
 const PLAYBACK_NO_AUTO_SWITCH: SwitchSourceRequest = Object.freeze({ allowToggleSource: false, useAltMemory: true });
 
 function errorText(e: unknown): string {
-  if (e && typeof e === 'object') {
-    const msg = (e as { message?: unknown }).message;
-    if (typeof msg === 'string') return msg;
-  }
-  return '';
+  return ipcErrorMessage(e, '');
 }
 
 /**

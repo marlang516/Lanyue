@@ -102,7 +102,8 @@ test('目录键仍要过已批准目录守卫：导入不等于授予任意目�
 
 test('接线：清单只有一份（derive 自 ALLOWED），handler 走纯函数', () => {
   const src = read('src/main/ipc/cloudSync.js');
-  assert.match(src, /const IMPORTABLE_PREF_KEYS = new Set\(\[\.\.\.ALLOWED_PREF_KEYS/, '仍在手抄第二份键清单');
+  assert.match(src, /IMPORTABLE_PREF_KEYS[^\n]*require\(['"]\.\.\/\.\.\/shared\/prefSchema\.mjs['"]\)/, '可导入清单必须从 schema 派生');
+  assert.doesNotMatch(src, /const IMPORTABLE_PREF_KEYS = new Set\(\[\.\.\.ALLOWED_PREF_KEYS/, '仍在手抄第二份键清单');
   assert.doesNotMatch(src, /'saveDir', 'localDirPath', 'theme'/, '旧的字面量清单没删干净（两份必然漂移）');
   assert.match(src, /pickImportablePrefs\(data\.prefs\)/, '导入 handler 没用纯函数');
 });

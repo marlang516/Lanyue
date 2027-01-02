@@ -38,9 +38,10 @@
  * 真实路径判据的全仓唯一实现在 utils 侧，依赖方向保持 main → utils 单向。
  */
 const { isInside, isInsideReal, isInsideRealAny, realpathDeep, normalize } = require('../utils/realpathContain');
+const { DIR_PREF_KEYS: SCHEMA_DIR_PREF_KEYS } = require('../shared/prefSchema.mjs');
 
 /** 目录型偏好键：值必须通过 isApprovedDir 校验后才允许写入 */
-const DIR_PREF_KEYS = new Set(['saveDir', 'localDirPath']);
+const DIR_PREF_KEYS = new Set(SCHEMA_DIR_PREF_KEYS);
 
 const _approved = new Set();
 

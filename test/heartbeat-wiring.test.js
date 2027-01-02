@@ -77,12 +77,12 @@ test('渲染层：队尾钩子经 core/heartbeatPick 取歌，经契约通道问
 test('设置页：心动模式开关写进同一个偏好键', () => {
   const settings = read('src/renderer/app/stores/settings.ts');
   const view = read('src/renderer/app/views/SettingsView.vue');
-  const prefs = read('src/main/ipc/prefs.js');
+  const prefs = read('src/shared/prefSchema.mjs');
   assert.match(settings, /changeHeartbeat/, '设置页动作必须走 store 的写手');
   assert.match(settings, /setPref\('heartbeatEnabled'/, '写的键就是队列读的那个键');
   assert.match(view, /changeHeartbeat/, '设置页要接上这个动作');
   assert.match(view, /settings\.heartbeatEnabled/, '开关的勾选态读同一个状态');
-  assert.match(prefs, /'heartbeatEnabled'/, '键必须在 set-pref 白名单里（漏了就是静默拒绝）');
+  assert.match(prefs, /heartbeatEnabled:/, '键必须在 set-pref 白名单里（漏了就是静默拒绝）');
 });
 
 test('语言包：心动模式词条中英齐备', () => {
