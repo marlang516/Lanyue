@@ -9,6 +9,7 @@
  * 抽成无 Electron 依赖的纯模块以便 node 单测，同 downloadQueue.js / sourceHealth.js。
  */
 
+/** @param {number} ms */
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -22,7 +23,7 @@ function sleep(ms) {
  * @param {() => Promise<any>} fn 要执行的动作，每次尝试都重新调用
  * @param {object} [options]
  * @param {number[]} [options.delays] 每次失败后的等待毫秒
- * @param {(err: Error, attempt: number, total: number) => void} [options.onAttempt]
+ * @param {(err: unknown, attempt: number, total: number) => void} [options.onAttempt]
  *        每次失败后的回调（最后一次失败也会触发，attempt 是刚失败的这次）
  * @returns {Promise<any>} fn 的返回值
  */

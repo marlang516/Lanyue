@@ -18,6 +18,9 @@ const LOSSLESS_RE = /^(flac|alac|pcm_|truehd|tta|ape|shorten)/;
 /**
  * ffmpeg 路径 → ffprobe 路径；无法推导返回 null
  * （如 ffmpeg 是用户改过名的怪名字，宁可不探也不瞎猜）
+ * @param {string|null|undefined} ffmpegPath
+ * @param {string} [platform]
+ * @returns {string|null}
  */
 function ffprobePathFrom(ffmpegPath, platform = process.platform) {
   if (!ffmpegPath || typeof ffmpegPath !== 'string') return null;
@@ -34,6 +37,7 @@ function ffprobePathFrom(ffmpegPath, platform = process.platform) {
 
 /**
  * 纯函数：ffprobe -show_streams -show_format 的 JSON → 音质判定
+ * @param {{ streams?: Array<{ codec_type?: string, codec_name?: string, bit_rate?: string|number, sample_rate?: string|number }>, format?: { bit_rate?: string|number } }|null|undefined} out
  * @returns {{ok:true, codec:string, bitrateKbps:number|null, sampleRate:number|null, verdict:'lossless'|'suspicious'|'lossy'}
  *          | {ok:false, error:string}}
  */
@@ -42,7 +46,7 @@ function analyzeProbe(out) {
   const audio = streams.find(s => s && s.codec_type === 'audio');
   if (!audio) return { ok: false, error: 'NO_AUDIO_STREAM' };
   const codec = String(audio.codec_name || '').toLowerCase();
-  const rawBps = Number(audio.bit_rate || (out.format && out.format.bit_rate) || 0);
+  const rawBps = Number(audio.bit_rate || (out && out.format && out.format.bit_rate) || 0);
   const bitrateKbps = Number.isFinite(rawBps) && rawBps > 0 ? Math.round(rawBps / 1000) : null;
   const sampleRate = Number(audio.sample_rate) > 0 ? Number(audio.sample_rate) : null;
   /** @type {'lossless'|'suspicious'|'lossy'} */
@@ -76,11 +80,12 @@ async function probeAudioFile(filePath, deps = {}) {
     try {
       proc = spawn(ffprobe, ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-show_format', filePath], { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
-      resolve({ error: 'ffprobe 启动失败: ' + e.message });
+      resolve({ error: 'ffprobe 启动失败: ' + (e instanceof Error ? e.message : String(e)) });
       return;
     }
     let stdout = '';
     let settled = false;
+    /** @param {unknown} r */
     const done = (r) => { if (!settled) { settled = true; clearTimeout(timer); resolve(r); } };
     const timer = setTimeout(() => {
       try { proc.kill(); } catch (_e) { /* 已退出 */ }

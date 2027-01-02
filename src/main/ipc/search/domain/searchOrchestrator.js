@@ -23,7 +23,7 @@ async function searchMusic({ api, keyword, source = 'all', page = 1, opts }) {
   try {
     return await api.searchMusic(check.keyword, source, page, opts);
   } catch (e) {
-    return { error: e.message, songs: [] };
+    return { error: e instanceof Error ? e.message : String(e), songs: [] };
   }
 }
 

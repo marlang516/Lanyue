@@ -46,8 +46,9 @@ function register(deps = {}) {
       return { ok: true, songs };
     } catch (e) {
       // 生成失败不是致命错误：渲染层收到 ok:false 就维持「播完即停」
-      logger.warn('[heartbeat] 生成失败:', e.message || e);
-      return { ok: false, songs: [], error: (e && e.message) || String(e) };
+      const message = e instanceof Error ? e.message : '';
+      logger.warn('[heartbeat] 生成失败:', message || e);
+      return { ok: false, songs: [], error: message || String(e) };
     }
   });
 }

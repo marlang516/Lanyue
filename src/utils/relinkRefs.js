@@ -17,6 +17,8 @@ const path = require('path');
  * 路径的"同一文件"判等写法：分隔符统一成 /、去掉 . 段、Windows 下压大小写。
  * 凡是要拿磁盘路径做对账/归并的地方都必须用它 —— 各模块自己抄一份
  * replace(/\\/g,'/'）必然漂移（/151 的教训）。
+ * @param {unknown} p
+ * @returns {string}
  */
 function canonPath(p) {
   if (typeof p !== 'string') return '';
@@ -26,13 +28,22 @@ function canonPath(p) {
   return process.platform === 'win32' ? norm.toLowerCase() : norm;
 }
 
+/**
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
 function pathsEqual(a, b) {
   const x = canonPath(a);
   const y = canonPath(b);
   return Boolean(x) && Boolean(y) && x === y;
 }
 
-/** 音频路径 → 同名歌词 sidecar 路径（与 library.js/downloadQueue 的既有写法逐字符一致） */
+/**
+ * 音频路径 → 同名歌词 sidecar 路径（与 library.js/downloadQueue 的既有写法逐字符一致）
+ * @param {unknown} audioPath
+ * @returns {string}
+ */
 function sidecarPathFor(audioPath) {
   const s = typeof audioPath === 'string' ? audioPath : '';
   if (!s) return '';
@@ -42,6 +53,10 @@ function sidecarPathFor(audioPath) {
 /**
  * 歌单数组（prefs.userPlaylists）：命中旧路径的歌曲换成新路径。
  * 不改入参 —— 渲染层此刻可能还持有同一批对象的引用，就地改会造出"看不见的联动"。
+ * @param {unknown} playlists
+ * @param {unknown} oldPath
+ * @param {unknown} newPath
+ * @returns {{ playlists: unknown, changed: number }}
  */
 function relinkPlaylists(playlists, oldPath, newPath) {
   if (playlists == null) return { playlists: [], changed: 0 };
@@ -49,10 +64,11 @@ function relinkPlaylists(playlists, oldPath, newPath) {
   let changed = 0;
   const out = playlists.map((pl) => {
     if (!pl || typeof pl !== 'object') return pl;
-    if (!Array.isArray(pl.songs)) return { ...pl };
+    const item = /** @type {{ songs?: unknown }} */ (pl);
+    if (!Array.isArray(item.songs)) return { ...pl };
     let touched = false;
-    const songs = pl.songs.map((s) => {
-      if (s && typeof s === 'object' && pathsEqual(s.filePath, oldPath)) {
+    const songs = item.songs.map((s) => {
+      if (s && typeof s === 'object' && pathsEqual(/** @type {{ filePath?: unknown }} */ (s).filePath, oldPath)) {
         touched = true;
         changed += 1;
         return { ...s, filePath: newPath };
@@ -64,10 +80,18 @@ function relinkPlaylists(playlists, oldPath, newPath) {
   return { playlists: out, changed };
 }
 
-/** 播放进度记忆（键 = 本地歌的 filePath）：键搬家；新名下已有更晚的进度则不覆盖 */
+/**
+ * 播放进度记忆（键 = 本地歌的 filePath）：键搬家；新名下已有更晚的进度则不覆盖
+ * @param {unknown} map
+ * @param {unknown} oldPath
+ * @param {unknown} newPath
+ * @returns {{ map: Record<string, unknown>, changed: number }}
+ */
 function relinkProgressMap(map, oldPath, newPath) {
   const src = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+  /** @type {Record<string, unknown>} */
   const out = {};
+  /** @type {unknown} */
   let moved = null;
   for (const [k, v] of Object.entries(src)) {
     if (pathsEqual(k, oldPath)) { moved = v; continue; }
@@ -75,14 +99,24 @@ function relinkProgressMap(map, oldPath, newPath) {
   }
   if (!moved) return { map: out, changed: 0 };
   const hitKey = Object.keys(out).find(k => pathsEqual(k, newPath));
-  const key = hitKey || newPath;
+  const key = hitKey || String(newPath);
   const cur = hitKey ? out[hitKey] : null;
-  const at = (e) => (e && Number(e.savedAt)) || 0;
+  /** @param {unknown} e @returns {number} */
+  const at = (e) => {
+    const savedAt = e ? Number(/** @type {{ savedAt?: unknown }} */ (e).savedAt) : 0;
+    return Number.isFinite(savedAt) ? savedAt : 0;
+  };
   if (!cur || at(moved) > at(cur)) out[key] = moved;
   return { map: out, changed: 1 };
 }
 
-/** 最近播放（prefs.recentlyPlayed 存的是 JSON 串，不是对象）：串进串出 */
+/**
+ * 最近播放（prefs.recentlyPlayed 存的是 JSON 串，不是对象）：串进串出
+ * @param {unknown} raw
+ * @param {unknown} oldPath
+ * @param {unknown} newPath
+ * @returns {{ value: unknown, changed: number }}
+ */
 function relinkRecent(raw, oldPath, newPath) {
   if (typeof raw !== 'string' || !raw) return { value: raw, changed: 0 };
   let arr = null;

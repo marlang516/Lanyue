@@ -8,6 +8,9 @@
  */
 const { Menu } = require('electron');
 
+/**
+ * @param {{ getMainWindow: () => { webContents: { reload: () => void, send: (channel: string) => void } } | null }} deps
+ */
 function buildAppMenu({ getMainWindow }) {
   // 自定义菜单，移除所有「开发者工具」相关项（默认菜单的 Ctrl+Shift+I 加速键也无法触发）
   const isMac = process.platform === 'darwin';

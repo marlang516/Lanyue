@@ -28,7 +28,7 @@ function guardPort(fn, label) {
   try {
     return fn();
   } catch (e) {
-    logger.warn(`[port] ${label} 失败:`, e && e.message);
+    logger.warn(`[port] ${label} 失败:`, e instanceof Error ? e.message : e);
   }
 }
 

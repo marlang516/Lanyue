@@ -55,13 +55,14 @@ function extractAudioPaths(argv, opts = {}) {
 }
 
 /**
- * @param {{ app?: any, logger?: { warn?: (...a: any[]) => void }, send?: (payload: { paths: string[] }) => void }} [opts]
+ * @param {{ app?: { on: (channel: string, listener: (event: unknown, filePath: unknown) => void) => void }, logger?: { warn?: (...a: any[]) => void }, send?: (payload: { paths: string[] }) => void }} [opts]
  */
 function createOpenFiles({ app, logger, send } = {}) {
   /** @type {string[]} */
   let pending = [];
   let ready = false;
 
+  /** @param {unknown} paths */
   function queuePaths(paths) {
     const add = (Array.isArray(paths) ? paths : [])
       .filter((p) => typeof p === 'string' && p && isAudioPath(p));
@@ -71,7 +72,7 @@ function createOpenFiles({ app, logger, send } = {}) {
         if (typeof send === 'function') send({ paths: add });
       } catch (e) {
         if (logger && typeof logger.warn === 'function') {
-          logger.warn('[openFiles] 推送打开文件失败:', e && e.message ? e.message : e);
+          logger.warn('[openFiles] 推送打开文件失败:', e instanceof Error ? e.message : e);
         }
       }
       return;
@@ -82,10 +83,18 @@ function createOpenFiles({ app, logger, send } = {}) {
     if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
   }
 
+  /**
+   * @param {unknown} argv
+   * @param {{ cwd?: string, appPath?: string, isFile?: (p: string) => boolean }} [opts]
+   */
   function queueArgv(argv, opts) {
     queuePaths(extractAudioPaths(argv, opts));
   }
 
+  /**
+   * @param {unknown} commandLine
+   * @param {string} [workingDirectory]
+   */
   function queueCommandLine(commandLine, workingDirectory) {
     queueArgv(commandLine, { cwd: workingDirectory || process.cwd() });
   }
@@ -106,7 +115,8 @@ function createOpenFiles({ app, logger, send } = {}) {
   if (app && typeof app.on === 'function') {
     // macOS：Dock 图标拖文件 / Finder 双击都走 open-file（可在 ready 前触发）
     app.on('open-file', (event, filePath) => {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      const ev = /** @type {{ preventDefault?: () => void }|null|undefined} */ (event);
+      if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
       if (isAudioPath(filePath)) queuePaths([filePath]);
     });
   }

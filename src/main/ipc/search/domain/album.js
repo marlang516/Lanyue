@@ -12,7 +12,7 @@ const { validateKeyword } = require('./search');
  * 搜索专辑。
  * @param {{ api: { searchAlbum: Function }, keyword: string, source?: string, page?: number }} deps
  *   keyword 关键词；source 平台来源（默认 qq）；page 页码
- * @returns {Promise<{albums, total, error?}>} 直接返回 { albums, total }；失败返回 { albums: [], total: 0, error }
+ * @returns {Promise<{albums: unknown[], total: number, error?: string}>} 直接返回 { albums, total }；失败返回 { albums: [], total: 0, error }
  */
 async function searchAlbum({ api, keyword, source = 'qq', page = 1 }) {
   const check = validateKeyword(keyword);
@@ -26,7 +26,7 @@ async function searchAlbum({ api, keyword, source = 'qq', page = 1 }) {
       total: result.total || 0,
     };
   } catch (e) {
-    return { albums: [], total: 0, error: e.message || '搜索专辑失败' };
+    return { albums: [], total: 0, error: (e instanceof Error && e.message) || '搜索专辑失败' };
   }
 }
 

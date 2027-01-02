@@ -32,7 +32,7 @@ async function searchSinger({ api, keyword, source = 'all', page = 1 }) {
  * 获取歌手歌曲。
  * @param {{ api: { getSingerSongs: Function }, singerMid: string, limit?: number, platform?: string }} deps
  *   singerMid 歌手 id；limit 条数上限；platform 歌手所属平台（给了就直达该源，不按 mid 形状猜）
- * @returns {Promise<Array>} 直接返回歌曲数组；失败返回 []
+ * @returns {Promise<unknown[]>} 直接返回歌曲数组；失败返回 []
  */
 async function getSingerSongs({ api, singerMid, limit, platform }) {
   if (!singerMid) {

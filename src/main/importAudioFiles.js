@@ -22,6 +22,9 @@ const MAX_FILE_BYTES = 1024 * 1024 * 1024;
  */
 async function importAudioFiles(paths, deps = {}) {
   const readAudioMetadata = deps.readAudioMetadata;
+  if (typeof readAudioMetadata !== 'function') {
+    throw new Error('importAudioFiles: 缺少 readAudioMetadata 依赖');
+  }
   const logger = deps.logger || {};
   const input = Array.isArray(paths) ? paths : [];
   const list = input.slice(0, MAX_IMPORT_FILES);
@@ -69,7 +72,7 @@ async function importAudioFiles(paths, deps = {}) {
     } catch (e) {
       ignored++;
       if (typeof logger.warn === 'function') {
-        logger.warn('[import-audio-files] 读取元数据失败:', e && e.message ? e.message : e);
+        logger.warn('[import-audio-files] 读取元数据失败:', e instanceof Error ? e.message : e);
       }
     }
   }

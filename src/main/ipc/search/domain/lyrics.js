@@ -7,7 +7,7 @@
  * 执行获取歌词业务流程。
  * @param {{ api: { getLyrics: Function }, id: string, source: string, title?: string, artist?: string }} deps
  *   id 歌曲 id；source 平台来源；title/artist 兜底搜索用
- * @returns {Promise<{lrc, error}>}
+ * @returns {Promise<{lrc: string, error: string|null}>}
  */
 async function getLyrics({ api, id, source, title, artist }) {
   if (!id) {

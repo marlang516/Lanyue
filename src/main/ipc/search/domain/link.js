@@ -19,7 +19,7 @@ async function getSongByLink({ api, text }) {
   try {
     return await api.getSongByLink(text.trim());
   } catch (e) {
-    return { matched: false, error: e.message || '解析链接失败' };
+    return { matched: false, error: (e instanceof Error && e.message) || '解析链接失败' };
   }
 }
 

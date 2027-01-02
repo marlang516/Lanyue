@@ -21,7 +21,11 @@
 
 const fsp = require('fs').promises;
 
-/** 参数是否是可用的路径字符串（IPC 入参可能来自渲染层，必须是防御性的） */
+/**
+ * 参数是否是可用的路径字符串（IPC 入参可能来自渲染层，必须是防御性的）
+ * @param {unknown} p
+ * @returns {boolean}
+ */
 function _isPath(p) {
   return typeof p === 'string' && p.length > 0;
 }
@@ -83,7 +87,7 @@ async function removeQuiet(p) {
   try {
     await fsp.unlink(p);
   } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
+    if (/** @type {{ code?: string }} */ (e).code !== 'ENOENT') throw e;
   }
 }
 
@@ -137,7 +141,11 @@ async function writeText(p, data, encoding = 'utf8') {
   await fsp.writeFile(p, data, /** @type {BufferEncoding} */ (encoding));
 }
 
-/** 目录是否存在（且确实是目录） */
+/**
+ * 目录是否存在（且确实是目录）
+ * @param {string} p
+ * @returns {Promise<boolean>}
+ */
 async function isDir(p) {
   const st = await statOrNull(p);
   return !!(st && st.isDirectory());

@@ -106,6 +106,7 @@ function normalizeHosts(hosts) {
   } else {
     return { ok: false, origins: [], errors: ['hosts 必须是 origin 数组或 { origins: [...] }'] };
   }
+  /** @type {string[]} */
   const origins = [];
   for (const raw of list) {
     const o = typeof raw === 'string' ? raw.trim() : '';

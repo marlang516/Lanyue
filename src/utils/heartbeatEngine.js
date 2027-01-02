@@ -58,24 +58,42 @@ const TOPLIST_PATHS = [
   ['kugou', 'top500'],
 ];
 
+/**
+ * @param {unknown} song
+ * @returns {string}
+ */
 function songKey(song) {
-  if (!song) return '';
-  const id = song.id === null || song.id === undefined ? '' : String(song.id);
-  const source = song.source === null || song.source === undefined ? '' : String(song.source);
+  if (!song || typeof song !== 'object') return '';
+  const s = /** @type {{ id?: unknown, source?: unknown }} */ (song);
+  const id = s.id === null || s.id === undefined ? '' : String(s.id);
+  const source = s.source === null || s.source === undefined ? '' : String(s.source);
   if (!id || !source) return '';
   return `${id}:${source}`;
 }
 
+/**
+ * @param {unknown} song
+ * @returns {string}
+ */
 function artistOf(song) {
-  return song && typeof song.artist === 'string' ? song.artist.trim() : '';
+  if (!song || typeof song !== 'object') return '';
+  const artist = /** @type {{ artist?: unknown }} */ (song).artist;
+  return typeof artist === 'string' ? artist.trim() : '';
 }
 
+/**
+ * @template T
+ * @param {string} label
+ * @param {() => Promise<T> | T} fn
+ * @param {T} fallback
+ * @returns {Promise<T>}
+ */
 async function safeCall(label, fn, fallback) {
   try {
     const r = await fn();
     return r == null ? fallback : r;
   } catch (e) {
-    logger.warn(`[heartbeat] ${label} 失败:`, e.message || e);
+    logger.warn(`[heartbeat] ${label} 失败:`, e instanceof Error ? e.message : e);
     return fallback;
   }
 }
@@ -122,7 +140,7 @@ function scoreSong(song, seed, flags = {}) {
 
   let artistScore = 0;
   if (seed && seed.weights && seed.weights.has(artist)) {
-    artistScore = seed.weights.get(artist);
+    artistScore = seed.weights.get(artist) ?? 0;
   } else if (seed && seed.current && artist.includes(seed.current)) {
     // 合作曲：「周杰伦 / 某歌手」也应算当前歌手的强相关，但弱于全等
     artistScore = PARTIAL_MATCH_SCORE;
@@ -146,10 +164,10 @@ function scoreSong(song, seed, flags = {}) {
  * searchSinger 拿到各平台的 mid，再逐平台取歌。平台数限 MAX_SINGER_SOURCES，
  * 一个平台失败不影响其余平台。
  *
- * @param {object} gateway
+ * @param {{ searchSinger?: Function, getSingerSongs?: Function }} gateway
  * @param {string} artist
  * @param {number} limit
- * @returns {Promise<Array>}
+ * @returns {Promise<object[]>}
  */
 async function singerSongsFor(gateway, artist, limit) {
   const r = await safeCall(
@@ -159,6 +177,7 @@ async function singerSongsFor(gateway, artist, limit) {
   );
   const singers = Array.isArray(r) ? r : (r && Array.isArray(r.singers) ? r.singers : []);
 
+  /** @type {Array<{ mid: string, source: string }>} */
   const picked = [];
   for (const s of singers) {
     if (!s || !s.mid || !s.source) continue;
@@ -169,21 +188,25 @@ async function singerSongsFor(gateway, artist, limit) {
 
   const lists = await Promise.all(picked.map((s) => safeCall(
     `singerSongs:${artist}@${s.source}`,
-    () => gateway.getSingerSongs(s.mid, limit, s.source),
+    () => (typeof gateway.getSingerSongs === 'function' ? gateway.getSingerSongs(s.mid, limit, s.source) : []),
     [],
   )));
-  return lists.flat().filter(Boolean);
+  return /** @type {object[]} */ (lists.flat().filter(Boolean));
 }
 
 /**
  * 从首页推荐结果里收集热歌榜候选。
  * 结构不对（平台失败时是空对象/缺键）就跳过，不抛错。
+ * @param {unknown} rec
+ * @returns {Array<{ song: object, onTopList: boolean }>}
  */
 function collectToplist(rec) {
+  /** @type {Array<{ song: object, onTopList: boolean }>} */
   const out = [];
   if (!rec || typeof rec !== 'object') return out;
+  const root = /** @type {Record<string, Record<string, unknown>|undefined>} */ (rec);
   for (const [platform, section] of TOPLIST_PATHS) {
-    const bucket = rec[platform];
+    const bucket = root[platform];
     const arr = bucket && Array.isArray(bucket[section]) ? bucket[section] : [];
     for (const s of arr) {
       if (s && typeof s === 'object') out.push({ song: s, onTopList: true });
@@ -260,7 +283,7 @@ async function generate({ currentSong = null, favorites = [], exclude = [], gate
 
   // 5) 截断并保留平台扩展字段（fee/pay/mid 等下游仍要用），只去掉内部标记
   return scored.slice(0, wanted).map(({ song, score }) => {
-    const out = { ...song, score };
+    const out = /** @type {{ _onTopList?: unknown }} */ ({ ...song, score });
     delete out._onTopList;
     return out;
   });

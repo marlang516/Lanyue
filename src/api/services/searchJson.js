@@ -9,9 +9,17 @@
  * request 作为入参传入：平台模块顶层持有的是 require('../request') 的引用，
  * 测试桩改 require.cache 后重新 require 平台模块，传进来的就是这个桩。
  */
+/**
+ * @param {((url: string, options?: unknown) => Promise<unknown>) & {
+ *   consumeSearchBody?: (url: string, options?: unknown) => Promise<unknown>
+ * }} request
+ * @param {string} url
+ * @param {unknown} [options]
+ * @returns {Promise<object>}
+ */
 async function readSearchJson(request, url, options) {
   if (typeof request.consumeSearchBody === 'function') {
-    return request.consumeSearchBody(url, options);
+    return /** @type {Promise<object>} */ (request.consumeSearchBody(url, options));
   }
   const result = await request(url, options);
   if (result == null || typeof result !== 'object') {

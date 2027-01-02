@@ -21,7 +21,7 @@ async function getHomeRecommendations({ api }) {
     return {
       netease: { tops: [], playlists: [] },
       qq: { playlists: [] },
-      error: e.message || '获取首页推荐失败',
+      error: (e instanceof Error && e.message) || '获取首页推荐失败',
     };
   }
 }
@@ -39,7 +39,7 @@ async function getHomeSection({ api, section }) {
   try {
     return await api.getHomeSection(section);
   } catch (e) {
-    return { ok: false, section, data: [], error: e.message || '获取分区内容失败' };
+    return { ok: false, section, data: [], error: (e instanceof Error && e.message) || '获取分区内容失败' };
   }
 }
 

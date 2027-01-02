@@ -14,7 +14,7 @@
 /**
  * @param {Array<{id?:string, _policies?:{aggregateLimit?:number}}>} plugins
  * @param {number|string} [page]
- * @returns {{page:number, slots:Array<{id:string, limit:number}>}}
+ * @returns {{page:number, slots:Array<{id:string|undefined, limit:number}>}}
  */
 function planAggregateSearch(plugins, page) {
   const parsed = parseInt(String(page), 10);
@@ -29,9 +29,9 @@ function planAggregateSearch(plugins, page) {
 
 /**
  * 按该源的聚合上限截取本页。limit <= 0 表示不参与，返回空数组。
- * @param {Array} songs
+ * @param {unknown[]} songs
  * @param {number} limit
- * @returns {Array}
+ * @returns {unknown[]}
  */
 function clipAggregateSongs(songs, limit) {
   const list = Array.isArray(songs) ? songs : [];
@@ -43,7 +43,7 @@ function clipAggregateSongs(songs, limit) {
 /**
  * 任一参与聚合的源本页被取满，就认为后面可能还有一页。
  * limit <= 0 的源不参与这个判断（它的歌根本不会进结果）。
- * @param {Array<{songs?:Array, limit?:number}>} groups
+ * @param {Array<{songs?:unknown[], limit?:number}>} groups
  * @returns {boolean}
  */
 function aggregateHasMore(groups) {
@@ -71,7 +71,7 @@ function resolveSearchPageSize(plugin) {
 /**
  * 单源搜索是否还有下一页：按页大小算，不看该源是否参与「全部」聚合。
  * @param {{_policies?:Object}|null|undefined} plugin
- * @param {Array} songs
+ * @param {unknown[]} songs
  * @returns {boolean}
  */
 function singleSourceHasMore(plugin, songs) {

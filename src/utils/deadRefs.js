@@ -22,21 +22,26 @@ const { canonPath } = require('./relinkRefs');
 /** 单次判活的路径数上限：历史页只有 50 行，留足余量给"整表清一遍"那种调用 */
 const MAX_MARK_CHECK = 2000;
 
-/** 只有"成功且有可查路径"的记录谈得上失效：error 行本来就没文件 */
+/**
+ * 只有"成功且有可查路径"的记录谈得上失效：error 行本来就没文件
+ * @param {unknown} item
+ * @returns {item is { status: string, savePath: string }}
+ */
 function _judgeable(item) {
-  return !!item && typeof item === 'object'
-    && item.status === 'done'
-    && typeof item.savePath === 'string'
-    && Boolean(canonPath(item.savePath));
+  if (!item || typeof item !== 'object') return false;
+  const o = /** @type {{ status?: unknown, savePath?: unknown }} */ (item);
+  return o.status === 'done'
+    && typeof o.savePath === 'string'
+    && Boolean(canonPath(o.savePath));
 }
 
 /**
  * 给查询结果标 missing：true=文件确实不在，false=文件还在；判不了的行不加这个字段。
  * 同一路径只判一次（同一首歌可能在历史里出现多遍），不同分隔符写法算同一路径。
  *
- * @param {Array<object>} items queryHistory 的 items
+ * @param {Array<Record<string, unknown>>} items queryHistory 的 items
  * @param {(p:string)=>Promise<boolean>} exists 判活函数（生产传 fsAsync.exists）
- * @returns {Promise<Array<object>>} 新数组；未参与判活的行沿用原对象引用
+ * @returns {Promise<Array<Record<string, unknown>>>} 新数组；未参与判活的行沿用原对象引用
  */
 async function markMissing(items, exists) {
   if (!Array.isArray(items)) return [];
@@ -79,6 +84,7 @@ async function markMissing(items, exists) {
  * 从标过缺的结果里挑出可删的条目（remove-history 只要主键，但确认弹层要点名歌，
  * 所以顺手带上 title/artist —— 多出来的字段进 remove 会被忽略，不会写坏任何记录）。
  * 只认 missing === true —— 没判过的行（超限、非 done、无路径）一律不动。
+ * @param {Array<Record<string, unknown>>} items
  * @returns {Array<{id:string, source:string, title:string, artist:string}>}
  */
 function pickDeadEntries(items) {

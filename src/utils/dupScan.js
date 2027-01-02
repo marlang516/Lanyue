@@ -12,13 +12,22 @@ const path = require('path');
 
 const SLICE_BYTES = 64 * 1024;
 
-/** 按 fileSize 分桶，只保留 ≥2 个文件的桶（单文件桶不可能有字节级重复） */
+/** @typedef {{ filePath?: string, fileSize?: number, hash?: string }} ScanFile */
+
+/**
+ * 按 fileSize 分桶，只保留 ≥2 个文件的桶（单文件桶不可能有字节级重复）
+ * @param {ScanFile[]|null|undefined} files
+ * @returns {ScanFile[][]}
+ */
 function bucketBySize(files) {
+  /** @type {Map<number, ScanFile[]>} */
   const map = new Map();
   for (const f of files || []) {
-    if (!f || !f.filePath || !Number.isFinite(f.fileSize) || f.fileSize <= 0) continue;
-    if (!map.has(f.fileSize)) map.set(f.fileSize, []);
-    map.get(f.fileSize).push(f);
+    if (!f || !f.filePath) continue;
+    const size = f.fileSize;
+    if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0) continue;
+    if (!map.has(size)) map.set(size, []);
+    /** @type {ScanFile[]} */ (map.get(size)).push(f);
   }
   return [...map.values()].filter(b => b.length > 1);
 }
@@ -27,6 +36,9 @@ function bucketBySize(files) {
  * 读哪几段字节做哈希：小文件整读；大文件头+尾各 window。
  * 大小相同 + 头尾切片相同 → 认定重复（漏判尾部中段被改的极端场景，
  * 换来实现不必整读几十 MB 的无损文件）。
+ * @param {number} size
+ * @param {number} [window]
+ * @returns {Array<{ start: number, end: number }>}
  */
 function slicePlan(size, window = SLICE_BYTES) {
   if (!Number.isFinite(size) || size <= 0) return [];
@@ -37,7 +49,11 @@ function slicePlan(size, window = SLICE_BYTES) {
   ];
 }
 
-/** 把 (fileSize, hash) 都相同的文件收进同一组，按可释放体积降序 */
+/**
+ * 把 (fileSize, hash) 都相同的文件收进同一组，按可释放体积降序
+ * @param {ScanFile[]|null|undefined} files
+ * @returns {ScanFile[][]}
+ */
 function groupByHash(files) {
   const map = new Map();
   for (const f of files || []) {
@@ -54,23 +70,30 @@ function groupByHash(files) {
 /**
  * 转成 local-stats.js dupModal 的行形态（title/artist/ext/fileSize），
  * 路径字典序排列 → 每组第一条（保留位）确定且跨次扫描稳定。
+ * @param {ScanFile[]} files
+ * @returns {Array<{ filePath: string|undefined, fileSize: number|undefined, title: string, artist: string, ext: string }>}
  */
 function dupGroupView(files) {
   return [...files]
     .sort((a, b) => String(a.filePath).localeCompare(String(b.filePath), 'en'))
     .map(f => {
-      const base = path.basename(f.filePath);
+      const filePath = /** @type {string} */ (f.filePath);
+      const base = path.basename(filePath);
       return {
-        filePath: f.filePath,
+        filePath,
         fileSize: f.fileSize,
         title: base,
-        artist: path.dirname(f.filePath),
+        artist: path.dirname(filePath),
         ext: path.extname(base).replace(/^\./, ''),
       };
     });
 }
 
-/** 每组保留 1 份后其余的体积总和 = 可释放空间 */
+/**
+ * 每组保留 1 份后其余的体积总和 = 可释放空间
+ * @param {ScanFile[][]|null|undefined} groups
+ * @returns {number}
+ */
 function wastedBytes(groups) {
   let sum = 0;
   for (const g of groups || []) {
