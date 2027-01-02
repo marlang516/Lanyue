@@ -11,6 +11,7 @@
  */
 
 import { STAGE_FULL_FRAME_MS, STAGE_PROJECTED_FRAME_MS } from './lyricMotion.js';
+import { clamp01, deltaSeconds } from './num.js';
 
 /** @typedef {[number, number, number]} Rgb */
 /** @typedef {{ a: Rgb, b: Rgb }} StarlightPalette */
@@ -122,7 +123,7 @@ export function createStarfield(count, seed) {
 export function stepStarfield(field, nowMs, dtMs, energy, animate) {
   if (!field || !Array.isArray(field.stars)) return field;
   if (animate === false) return field;
-  const dt = Math.max(0, Math.min(Number(dtMs) || 0, 400)) / 1000;
+  const dt = deltaSeconds(dtMs);
   if (!(dt > 0)) return field;
   const e = clamp01(energy);
   const pace = 0.55 + e * 1.15;
@@ -166,17 +167,6 @@ export function fallbackEnergy(input) {
   const t = Number.isFinite(seconds) ? seconds : 0;
   const pulse = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 2.8);
   return clamp01(0.16 + pulse * 0.3 + clamp01(Number(src.accent)) * 0.2);
-}
-
-/**
- * @param {unknown} value
- * @returns {number}
- */
-function clamp01(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n >= 1) return 1;
-  return n;
 }
 
 /**
