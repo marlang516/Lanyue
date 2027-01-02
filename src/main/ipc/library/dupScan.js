@@ -7,6 +7,7 @@
 const { handle } = require('../register');
 const { isValidPath, isInAllowedDir } = require('./sandbox');
 
+/** @param {{ dupScan: ReturnType<typeof import('./domain/dupScan')> }} deps */
 function register(deps) {
   const { dupScan } = deps;
 
@@ -17,7 +18,7 @@ function register(deps) {
       if (!isInAllowedDir(dirPath)) return { error: '路径不可访问', groups: [] };
       return await dupScan.findContentDuplicates(dirPath);
     } catch (e) {
-      return { error: e.message, groups: [] };
+      return { error: e instanceof Error ? e.message : String(e), groups: [] };
     }
   });
 
@@ -27,7 +28,7 @@ function register(deps) {
       if (!isValidPath(filePath) || !isInAllowedDir(filePath)) return { error: '路径不可访问' };
       return await dupScan.probeAudio(filePath);
     } catch (e) {
-      return { error: e.message };
+      return { error: e instanceof Error ? e.message : String(e) };
     }
   });
 }

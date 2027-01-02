@@ -38,13 +38,13 @@
  *   setPaused: (paused: boolean) => unknown,
  *   isPaused: () => boolean
  * }} downloadQueueEngine
- * @property {{setDir: (dir: unknown) => void}} libraryWatcher
+ * @property {{setDir: (dir: string|null) => void}} libraryWatcher
  * @property {unknown} downloadProgressPort
- * @property {(data: unknown) => void} persistPlayQueue
+ * @property {(data: import('../playQueue').PlayQueueData) => void} persistPlayQueue
  * @property {() => unknown} loadPersistedPlayQueue
  * @property {{log: (msg: string) => void, warn: (msg: string, err?: unknown) => void, error: (msg: string, err?: unknown) => void}} logger
  * @property {{get: (key: string) => unknown}} prefs
- * @property {{updateTrayMenu: (playState: unknown) => void}} trayMod
+ * @property {typeof import('../tray')} trayMod
  * @property {{updateGlobalShortcutsEnabled: (enabled: boolean) => void}} globalShortcuts
  * @property {{update: (playState: {isPlaying?: boolean}) => boolean}} taskbarControls
  * @property {(channel: string, handler: (event: unknown, ...args: never[]) => unknown) => void} ipcHandle
@@ -80,9 +80,9 @@ function registerAllIpcHandlers(deps = /** @type {IpcDeps} */ ({})) {
 
   // 本地曲库目录监听（watcher 由 main/index.js 创建并注入）：
   // 变动防抖后推送 local-library-changed，渲染层重走增量扫描。
-  try { libraryWatcher.setDir(prefs.get('localDirPath')); } catch (_e) { /* 无历史目录则不监听 */ }
+  try { const d = prefs.get('localDirPath'); libraryWatcher.setDir(typeof d === 'string' ? d : null); } catch (_e) { /* 无历史目录则不监听 */ }
   /** @param {unknown} dir */
-  const setLibraryWatchDir = (dir) => { if (libraryWatcher) libraryWatcher.setDir(dir); };
+  const setLibraryWatchDir = (dir) => { if (libraryWatcher) libraryWatcher.setDir(typeof dir === 'string' ? dir : null); };
 
   ipcWindow.register({ port: { BrowserWindow, dialog, shell, app } });
   const searchDomain = require('./search/domain');

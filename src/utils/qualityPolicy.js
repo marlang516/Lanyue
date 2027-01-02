@@ -35,9 +35,14 @@
 
 // ── 档位序（唯一的真值来源）──────────────────────────────
 /** 档位 → 权重。数字越大越好，仅用于比较，不对外承诺具体码率 */
+/** @type {Record<string, number>} */
 const QUALITY_RANK = { standard: 1, hq: 2, lossless: 3 };
 
-/** 数值归一到已知档位；未知/缺省 → 'standard'（与全仓默认一致） */
+/**
+ * 数值归一到已知档位；未知/缺省 → 'standard'（与全仓默认一致）
+ * @param {unknown} q
+ * @returns {string}
+ */
 function normalizeQuality(q) {
   const s = String(q == null ? '' : q).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(QUALITY_RANK, s) ? s : 'standard';
@@ -68,16 +73,20 @@ const QUALITY_RULES = {
 /** 规则 id 列表（设置页渲染顺序 = 这里的键顺序） */
 const QUALITY_RULE_IDS = Object.keys(QUALITY_RULES);
 
-/** 单条规则归一：垃圾值 → null（调用方跳过该条，不阻断整队列） */
+/**
+ * 单条规则归一：垃圾值 → null（调用方跳过该条，不阻断整队列）
+ * @param {unknown} rule
+ * @returns {{ id: string, enabled: boolean, params: Record<string, unknown> } | null}
+ */
 function normalizeRule(rule) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null;
-  const id = String(rule.id || '').trim();
+  const r = /** @type {Record<string, unknown>} */ (rule);
+  const id = String(r.id || '').trim();
   if (!Object.prototype.hasOwnProperty.call(QUALITY_RULES, id)) return null;
-  const out = { id, enabled: rule.enabled !== false };
-  if (rule.params && typeof rule.params === 'object' && !Array.isArray(rule.params)) {
-    out.params = { ...rule.params };
-  } else {
-    out.params = {};
+  /** @type {{ id: string, enabled: boolean, params: Record<string, unknown> }} */
+  const out = { id, enabled: r.enabled !== false, params: {} };
+  if (r.params && typeof r.params === 'object' && !Array.isArray(r.params)) {
+    out.params = { .../** @type {Record<string, unknown>} */ (r.params) };
   }
   return out;
 }
@@ -86,7 +95,7 @@ function normalizeRule(rule) {
  * 规则队列归一（prefs 垃圾值 → 空队列）
  * 宽容度参照 normalizeDisabledPlatforms：数组/单对象/JSON 串都收，坏元素丢弃。
  * @param {*} raw prefs 里存的原始值
- * @returns {Array<{id:string, enabled:boolean, params?:object}>}
+ * @returns {Array<{id:string, enabled:boolean, params:Record<string, unknown>}>}
  */
 function normalizeRules(raw) {
   let list = raw;
@@ -106,14 +115,23 @@ function normalizeRules(raw) {
   return out;
 }
 
-/** 名单归一：Set / 数组 / 单值 → 小写去空白集合 */
+/**
+ * 名单归一：Set / 数组 / 单值 → 小写去空白集合
+ * @param {unknown} v
+ * @returns {Set<string>}
+ */
 function _normNames(v) {
   if (!v) return new Set();
   const arr = v instanceof Set ? [...v] : (Array.isArray(v) ? v : [v]);
   return new Set(arr.map((x) => String(x).trim().toLowerCase()).filter(Boolean));
 }
 
-/** 歌名/歌手/专辑 取值：容错 + 归一（小写去首尾空白） */
+/**
+ * 歌名/歌手/专辑 取值：容错 + 归一（小写去首尾空白）
+ * @param {Record<string, unknown> | null | undefined} song
+ * @param {string} key
+ * @returns {string}
+ */
 function _field(song, key) {
   return String((song && song[key]) || '').trim().toLowerCase();
 }
@@ -125,7 +143,7 @@ function _field(song, key) {
  * 而策略要在取流**之前**生效。按码率 × 时长线性估算，常数取各档常见值。
  * 估算偏大时 max_size 会略保守（宁可多降一档），这是安全的一侧。
  *
- * @param {number} durationSec 歌曲时长（秒）
+ * @param {unknown} durationSec 歌曲时长（秒）
  * @param {string} quality 目标档位
  * @returns {number} 估算 MB
  */
@@ -140,9 +158,9 @@ function estimateSizeMb(durationSec, quality) {
 /**
  * 核心求值：规则队列 × 单曲 → 终判
  *
- * @param {Array} rules 规则队列（未归一时内部自行归一）
- * @param {Object} song { title, artist, album, duration, quality }
- * @param {Object} [ctx] 外部事实，缺项即该规则不命中（**不**误杀）
+ * @param {unknown} rules 规则队列（未归一时内部自行归一）
+ * @param {{ title?: string, artist?: string, album?: string, duration?: number|string, quality?: string } | null | undefined} song
+ * @param {{ haveArtist?: unknown, haveAlbum?: unknown, estSizeMb?: unknown }} [ctx] 外部事实，缺项即该规则不命中（**不**误杀）
  *   - haveArtist: Set<string>|string[]  本地已有的歌手
  *   - haveAlbum:  同上，按专辑
  *   - estSizeMb:  number  调用方自算的体积（不给则用 estimateSizeMb）
@@ -161,6 +179,7 @@ function evaluateQualityPolicy(rules, song, ctx = {}) {
 
   for (const rule of list) {
     if (!rule.enabled) continue;
+    /** @type {Record<string, unknown>} */
     const p = rule.params || {};
 
     switch (rule.id) {
@@ -189,12 +208,12 @@ function evaluateQualityPolicy(rules, song, ctx = {}) {
         if (scope === 'album') {
           const alb = _field(song, 'album');
           if (alb && haveAlbum.has(alb)) {
-            return { action: 'skip', quality: want, ruleId: rule.id, reason: `本地已有该专辑《${song.album}》` };
+            return { action: 'skip', quality: want, ruleId: rule.id, reason: `本地已有该专辑《${song && song.album}》` };
           }
         } else {
           const art = _field(song, 'artist');
           if (art && haveArtist.has(art)) {
-            return { action: 'skip', quality: want, ruleId: rule.id, reason: `本地已有该歌手的曲目（${song.artist}）` };
+            return { action: 'skip', quality: want, ruleId: rule.id, reason: `本地已有该歌手的曲目（${song && song.artist}）` };
           }
         }
         break;

@@ -25,31 +25,34 @@ function register() {
     } catch (e) {
       // 坏行已在 history 内部跳过；这里兜的是库文件损坏/句柄失效一类故障：
       // 历史页应显示空列表 + 错误，而不是整个 IPC reject 成「永远打不开」。
-      logger.warn('[query-history] 读取失败，返回空页:', e.message);
-      return { items: [], total: 0, error: e.message };
+      logger.warn('[query-history] 读取失败，返回空页:', e instanceof Error ? e.message : e);
+      return { items: [], total: 0, error: e instanceof Error ? e.message : String(e) };
     }
-    if (!o.markMissing) return result;
+    /** @type {{ items: Array<Record<string, unknown>>, total: number, deadEntries?: unknown }} */
+    const out = /** @type {never} */ (result);
+    if (!o.markMissing) return out;
     try {
-      result.items = await markMissing(result.items || [], fsa.exists);
+      out.items = await markMissing(out.items || [], fsa.exists);
       // 「哪些算可删的死账」这条规则只许有一处（渲染层再抄一份必然漂移）：
       // 主进程判完顺手把待删清单算好带上，前端只管报数、确认、送进 remove-history。
-      result.deadEntries = pickDeadEntries(result.items);
+      out.deadEntries = pickDeadEntries(out.items);
     } catch (e) {
       // 判活失败不该让整页历史打不开：照常返回，只是少了 missing / deadEntries
-      logger.warn('[query-history] 判活失败:', e.message);
+      logger.warn('[query-history] 判活失败:', e instanceof Error ? e.message : e);
     }
-    return result;
+    return out;
   });
   handle('history-stats', () => history.stats());
   handle('clear-history', () => {
     // 先取快照再清：清空也要逐条记墓碑，否则其它设备会同步回来。
     // 快照读不出来也必须能把库清掉 —— 否则「一条坏数据」会同时废掉
     // 历史页与用户唯一的手动恢复路径（2026-12-12 评审 M-9）。
+    /** @type {Array<Record<string, unknown> | null>} */
     let removed = [];
     try {
       removed = history.query({ limit: history.MAX_ENTRIES }).items;
     } catch (e) {
-      logger.warn('[clear-history] 快照失败，仍执行清空（本次无墓碑可记）:', e.message);
+      logger.warn('[clear-history] 快照失败，仍执行清空（本次无墓碑可记）:', e instanceof Error ? e.message : e);
     }
     history.clear();
     for (const e of removed) {

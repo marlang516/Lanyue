@@ -25,12 +25,13 @@ const MAX_TRASH = 200;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /**
- * @typedef {{id?: string, playlist: {id?: string}, deletedAt: number}} TrashItem
+ * @typedef {{ id?: string|number, [key: string]: unknown }} PlaylistLike
+ * @typedef {{id?: string, playlist: PlaylistLike, deletedAt: number}} TrashItem
  */
 
 /**
  * @param {unknown} x
- * @returns {TrashItem[]}
+ * @returns {unknown[]}
  */
 function _arr(x) {
   return Array.isArray(x) ? x : [];
@@ -42,14 +43,14 @@ function _arr(x) {
  * 返回全新数组，入参零突变。
  */
 /**
- * @param {TrashItem[]} playlists
- * @param {TrashItem[]} trash
+ * @param {readonly PlaylistLike[]} playlists
+ * @param {readonly TrashItem[]} trash
  * @param {string} id
  * @param {number} now
  */
 function trashRemove(playlists, trash, id, now) {
-  const list = _arr(playlists);
-  const tr = _arr(trash);
+  const list = /** @type {PlaylistLike[]} */ (_arr(playlists));
+  const tr = /** @type {TrashItem[]} */ (_arr(trash));
   const idx = list.findIndex(p => p && p.id === id);
   if (idx < 0) return { playlists: list, trash: tr, removed: null };
   const next = list.slice();
@@ -67,13 +68,13 @@ function trashRemove(playlists, trash, id, now) {
  *   - 回收站里也没有 ⇒ restored=null、inPlaylist=false，调用方走原新建逻辑。
  */
 /**
- * @param {TrashItem[]} playlists
- * @param {TrashItem[]} trash
- * @param {TrashItem} playlist
+ * @param {readonly PlaylistLike[]} playlists
+ * @param {readonly TrashItem[]} trash
+ * @param {PlaylistLike} playlist
  */
 function trashRestore(playlists, trash, playlist) {
-  const list = _arr(playlists);
-  const tr = _arr(trash);
+  const list = /** @type {PlaylistLike[]} */ (_arr(playlists));
+  const tr = /** @type {TrashItem[]} */ (_arr(trash));
   const id = playlist && playlist.id;
   if (!id) return { playlists: list, trash: tr, restored: null, inPlaylist: false };
   const idx = tr.findIndex(e => e && e.playlist && e.playlist.id === id);
@@ -91,11 +92,11 @@ function trashRestore(playlists, trash, playlist) {
  * 这种条目恢复出去也是来路不明的半成品。
  */
 /**
- * @param {TrashItem[]} trash
+ * @param {readonly TrashItem[]} trash
  * @param {number} now
  */
 function purgeExpired(trash, now) {
-  const tr = _arr(trash);
+  const tr = /** @type {TrashItem[]} */ (_arr(trash));
   /** @type {TrashItem[]} */
   const kept = [];
   /** @type {TrashItem[]} */
@@ -116,11 +117,11 @@ function purgeExpired(trash, now) {
  * 掺进 daysLeft 之类的视图字段会把它污染进 userPlaylists。
  */
 /**
- * @param {TrashItem[]} trash
+ * @param {readonly TrashItem[]} trash
  * @param {number} now
  */
 function trashView(trash, now) {
-  return _arr(trash)
+  return /** @type {TrashItem[]} */ (_arr(trash))
     .filter(e => e && e.playlist && typeof e.deletedAt === 'number')
     .slice()
     .sort((a, b) => b.deletedAt - a.deletedAt)
@@ -133,11 +134,11 @@ function trashView(trash, now) {
 
 /** 从回收站彻底删除（渲染层对已进站 id 再调一次 delete-user-playlist 即触发） */
 /**
- * @param {TrashItem[]} trash
+ * @param {readonly TrashItem[]} trash
  * @param {string} id
  */
 function trashPurge(trash, id) {
-  const tr = _arr(trash);
+  const tr = /** @type {TrashItem[]} */ (_arr(trash));
   const idx = tr.findIndex(e => e && e.playlist && e.playlist.id === id);
   if (idx < 0) return { trash: tr, purged: null };
   const next = tr.slice();

@@ -16,15 +16,23 @@
 const path = require('path');
 const { canonPath } = require('./relinkRefs');
 
-/** 元数据文本判等：去首尾空白、压内部空白、忽略大小写（ID3 与历史记录各有各的写法） */
+/** @typedef {{ id: string|number, source: string, title: string, artist: string, savePath: string }} RefRow */
+/** @typedef {{ filePath: string, title?: string, artist?: string }} ScannedFile */
+/** @typedef {{ id: string|number, source: string, title: string, artist: string, from: string, to: string }} RenameFix */
+
+/**
+ * 元数据文本判等：去首尾空白、压内部空白、忽略大小写（ID3 与历史记录各有各的写法）
+ * @param {unknown} s
+ * @returns {string}
+ */
 function _norm(s) {
   return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
- * @param {Array<{id,source,title,artist,savePath}>} refs 下载历史里「已完成」的记录
- * @param {Array<{filePath,title,artist}>} scanned 本次扫描到的文件（含元数据）
- * @returns {{fixes:Array<{id,source,title,artist,from,to}>, ambiguous:number}}
+ * @param {readonly RefRow[]} refs 下载历史里「已完成」的记录
+ * @param {readonly ScannedFile[]} scanned 本次扫描到的文件（含元数据）
+ * @returns {{fixes: RenameFix[], ambiguous: number}}
  *   fixes.to 用扫描结果里的原始写法（回写要落回磁盘真实路径，不能是归一化后的串）；
  *   ambiguous = 有候选但认不准、按规则放弃的记录数。
  */
@@ -33,6 +41,7 @@ function matchRenamedRefs(refs, scanned) {
 
   const present = new Set();
   /** 「canon目录|标题|歌手」→ 该键下的候选文件数组 */
+  /** @type {Map<string, ScannedFile[]>} */
   const byKey = new Map();
   for (const s of scanned) {
     if (!s || typeof s !== 'object') continue;
@@ -50,6 +59,7 @@ function matchRenamedRefs(refs, scanned) {
    * 旧路径本来就相同（同一首歌被两个平台重复登记时 savePath 会同名）；旧路径不同
    * 却抢同一个文件，说明磁盘上最多只剩其中一首，全放弃。
    */
+  /** @type {Map<string, { to: string, rows: RefRow[] }>} */
   const claims = new Map();
   let ambiguous = 0;
   for (const r of refs) {

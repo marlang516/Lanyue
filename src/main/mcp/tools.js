@@ -21,6 +21,31 @@ const { CHANNELS, t } = require('../../shared/ipcContract');
 const RISK_LEVELS = ['read', 'write', 'destructive'];
 const AUDIENCES = ['both', 'app'];
 
+/**
+ * @typedef {{
+ *   name: string,
+ *   channel?: string,
+ *   risk: string,
+ *   description: string,
+ *   required?: string[],
+ *   paramDocs?: Record<string, string>,
+ *   audience?: string,
+ *   action?: string,
+ *   argSpecs?: Array<[string, import('../../shared/ipcContract').ParamSpec]>,
+ * }} ToolDef
+ * @typedef {{
+ *   name: string,
+ *   description: string,
+ *   inputSchema: { type: string, properties: Record<string, Record<string, unknown>>, required?: string[] },
+ *   channel: string|null,
+ *   risk: string,
+ *   audience: string,
+ *   action?: string,
+ *   mutating: boolean,
+ * }} McpToolDef
+ */
+
+/** @type {ToolDef[]} */
 const AGENT_TOOLS = [
   // ── 查询 ──────────────────────────────────────────
   {
@@ -193,7 +218,11 @@ const AGENT_TOOLS = [
     paramDocs: { entries: '历史条目数组' } },
 ];
 
-/** 契约参数规格 → JSON Schema 片段（MCP inputSchema 的属性） */
+/**
+ * 契约参数规格 → JSON Schema 片段（MCP inputSchema 的属性）
+ * @param {import('../../shared/ipcContract').ParamSpec} spec
+ * @returns {Record<string, unknown>}
+ */
 function specToJsonSchema(spec) {
   switch (spec.k) {
     case 'str':  return { type: 'string', maxLength: spec.max };
@@ -204,8 +233,11 @@ function specToJsonSchema(spec) {
     case 'arr':  return { type: 'array' };
     // shape：字段级规格照实摊成 properties，让外部 Agent 看到与运行时同一份字段白名单
     case 'shape': {
-      const properties = {};
+      /** @type {Record<string, Record<string, unknown>>} */
+      /** @type {Record<string, Record<string, unknown>>} */
+    const properties = {};
       for (const [k, fspec] of Object.entries(spec.fields || {})) properties[k] = specToJsonSchema(fspec);
+      /** @type {Record<string, unknown>} */
       const out = { type: 'object', properties };
       if (spec.required && spec.required.length) out.required = spec.required.slice();
       return out;
@@ -216,9 +248,9 @@ function specToJsonSchema(spec) {
 
 /**
  * 派生 MCP tools/list 用的工具定义清单。
- * @param {Array} [list] AGENT_TOOLS 覆盖（测试用）
- * @param {Object} [channels] CHANNELS 覆盖
- * @returns {Array<{name,description,inputSchema,channel,risk,audience,mutating}>}
+ * @param {readonly ToolDef[]} [list] AGENT_TOOLS 覆盖（测试用）
+ * @param {Record<string, import('../../shared/ipcContract').ChannelEntry>} [channels] CHANNELS 覆盖
+ * @returns {McpToolDef[]}
  */
 function toolsFromContract(list = AGENT_TOOLS, channels = CHANNELS) {
   return list.map(tool => {
@@ -229,6 +261,7 @@ function toolsFromContract(list = AGENT_TOOLS, channels = CHANNELS) {
     if (!AUDIENCES.includes(audience)) {
       throw new Error(`[mcp] 工具 ${tool.name} 的 audience 非法: ${String(audience)}（只能是 ${AUDIENCES.join('/')}）`);
     }
+    /** @type {Record<string, Record<string, unknown>>} */
     const properties = {};
     if (audience === 'app') {
       // 渲染层能力没有 IPC 通道可派生：参数规格就地声明（argSpecs），但用的还是契约那套 t.* 原语，
@@ -239,7 +272,7 @@ function toolsFromContract(list = AGENT_TOOLS, channels = CHANNELS) {
         properties[name] = prop;
       }
     } else {
-      const entry = channels[tool.channel];
+      const entry = tool.channel ? channels[tool.channel] : undefined;
       if (!entry || !(entry.invoke || []).includes('main')) {
         throw new Error(`[mcp] 工具 ${tool.name} 的通道不是 main invoke: ${tool.channel}`);
       }
@@ -249,11 +282,12 @@ function toolsFromContract(list = AGENT_TOOLS, channels = CHANNELS) {
         properties[name] = prop;
       }
     }
+    /** @type {McpToolDef} */
     const tdef = {
       name: tool.name,
       description: tool.description,
       inputSchema: { type: 'object', properties },
-      channel: audience === 'app' ? null : tool.channel,
+      channel: audience === 'app' ? null : (tool.channel || null),
       risk: tool.risk,
       audience,
       ...(tool.action ? { action: tool.action } : {}),
@@ -268,6 +302,8 @@ function toolsFromContract(list = AGENT_TOOLS, channels = CHANNELS) {
 const MUTATING_TOOL_NAMES = new Set(toolsFromContract().filter(t => t.mutating).map(t => t.name));
 
 /**
+ * @param {McpToolDef} def
+ * @returns {boolean}
  * 外部 Agent 能看到的工具 —— 判据只有这一处。
  * destructive（删、清空）与 app（主进程根本没法执行）都不给：前者外部 Agent 的可信度
  * 撑不起「一次批准就跑删除」，后者给它是个永远调用不通的工具名。
@@ -288,8 +324,8 @@ function visibleToAgent(def) {
  * 与本仓「装载期非法值即抛」（见 toolsFromContract 的 risk/audience 校验）同构。
  *
  * @param {'agent'} source 调用方身份
- * @param {Array} [list] AGENT_TOOLS 覆盖（测试用）
- * @param {Object} [channels] CHANNELS 覆盖
+ * @param {readonly ToolDef[]} [list] AGENT_TOOLS 覆盖（测试用）
+ * @param {Record<string, import('../../shared/ipcContract').ChannelEntry>} [channels] CHANNELS 覆盖
  */
 function toolsForSource(source, list = AGENT_TOOLS, channels = CHANNELS) {
   if (source !== 'agent') {

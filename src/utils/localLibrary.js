@@ -45,7 +45,7 @@ const META_CACHE_MAX = 2000;
  * 修复 P1-4：旧实现是同步递归 + 同步 statSync，5000+ 歌曲时会卡 UI 几秒
  *
  * @param {string} dirPath - 起始目录
- * @param {(progress: {scanned: number, currentDir: string, done?: boolean}) => void} [onProgress] - 进度回调（每 50 个文件触发一次；扫完时 done=true）
+ * @param {((progress: {scanned: number, currentDir: string, done?: boolean}) => void) | null} [onProgress] - 进度回调（每 50 个文件触发一次；扫完时 done=true）
  * @param {{ signal?: AbortSignal }} [opts] - signal 取消后立即中止遍历
  * @returns {Promise<string[]>} 音频文件绝对路径数组
  */

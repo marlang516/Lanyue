@@ -13,11 +13,14 @@ const logger = require('../../utils/logger');
 const { createAuditStore, AUDIT_FILE_NAME } = require('./auditStore');
 
 let _dirOverride = '';
+/** @type {ReturnType<typeof createAuditStore>|null} */
 let _store = null;
 let _storePath = '';
 
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
+/** @type {{ app?: { getPath: (name: 'userData') => string } }} */
 let _port = {};
+/** @param {{ app?: { getPath: (name: 'userData') => string } } | null} [port] */
 function setAuditPort(port) { _port = port || {}; }
 
 function _appGetUserDataDir() {
@@ -44,12 +47,14 @@ function store() {
 }
 
 /** 审计是可观测性，绝不影响调用结果：写盘失败（磁盘满、权限）只记一条 warn */
+/** @param {Record<string, unknown>} entry @returns {Promise<void>} */
 function record(entry) {
   const s = store();
   if (!s) return Promise.resolve();
   return s.record(entry).catch((e) => logger.warn('[mcp] 审计写入失败:', e));
 }
 
+/** @param {string} dir */
 function _setUserDataDirForTest(dir) {
   _dirOverride = dir || '';
   _store = null;

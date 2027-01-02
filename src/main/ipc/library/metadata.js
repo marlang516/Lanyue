@@ -7,6 +7,7 @@
 const { handle } = require('../register');
 const { isValidPath, isInAllowedDir } = require('./sandbox');
 
+/** @param {{ metadata: ReturnType<typeof import('./domain/metadata')> }} deps */
 function register(deps) {
   const { metadata } = deps;
 
@@ -16,7 +17,7 @@ function register(deps) {
       if (!isValidPath(filePath) || !isInAllowedDir(filePath)) return { error: '路径不可访问' };
       return await metadata.readLocalMetadata(filePath);
     } catch (e) {
-      return { error: e.message };
+      return { error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -26,7 +27,7 @@ function register(deps) {
       if (!isValidPath(filePath) || !isInAllowedDir(filePath)) return { success: false, error: '路径不可访问' };
       return await metadata.updateId3Tags(filePath, tags);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -39,7 +40,7 @@ function register(deps) {
       }
       return await metadata.updateId3Cover(filePath, imageBase64);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -48,7 +49,7 @@ function register(deps) {
     try {
       return await metadata.fetchOnlineCover(title, artist);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 }

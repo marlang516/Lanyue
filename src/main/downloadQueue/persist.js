@@ -27,6 +27,16 @@ const statemachine = require('./statemachine');
 // trim 实现本身也在 queueStore，由主文件以 trimDone 注入 —— 本模块不保留第二份。
 const { MAX_DONE_RETAINED } = require('./store');
 
+/** 队列条目（持久化形态；其余字段由各消费侧自行兜底） */
+/**
+ * @typedef {{
+ *   id: string | number,
+ *   status: string,
+ *   error?: string,
+ *   addedAt?: number,
+ *   [key: string]: unknown,
+ * }} QueueTask
+ */
 /** 重启时 pending 超过该时长未启动则标记失败，避免永久阻塞「加入新歌单」 */
 const STALE_PENDING_MS = 24 * 60 * 60 * 1000;
 /** 持久化防抖窗口（毫秒） */
@@ -39,6 +49,7 @@ const PERSIST_DEBOUNCE_MS = 500;
  * 一律落 `error`（带"下载已取消"消息，UI 有对应渲染分支）；接受 `cancelled`
  * 反而会把一条渲染层不认识的条目从 queue.json 恢复出来。
  */
+/** @type {Set<string>} */
 const QUEUE_STATUSES = new Set(Object.values(statemachine.STATES)
   .filter((s) => s !== statemachine.STATES.CANCELLED));
 /**
@@ -58,30 +69,32 @@ const MAX_RESTORED_TASKS = 20000;
  * 其余字段（saveDir/quality/url/…）原样保留：它们各自有消费侧的兜底，
  * 这里收紧反而会把老队列里合法的历史字段清掉。
  *
- * @returns {Object|null} 合法返回原条目（已剔除瞬态标记），非法返回 null
+ * @param {unknown} raw
+ * @returns {QueueTask|null} 合法返回原条目（已剔除瞬态标记），非法返回 null
  */
 function sanitizeRestoredTask(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { id, status } = raw;
+  const obj = /** @type {Record<string, unknown>} */ (raw);
+  const { id, status } = obj;
   if (typeof id !== 'string' && typeof id !== 'number') return null;
-  if (typeof status !== 'string' || !QUEUE_STATUSES.has(/** @type {any} */ (status))) return null;
+  if (typeof status !== 'string' || !QUEUE_STATUSES.has(status)) return null;
   // 瞬态调度标记不应跨重启存活（持久化文件可能携带）
-  delete raw._processing;
-  delete raw._cancelRequested;
-  return raw;
+  delete obj._processing;
+  delete obj._cancelRequested;
+  return /** @type {QueueTask} */ (obj);
 }
 
 /**
  * 创建持久化能力。
  *
- * @param {Object} deps
- * @param {() => Object[]} deps.getQueue 返回队列**活数组**（引用必须稳定，不得复制）
- * @param {() => void} deps.trimDone 队列 done 淘汰策略（queueStore.trimDoneTasks）
- * @param {() => (string|null)} deps.userDataDir 用户数据目录（惰性，app ready 后才有值）
- * @param {(song:Object, to:string, reason?:string) => void} deps.transition 状态迁移出口（主文件 applyStatus）
- * @param {(rows:Object[]) => void} [deps.onTrim] 淘汰真的删了条目时的补推出口（只推 UI，
- *   不得回触 persistQueue —— 否则防抖自激）。缺省不推（单测/无 UI 场景）。
- * @param {Object} [deps.logger] 日志器（默认 utils/logger）
+ * @param {{
+ *   getQueue: () => QueueTask[],
+ *   trimDone: () => void,
+ *   userDataDir: () => (string|null),
+ *   transition: (song: QueueTask, to: string, reason?: string) => void,
+ *   onTrim?: ((rows: QueueTask[]) => void) | null,
+ *   logger?: typeof import('../../utils/logger'),
+ * }} deps
  * @returns {{
  *   persistQueue: (opts?: {immediate?: boolean}) => void,
  *   loadPersistedQueue: () => Promise<void>,
@@ -95,10 +108,15 @@ function createPersistence({
   transition,
   onTrim = null,
   logger = defaultLogger,
-} = /** @type {any} */ ({})) {
+}) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let queuePersistTimer = null;
 
-  const QUEUE_FILE = () => path.join(userDataDir(), 'queue.json');
+  const QUEUE_FILE = () => {
+    const dir = userDataDir();
+    if (!dir) throw new Error('[queue] 用户数据目录不可用');
+    return path.join(dir, 'queue.json');
+  };
 
   /** 立即整写队列文件（trim + 原子写）；异常吞掉并记日志 */
   function writeQueueNow() {
@@ -110,7 +128,7 @@ function createPersistence({
       // 与磁盘脱节（重启后任务「凭空消失」）。只在真删了条目时推。
       if (getQueue().length !== before && typeof onTrim === 'function') onTrim(getQueue());
     } catch (e) {
-      logger.warn('队列持久化失败:', e.message);
+      logger.warn('队列持久化失败:', e instanceof Error ? e.message : e);
     }
   }
 
@@ -119,6 +137,7 @@ function createPersistence({
    * { immediate: true } 用于 done/error **终态** —— 终态丢在防抖窗口里
    * 意味着崩溃后「已完成的任务消失 / 回到下载中」，必须绕开防抖立即落盘。
    */
+  /** @param {{ immediate?: boolean }} [opts] */
   function persistQueue(opts) {
     if (opts && opts.immediate) {
       if (queuePersistTimer) {
@@ -181,7 +200,7 @@ function createPersistence({
       // queue.json 里的 downloading 再迁一次。有迁移就立刻写回。
       if (migrated) persistQueue({ immediate: true });
     } catch (e) {
-      logger.warn('队列加载失败:', e.message);
+      logger.warn('队列加载失败:', e instanceof Error ? e.message : e);
     }
   }
 

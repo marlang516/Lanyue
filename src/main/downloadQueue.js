@@ -68,6 +68,17 @@ const songTaskModule = require('./downloadQueue/songTask');
 
 /** 单曲最大尝试次数默认值（含首次）——用户可用 prefs.maxAttempts（1..5）覆盖 */
 const MAX_RETRY = 2;
+
+/**
+ * @typedef {import('./downloadQueue/songTask').SongTaskEntry} SongTaskEntry
+ * @typedef {import('./downloadQueue/songTask').UrlInfo} UrlInfo
+ * @typedef {import('./downloadQueue/songTask').PolicyResult} PolicyResult
+ * @typedef {{
+ *   downloadFileWithRetry: typeof import('../utils/downloader').downloadFileWithRetry,
+ *   embedId3Tags: typeof import('../utils/downloader').embedId3Tags,
+ *   cancelDownload?: typeof import('../utils/downloader').cancelDownload,
+ * }} Downloader
+ */
 // 注：RETRY_BACKOFF_MS 随重试退避定时器迁至 downloadQueue/scheduler.js（步骤 4）。
 // 注：MAX_DONE_RETAINED / STALE_PENDING_MS / PERSIST_DEBOUNCE_MS / QUEUE_STATUSES /
 // MAX_RESTORED_TASKS 随持久化职责迁至 downloadQueue/persist.js（ADR 0003 §5 步骤 2），
@@ -88,13 +99,13 @@ const MAX_RETRY = 2;
  * 非法迁移会抛错：那不是运行时输入问题，而是调用顺序写错了（例如忘了把
  * 退避期的 pending 拉回 downloading），应当炸在测试里而不是悄悄写出脏状态。
  *
- * @param {Object} song 队列条目
+ * @param {SongTaskEntry} song 队列条目
  * @param {string} to 目标状态
  * @param {string} [reason] 迁移原因（出错/审计时可读）
  */
 function applyStatus(song, to, reason) {
   statemachine.transition(song, to, reason);
-  delete song._lastTransition;
+  delete /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (song))._lastTransition;
 }
 
 /**
@@ -120,20 +131,37 @@ function applyStatus(song, to, reason) {
 /**
  * 创建下载队列引擎。
  *
- * @param {Object} deps
- * @param {() => (string|null)} deps.userDataDir  用户数据目录（惰性，app ready 后才有值）
- * @param {ProgressPort} deps.progress 队列/进度/错误事件推送（实现侧负责 IPC 与 UI 副作用）
- * @param {(song:Object, quality:string) => Promise<Object>} deps.getDownloadUrlSmart 智能取流（含换源）
- * @param {(id:string, source:string, title:string, artist:string) => Promise<{lrc:string}>} deps.getLyrics
- * @param {NotifyPort} [deps.notify] 桌面通知能力（缺省为 no-op）
- * @param {Object} [deps.history] 下载历史模块（默认 utils/history；注入便于单测）
- * @param {Object} [deps.fsa] 异步文件工具（默认 utils/fsAsync）
- * @param {Object} [deps.downloader] 下载器（默认 utils/downloader），需含 downloadFileWithRetry / embedId3Tags
- * @param {(dir:string) => boolean} [deps.isSaveDirAllowed] C1: 渲染层传入 saveDir 的沙箱校验（默认不限制，单测用）
- * @param {() => string} [deps.getDefaultDownloadDir] 未设 prefs.saveDir 时的默认下载目录
- * @param {Function} [deps.getPolicyFacts] already_have 规则的本地曲库判据（缺省则该规则不命中）
- *   （必须与 get-default-dir 展示给 UI 的值同源；缺省回落 userData，仅单测路径）
- * @returns {Object} 引擎实例
+ * @param {{
+ *   userDataDir: () => (string|null),
+ *   progress: ProgressPort,
+ *   getDownloadUrlSmart: (song: SongTaskEntry, quality: string) => Promise<UrlInfo>,
+ *   getLyrics: (id: string|number|undefined, source: string|undefined, title: string|undefined, artist: string|undefined) => Promise<{lrc: string}>,
+ *   isSaveDirAllowed?: (dir: string) => boolean,
+ *   getDefaultDownloadDir?: () => string,
+ *   notify?: NotifyPort,
+ *   history?: { add: (entry: Record<string, unknown>) => void },
+ *   fsa?: { statOrNull: (p: string) => Promise<{size: number}|null>, exists: (p: string) => Promise<boolean> },
+ *   downloader?: Downloader,
+ *   getPolicyFacts?: (song: SongTaskEntry) => Promise<Record<string, unknown>> | Record<string, unknown>,
+ * }} deps
+ * @returns {{
+ *   getQueue: () => Object[],
+ *   getActiveCount: () => number,
+ *   persistQueue: (opts?: {immediate?: boolean}) => void,
+ *   loadPersistedQueue: () => Promise<void>,
+ *   resumeRestoredQueue: () => number,
+ *   processQueue: () => Promise<void>,
+ *   requestCancel: (taskId: string) => boolean,
+ *   setPaused: (v: boolean) => void,
+ *   isPaused: () => boolean,
+ *   sanitizeFilename: (s: string) => string,
+ *   sanitizeRestoredTask: (raw: unknown) => import('./downloadQueue/persist').QueueTask|null,
+ *   dispose: () => void,
+ *   MAX_DONE_RETAINED: number,
+ *   MAX_RETRY: number,
+ *   MAX_RESTORED_TASKS: number,
+ *   getMaxAttempts: () => number,
+ * }} 引擎实例
  */
 function createDownloadQueueEngine({
   userDataDir,
@@ -147,7 +175,7 @@ function createDownloadQueueEngine({
   fsa = fsaDefault,
   downloader = downloaderDefault,
   getPolicyFacts,
-} = /** @type {any} */ ({})) {
+}) {
   if (typeof userDataDir !== 'function') throw new Error('[DownloadQueue] 必须注入 userDataDir');
   if (!progress) throw new Error('[DownloadQueue] 必须注入 progress');
   if (typeof getDownloadUrlSmart !== 'function') throw new Error('[DownloadQueue] 必须注入 getDownloadUrlSmart');
@@ -160,7 +188,7 @@ function createDownloadQueueEngine({
   // **同一引用**，不得复制、不得重新赋值。store 每引擎一份，保证测试同进程多实例
   // 之间队列互不串扰。
   const store = storeModule.createStore();
-  const downloadQueue = store.getQueue();
+  const downloadQueue = /** @type {import('./downloadQueue/persist').QueueTask[]} */ (store.getQueue());
   // 事件侧状态（速度采样 / 进度节流时钟）全部归 downloadQueue/events.js：
   // 本文件不再持有 speedStates、lastAt 或任何合并 timer（禁止第二份节流状态）。
   // 调度状态（并发计数 / 重排定时器 / 重入标志 / 暂停标志）全部归
@@ -199,6 +227,8 @@ function createDownloadQueueEngine({
    * simply does not match (prefer not acting over acting wrongly); other rules still apply.
    *
    * prefs read failure degrades to "no rules": one bad rule must never stall the queue.
+   * @param {SongTaskEntry} song
+   * @returns {Promise<PolicyResult>}
    */
   async function evaluatePolicy(song) {
     const keep = { action: 'keep', quality: normalizeQuality(song.quality), ruleId: null, reason: '' };
@@ -206,18 +236,19 @@ function createDownloadQueueEngine({
     try {
       rules = prefs.get('qualityPolicyRules');
     } catch (e) {
-      logger.warn('[qualityPolicy] read rules failed, treat as none:', e && e.message);
+      logger.warn('[qualityPolicy] read rules failed, treat as none:', e instanceof Error ? e.message : e);
       return keep;
     }
     if (!rules) return keep;
 
+    /** @type {Record<string, unknown>} */
     let facts = {};
     if (typeof getPolicyFacts === 'function') {
       try {
         facts = (await getPolicyFacts(song)) || {};
       } catch (e) {
         // fact-source failure is not a rule failure: only already_have opts out this run
-        logger.warn('[qualityPolicy] read local facts failed, that rule opts out:', e && e.message);
+        logger.warn('[qualityPolicy] read local facts failed, that rule opts out:', e instanceof Error ? e.message : e);
         facts = {};
       }
     }
@@ -288,7 +319,7 @@ function createDownloadQueueEngine({
     readPrefs: (key) => prefs.get(key),
     cancelDownload: (taskId) => {
       if (typeof downloader.cancelDownload === 'function') {
-        try { downloader.cancelDownload(String(taskId)); } catch (e) { logger.warn('[requestCancel]', e.message); }
+        try { downloader.cancelDownload(String(taskId)); } catch (e) { logger.warn('[requestCancel]', e instanceof Error ? e.message : e); }
       }
     },
     logger,
@@ -336,13 +367,17 @@ function createDownloadQueueEngine({
   /**
    * 取消任务（协作式）：下载中置标记 + 打断在途请求；重试等待期（status=pending
    * 但 _processing=true，协程在退避 await 中）只置标记，协程在下一轮循环顶退出。
+   * @param {string} taskId
    * @returns {boolean} 是否命中一个在途任务
    */
   function requestCancel(taskId) {
     return scheduler.requestCancel(taskId);
   }
 
-  /** 暂停/继续调度：暂停只挡新任务启动；恢复时立即重新调度 */
+  /**
+   * 暂停/继续调度：暂停只挡新任务启动；恢复时立即重新调度
+   * @param {boolean} v
+   */
   function setPaused(v) {
     scheduler.setPaused(v);
   }

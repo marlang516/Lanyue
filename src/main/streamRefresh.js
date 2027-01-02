@@ -41,7 +41,7 @@ function makeStreamRefresh(desc, quality) {
     try {
       r = await api.getDownloadUrl(id, source, quality || 'standard');
     } catch (e) {
-      logger.warn('[stream] 同源重取失败:', (e && e.message) || e);
+      logger.warn('[stream] 同源重取失败:', e instanceof Error ? e.message : e);
       return null;
     }
     if (!r || !r.url) return null;

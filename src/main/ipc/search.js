@@ -17,11 +17,14 @@
 const { handle } = require('./register');
 
 /**
- * @param {Object} deps
- * @param {Object} deps.domain - 搜索域业务函数集合（来自 domain/index.js）
- * @param {Object} deps.infra  - 搜索域基础设施适配器（来自 infra/createInfra()）
+ * @typedef {typeof import('./search/domain')} SearchDomain
+ * @typedef {{ api: typeof import('./search/infra/api'), cookie: typeof import('./search/infra/cookie'), logger: typeof import('./search/infra/logger') }} SearchInfra
  */
-function register(deps = /** @type {any} */ ({})) {
+
+/**
+ * @param {{ domain?: SearchDomain, infra?: SearchInfra }} [deps]
+ */
+function register(deps = {}) {
   const { domain, infra } = deps;
 
   // 注册期 fail-fast：缺失必填依赖立即抛错，避免拖到首个 IPC 调用才暴露
@@ -31,6 +34,7 @@ function register(deps = /** @type {any} */ ({})) {
   if (!infra || typeof infra !== 'object') {
     throw new Error('[ipc/search] 必须注入 infra');
   }
+  /** @type {readonly (keyof SearchDomain)[]} */
   const requiredDomain = [
     'searchMusic',
     'getLyrics',
@@ -69,7 +73,7 @@ function register(deps = /** @type {any} */ ({})) {
         opts: { loggedIn: cookie.getLoggedInSources() },
       });
     } catch (e) {
-      return { error: e.message, songs: [] };
+      return { error: e instanceof Error ? e.message : String(e), songs: [] };
     }
   });
 
@@ -78,8 +82,9 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await api.getLyrics(id, source, title, artist);
     } catch (e) {
-      logger.warn('获取歌词失败:', e.message || e);
-      return { lrc: '', error: e.message || e };
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取歌词失败:', msg);
+      return { lrc: '', error: msg };
     }
   });
 
@@ -88,8 +93,9 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getHomeRecommendations({ api });
     } catch (e) {
-      logger.warn('获取推荐内容失败:', e.message);
-      return { netease: { tops: [], playlists: [] }, qq: { playlists: [] }, error: e.message };
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取推荐内容失败:', msg);
+      return { netease: { tops: [], playlists: [] }, qq: { playlists: [] }, error: msg };
     }
   });
 
@@ -97,7 +103,7 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getHomeSection({ api, section });
     } catch (e) {
-      return { ok: false, section, data: [], error: e.message || String(e) };
+      return { ok: false, section, data: [], error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -106,7 +112,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getPlaylistSongs({ api, platform, id, limit });
     } catch (e) {
-      logger.warn('获取歌单歌曲失败:', e.message);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取歌单歌曲失败:', msg);
       return [];
     }
   });
@@ -115,7 +122,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getAlbumSongs({ api, platform, albumMid, limit });
     } catch (e) {
-      logger.warn('获取专辑歌曲失败:', e.message);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取专辑歌曲失败:', msg);
       return [];
     }
   });
@@ -125,7 +133,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.searchSinger({ api, keyword, source, page });
     } catch (e) {
-      logger.warn('搜索歌手失败:', e.message);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('搜索歌手失败:', msg);
       return { singers: [], total: 0 };
     }
   });
@@ -134,7 +143,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getSingerSongs({ api, singerMid, limit, platform });
     } catch (e) {
-      logger.warn('获取歌手歌曲失败:', e.message);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取歌手歌曲失败:', msg);
       return [];
     }
   });
@@ -143,7 +153,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getSingerAlbums({ api, singerMid, source, pageNo, pageSize });
     } catch (e) {
-      logger.warn('获取歌手专辑失败:', e.message);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取歌手专辑失败:', msg);
       return { albums: [], total: 0 };
     }
   });
@@ -153,7 +164,7 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.searchAlbum({ api, keyword, source, page });
     } catch (e) {
-      return { albums: [], total: 0, error: e.message };
+      return { albums: [], total: 0, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -162,8 +173,9 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.getSongByLink({ api, text: String(text || '') });
     } catch (e) {
-      logger.warn('链接识别失败:', e.message || e);
-      return { matched: false, error: e.message || e };
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('链接识别失败:', msg);
+      return { matched: false, error: msg };
     }
   });
 
@@ -175,7 +187,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return domain.getPlatforms({ api });
     } catch (e) {
-      logger.warn('获取平台清单失败:', e.message || e);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('获取平台清单失败:', msg);
       return [];
     }
   });
@@ -196,7 +209,8 @@ function register(deps = /** @type {any} */ ({})) {
     try {
       return await domain.probeSources({ api, logger });
     } catch (e) {
-      logger.warn('探测源失败:', e.message || e);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('探测源失败:', msg);
       return { probes: [], health: {} };
     }
   });

@@ -19,6 +19,7 @@ function register() {
   // 脱敏显示所有 Cookie
   handle('get-cookies', () => {
     const all = cookieStore.getAll();
+    /** @type {Record<string, string>} */
     const masked = {};
     for (const [k, v] of Object.entries(all)) {
       masked[k] = v ? v.substring(0, 30) + (v.length > 30 ? '...' : '') : '';
@@ -61,16 +62,17 @@ function register() {
     try {
       return await api.verifyCookie(platform, cookie);
     } catch (e) {
-      return { valid: false, error: e.message };
+      return { valid: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
   // 渲染层回包必须剔除凭据：Cookie 只留在主进程（加密落盘 + api.updateCookie），
   // 渲染层没有任何使用场景。open-login-window 的返回值会经 preload 进 contextBridge，
   // 把 cookie/cookies 带出去等于把三平台账号凭据交给渲染层。
+  /** @param {unknown} result @returns {Record<string, unknown>} */
   function publicLoginResult(result) {
-    if (!result || typeof result !== 'object') return result;
-    const { cookie, cookies, ...rest } = result;
+    if (!result || typeof result !== 'object') return /** @type {Record<string, unknown>} */ (result);
+    const { cookie, cookies, ...rest } = /** @type {Record<string, unknown>} */ (result);
     void cookie;
     void cookies;
     return rest;
@@ -99,7 +101,7 @@ function register() {
       }
       return publicLoginResult(result);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 }

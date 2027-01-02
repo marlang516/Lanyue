@@ -16,6 +16,18 @@ const { isAborted, throwIfAborted } = require('./abort');
 const CLOUD_SYNC_SCHEMA_VERSION = 2;
 const SYNC_STEPS = 3;
 
+/**
+ * @typedef {{
+ *   exists: boolean,
+ *   etag?: string|null,
+ *   snapshot?: Record<string, unknown>,
+ * }} SnapshotResult
+ * @typedef {{ userPlaylists: Array<{updatedAt?: unknown}>, downloadTemplates: Array<{updatedAt?: unknown}>, downloadHistory: Array<{finishedAt?: unknown}> }} SnapshotData
+ * @typedef {(config: { url: string, user?: string, pass?: string, allowInsecure?: boolean } | null | undefined) => Promise<SnapshotResult>} FetchSnapshot
+ * @typedef {(config: { url: string, user?: string, pass?: string, allowInsecure?: boolean } | null | undefined, snapshot: unknown, opts?: { etag?: string|null, ifNoneMatch?: string|boolean }) => Promise<{ ok?: boolean, conflict?: boolean }>} PushSnapshot
+ */
+
+/** @param {unknown} data @param {() => number} now @returns {Record<string, unknown>} */
 function _envelope(data, now) {
   return {
     app: 'music-downloader',
@@ -25,6 +37,10 @@ function _envelope(data, now) {
   };
 }
 
+/**
+ * @param {SnapshotResult} remote
+ * @returns {Record<string, unknown>}
+ */
 function _remoteDataOrThrow(remote) {
   if (!remote.exists) return {};
   const snap = remote.snapshot;
@@ -43,19 +59,20 @@ function _remoteDataOrThrow(remote) {
       throw new Error('远端快照版本高于当前客户端支持的版本，已中止');
     }
   }
-  return snap.data && typeof snap.data === 'object' ? snap.data : {};
+  return snap.data && typeof snap.data === 'object' ? /** @type {Record<string, unknown>} */ (snap.data) : {};
 }
 
 /**
- * @param {Object} deps
- * @param {{url:string,user?:string,pass?:string}} deps.config
- * @param {Object} deps.localData  { userPlaylists, downloadTemplates, downloadHistory }
- * @param {Function} deps.fetchSnapshot
- * @param {Function} deps.pushSnapshot
- * @param {Function} deps.applyMerged 推成功后回写本地的钩子
- * @param {Function} [deps.now]
- * @param {AbortSignal} [deps.signal] 取消信号：取消后不再推远端、不回写本地
- * @param {(update: { done?: number, total?: number }) => void} [deps.report] 进度回调
+ * @param {{
+ *   config: { url: string, user?: string, pass?: string },
+ *   localData: unknown,
+ *   fetchSnapshot: FetchSnapshot,
+ *   pushSnapshot: PushSnapshot,
+ *   applyMerged: (merged: SnapshotData) => void,
+ *   now?: () => number,
+ *   signal?: AbortSignal,
+ *   report?: (update: { done?: number, total?: number }) => void,
+ * }} deps
  */
 async function syncOnce(deps) {
   const { config, localData, fetchSnapshot, pushSnapshot, applyMerged, signal } = deps;
@@ -95,6 +112,7 @@ async function syncOnce(deps) {
 
     applyMerged(merged);
     report({ done: 3, total: SYNC_STEPS });
+    /** @type {{ success: boolean, summary: { playlists: number, templates: number, historyTotal: number }, conflictRetried?: boolean }} */
     const out = {
       success: true,
       summary: {
@@ -107,7 +125,7 @@ async function syncOnce(deps) {
     return out;
   } catch (e) {
     if (isAborted(signal)) throw e;
-    return { success: false, error: e.message };
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

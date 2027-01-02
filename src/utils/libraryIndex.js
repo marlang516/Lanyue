@@ -137,9 +137,9 @@ async function saveIndex(index) {
 /**
  * 增量扫描：对比现有索引，只处理新增/修改的文件
  * @param {string} dirPath - 扫描目录
- * @param {(dirPath: string, onProgress?: (p: { current: number, total: number, phase: string }) => void, opts?: { signal?: AbortSignal }) => Promise<string[]>} scanDirectory - 扫描目录函数
+ * @param {Function} scanDirectory - 扫描目录函数（入参与 onProgress 由 utils/localLibrary 定义，进度字段与下方 onProgress 兼容）
  * @param {(filePath: string) => Promise<IndexSong>} readAudioMetadata - 读取元数据函数
- * @param {(p: { current: number, total: number, phase: string }) => void} [onProgress] - 进度回调
+ * @param {(p: { current?: number, total?: number, phase?: string, scanned?: number, currentDir?: string, done?: boolean }) => void} [onProgress] - 进度回调
  * @param {{ signal?: AbortSignal }} [opts] - signal 取消后立即中止，且不落盘半成品索引
  * @returns {Promise<{ songs: IndexSong[], added: number, removed: number, updated: number }>}
  */

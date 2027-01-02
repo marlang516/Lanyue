@@ -9,15 +9,19 @@
 const fs = require('fs');
 
 /**
- * @param {Object} deps
- * @param {(dir: string|null) => void} deps.emit 变动（防抖后）回调
- * @param {number} [deps.debounceMs] 防抖窗口，默认 1200ms
- * @param {Function} [deps.watch] fs.watch 替身（测试注入）
- * @param {Object} [deps.logger]
+ * @param {{
+ *   emit: (dir: string|null) => void,
+ *   debounceMs?: number,
+ *   watch?: typeof import('fs').watch,
+ *   logger?: { warn: (...args: unknown[]) => void },
+ * }} deps
  */
 function createLibraryWatcher({ emit, debounceMs = 1200, watch = fs.watch, logger }) {
+  /** @type {import('fs').FSWatcher|null} */
   let _watcher = null;
+  /** @type {string|null} */
   let _dir = null;
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let _timer = null;
 
   function _clear() {
@@ -37,6 +41,7 @@ function createLibraryWatcher({ emit, debounceMs = 1200, watch = fs.watch, logge
   }
 
   /** 武装（或切换）监听目录；传空则停止监听 */
+  /** @param {string|null} dir */
   function setDir(dir) {
     if (!dir) { stop(); return; }
     if (_dir === dir && _watcher) return;
@@ -50,12 +55,12 @@ function createLibraryWatcher({ emit, debounceMs = 1200, watch = fs.watch, logge
         _watcher = watch(dir, _onChange);
       }
       _watcher.on('error', (err) => {
-        if (logger) logger.warn('[libraryWatcher] 监听出错，已停止:', err && err.message);
+        if (logger) logger.warn('[libraryWatcher] 监听出错，已停止:', err instanceof Error ? err.message : err);
         _clear(); // 如目录被删除：watcher 失效即停，下次扫描成功会重新武装
         _dir = null;
       });
     } catch (e) {
-      if (logger) logger.warn('[libraryWatcher] 无法监听目录:', e && e.message);
+      if (logger) logger.warn('[libraryWatcher] 无法监听目录:', e instanceof Error ? e.message : e);
       _watcher = null;
       _dir = null;
     }

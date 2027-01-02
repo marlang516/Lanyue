@@ -65,6 +65,7 @@ const openFiles = createOpenFiles({
   send: (payload) => safeSend('open-audio-files', payload),
 });
 
+/** @type {ReturnType<typeof createLibraryWatcher>|null} */
 let libraryWatcher = null;
 
 // ─── 崩溃转储（本地，不上传）──────────────────────────
@@ -94,7 +95,7 @@ try {
     );
   }
 } catch (e) {
-  logger.warn('[session] 会话标记初始化失败（仅观测缺失）:', e && e.message ? e.message : e);
+  logger.warn('[session] 会话标记初始化失败（仅观测缺失）:', e instanceof Error ? e.message : e);
 }
 
 // ─── 权限护栏：覆盖所有会话 ─────────────────────────────
@@ -140,13 +141,16 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-let mainWindow;
+/** @type {import('electron').BrowserWindow|null} */
+let mainWindow = null;
 
 // ── 下载队列引擎（Sprint C：已从本文件抽到 main/downloadQueue.js）──
 // 队列状态 / 持久化 / 并发调度 / 单曲处理（取流→落盘→ID3→歌词→历史→通知）
 // 全部归 downloadQueue.js；本文件只负责组装依赖。
+/** @type {ReturnType<typeof createDownloadQueueEngine>|null} */
 let downloadQueueEngine = null;
 /** 队列引用：引擎创建后与其内部数组同一引用，供 context / IPC 消费 */
+/** @type {Object[]} */
 let downloadQueue = [];
 
 // ── 下载域 ProgressPort 实现（M1.1-B）──────────────────────────────
@@ -157,16 +161,19 @@ let downloadQueue = [];
 // 注意：taskbarProgress 的刷新仍由 context.safeSend 承担（M1.1-B 不迁移），
 // 这里绝不重复调 taskbarProgress.refresh，否则会双刷。
 const downloadProgressPort = {
+  /** @param {readonly Object[]} [rows] */
   emitQueueUpdated(rows) {
     // 同步转发：rows 是队列活引用，与改造前的 safeSend('queue-updated') 语义一致。
     safeSend('queue-updated', rows || (downloadQueueEngine ? downloadQueueEngine.getQueue() : downloadQueue));
     // 对应 onQueueChanged：队列变更时同步托盘菜单（下载数量/进度展示）。
     try { trayMod.updateTrayMenu(); } catch (_e) { /* 托盘未就绪可忽略 */ }
   },
+  /** @param {string} taskId @param {Object} payload */
   emitProgress(taskId, payload) {
     // 引擎已完成 120ms 节流，但 100% 必发；实现不得再做时间窗合并
     safeSend('download-progress', payload);
   },
+  /** @param {string} taskId @param {Object} payload */
   emitError(taskId, payload) {
     safeSend('download-error', payload);
   },
@@ -266,7 +273,7 @@ app.whenReady().then(async () => {
       hostVersion: app.getVersion(),
     });
   } catch (e) {
-    logger.warn('[main] 用户音源初始化失败:', (e && e.message) || e);
+    logger.warn('[main] 用户音源初始化失败:', e instanceof Error ? e.message : e);
   }
 
   // 启用日志落盘（P3-1）：生产环境控制台只留 error，而 155 处 logger.warn
@@ -275,7 +282,7 @@ app.whenReady().then(async () => {
   try {
     logger.initLogFile(path.join(app.getPath('userData'), 'logs', 'main.log'));
   } catch (e) {
-    logger.warn('[main] 日志落盘初始化失败:', e.message);
+    logger.warn('[main] 日志落盘初始化失败:', e instanceof Error ? e.message : e);
   }
 
   // C1: seed 目录授权注册表 —— prefs 里的目录键是历史会话经原生选器
@@ -300,6 +307,7 @@ app.whenReady().then(async () => {
   // shell）只允许出现在装配层，引擎只认 ProgressPort / NotifyPort。
   // 实例在模块级声明（downloadProgressPort），队列 IPC 域复用同一实例。
   const downloadNotifyPort = {
+    /** @param {{ title?: string, artist?: string }} song @param {string} savePath */
     downloadDone(song, savePath) {
       const n = new Notification({
         title: '下载完成',
@@ -311,6 +319,7 @@ app.whenReady().then(async () => {
       });
       n.show();
     },
+    /** @param {string} filePath */
     showInFolder(filePath) {
       shell.showItemInFolder(filePath);
     },
@@ -322,8 +331,8 @@ app.whenReady().then(async () => {
     // 「打开文件夹」看到的和文件真实落点是两个目录
     getDefaultDownloadDir: () => defaultDownloadDir(app.getPath('music')),
     progress: downloadProgressPort,
-    getDownloadUrlSmart,
-    getLyrics,
+    getDownloadUrlSmart: /** @type {Parameters<typeof createDownloadQueueEngine>[0]['getDownloadUrlSmart']} */ (/** @type {unknown} */ (getDownloadUrlSmart)),
+    getLyrics: /** @type {Parameters<typeof createDownloadQueueEngine>[0]['getLyrics']} */ (/** @type {unknown} */ (getLyrics)),
     // C1: 渲染层传入的 saveDir 必须在用户批准目录内，否则回落默认目录
     isSaveDirAllowed: (p) => approvedDirs.isApprovedDir(p),
     // 3-C: already_have 规则的判据来源（本地曲库索引）。取数失败已在模块内降级，
@@ -342,7 +351,7 @@ app.whenReady().then(async () => {
   try {
     await fsa.ensureDir(defaultDir); // mkdir recursive 本身幂等，无需先探测
   } catch (e) {
-    logger.warn('[main] 默认下载目录不可用，回落系统音乐目录:', e.message);
+    logger.warn('[main] 默认下载目录不可用，回落系统音乐目录:', e instanceof Error ? e.message : e);
     try { await fsa.ensureDir(defaultDownloadDir(app.getPath('music'))); } catch (_e2) {
       /* 回落也失败就跳过：下载时会再报错，启动不被一个目录拖死 */
     }
@@ -351,7 +360,7 @@ app.whenReady().then(async () => {
   // 初始化 play_cache 目录 + 清理上次进程遗留的陈旧临时文件
   // 不 await：清理是尽力而为，不该拖慢启动
   playCache.cleanupStaleFiles(app.getPath('userData')).catch((e) => {
-    logger.warn('[playCache] 清理陈旧缓存失败:', e.message);
+    logger.warn('[playCache] 清理陈旧缓存失败:', e instanceof Error ? e.message : e);
   });
 
   // 设置在线拉歌词完成后的 renderer 通知回调
@@ -361,7 +370,7 @@ app.whenReady().then(async () => {
         safeSend('local-lrc-fetched', { filePath, lrc, source });
       }
     } catch (e) {
-      logger.warn('[online-lrc] 推送事件失败:', e.message);
+      logger.warn('[online-lrc] 推送事件失败:', e instanceof Error ? e.message : e);
     }
   });
 
@@ -369,7 +378,7 @@ app.whenReady().then(async () => {
   try {
     await downloadQueueEngine.loadPersistedQueue();
   } catch (e) {
-    logger.warn('[index] 恢复队列失败:', e.message);
+    logger.warn('[index] 恢复队列失败:', e instanceof Error ? e.message : e);
   }
 
   // 启动时恢复播放队列
@@ -379,7 +388,7 @@ app.whenReady().then(async () => {
       safeSend('play-queue-restored', saved);
     }
   } catch (e) {
-    logger.warn('[PlayQueue] 恢复播放队列失败:', e.message);
+    logger.warn('[PlayQueue] 恢复播放队列失败:', e instanceof Error ? e.message : e);
   }
 
   // 本地曲库目录监听：变动防抖后推送 local-library-changed，渲染层重走增量扫描。
@@ -412,7 +421,7 @@ app.whenReady().then(async () => {
   try {
     downloadQueueEngine.resumeRestoredQueue();
   } catch (e) {
-    logger.warn('[index] 恢复队列调度失败:', e.message);
+    logger.warn('[index] 恢复队列调度失败:', e instanceof Error ? e.message : e);
   }
 
   // 初始化自动更新（GitHub Releases）
@@ -420,18 +429,18 @@ app.whenReady().then(async () => {
     const { initUpdater } = require('./updater');
     initUpdater();
   } catch (_e) {
-    logger.warn('[Updater] init failed:', _e.message);
+    logger.warn('[Updater] init failed:', _e instanceof Error ? _e.message : _e);
   }
 
   // 契约 ↔ 注册对账：契约声明却无人注册的通道在此现形（update-* 由上面的 updater 注册）
   try { assertContractCoverage(); } catch (e) {
-    logger.warn('[ipc] 契约覆盖检查失败:', e.message);
+    logger.warn('[ipc] 契约覆盖检查失败:', e instanceof Error ? e.message : e);
   }
 
   // 定期 GC play_cache（10 分钟一次，.unref() 不阻塞进程退出）
   // cleanupExpired 是异步的：setInterval 不接收返回值，需自带 catch 防未处理拒绝
   const gcTimer = setInterval(() => {
-    playCache.cleanupExpired().catch((e) => logger.warn('[playCache] GC 失败:', e.message));
+    playCache.cleanupExpired().catch((e) => logger.warn('[playCache] GC 失败:', e instanceof Error ? e.message : e));
   }, playCache.PLAY_CACHE_GC_INTERVAL);
   if (gcTimer.unref) gcTimer.unref();
 
@@ -474,7 +483,8 @@ app.whenReady().then(async () => {
   } catch (e) {
     // 启动期任何异常都要留痕并干净退出：落盘后 exit 释放单实例锁，
     // 避免半初始化僵尸占锁，让后续启动每次都被秒拒（「主进程起不来」死循环）。
-    logger.error('[main] 启动流程异常，进程即将退出:\n' + (e && e.stack ? e.stack : String(e)));
+    const err = /** @type {{ stack?: string }|null} */ (e);
+    logger.error('[main] 启动流程异常，进程即将退出:\n' + (err && err.stack ? err.stack : String(e)));
     try { logger.flushSyncOnExit(); } catch (_e) { /* 记录失败不阻断退出 */ }
     app.exit(1);
   }
@@ -491,16 +501,16 @@ app.whenReady().then(async () => {
 function flushBeforeExit() {
   // 下载队列引擎：立即落盘待写队列 + 停定时器（防抖窗口内的最后一次变更会丢）
   try { if (downloadQueueEngine) downloadQueueEngine.dispose(); } catch (e) {
-    logger.warn('[index] 队列引擎清理失败:', e.message);
+    logger.warn('[index] 队列引擎清理失败:', e instanceof Error ? e.message : e);
   }
   try { if (libraryWatcher) libraryWatcher.stop(); } catch (_e) { /* 停止监听允许失败 */ }
   // 防抖窗口内挂起的播放队列变更立即落盘（只清定时器会把最后一次变更丢掉）
-  try { flushPlayQueueNow(); } catch (e) { logger.warn('[index] 播放队列退出冲刷失败:', e.message); }
+  try { flushPlayQueueNow(); } catch (e) { logger.warn('[index] 播放队列退出冲刷失败:', e instanceof Error ? e.message : e); }
   // 防抖定时器由 flushPlayQueueNow() 内部清理，无需在此重复
   try { clipboardWatch.stop(); } catch (_e) { /* 退出路径不再抛 */ }
   try { globalShortcuts.unregisterGlobalShortcuts(); } catch (_e) { /* 同上 */ }
-  try { prefs.flush(); } catch (e) { logger.warn('prefs.flush 失败:', e.message); }
-  try { history.flush(); } catch (e) { logger.warn('history.flush 失败:', e.message); }
+  try { prefs.flush(); } catch (e) { logger.warn('prefs.flush 失败:', e instanceof Error ? e.message : e); }
+  try { history.flush(); } catch (e) { logger.warn('history.flush 失败:', e instanceof Error ? e.message : e); }
   // 日志缓冲同步冲刷：异步写在 app.quit() 后可能来不及落盘（同上方的队列/偏好）
   try { logger.flushSyncOnExit(); } catch (_e) { /* 退出路径不再抛 */ }
 }

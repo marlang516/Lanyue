@@ -25,8 +25,17 @@ const { NONPORTABLE_PREF_KEYS, IMPORTABLE_PREF_KEYS } = require('../../shared/pr
 const fsa = require('../../utils/fsAsync');
 
 /**
+ * @typedef {{
+ *   showSaveDialog?: (options: Record<string, unknown>) => Promise<{canceled?: boolean, filePath?: string}>,
+ *   showOpenDialog?: (options: Record<string, unknown>) => Promise<{canceled?: boolean, filePaths?: string[]}>,
+ *   getUserDataDir?: () => string,
+ *   confirmInsecureHttp?: (info: {url: string, origin: string}) => Promise<boolean> | boolean,
+ * }} SyncPorts
+ */
+
+/**
  * 端口注入：由组装根（main/ipc/index.js）提供，避免本模块直取 electron。
- * @type {{ showSaveDialog?: Function, showOpenDialog?: Function, getUserDataDir?: () => string, confirmInsecureHttp?: Function }}
+ * @type {{ showSaveDialog: SyncPorts['showSaveDialog'] extends undefined ? never : (SyncPorts['showSaveDialog'] | null), showOpenDialog: (SyncPorts['showOpenDialog'] | null), getUserDataDir: (SyncPorts['getUserDataDir'] | null), confirmInsecureHttp: (SyncPorts['confirmInsecureHttp'] | null) }}
  */
 let _ports = {
   showSaveDialog: null,
@@ -44,8 +53,13 @@ let _ports = {
 // 结果每加一个设置键就漂移一次——备份里明明存着 换源排除平台/歌词逐曲覆写/倍速，
 // 导入时被静默丢弃，换机恢复完用户只看到"设置少了一半"。
 
-// 导出前挑掉不可携键；返回剔除计数，便于导出侧如实报告
+/**
+ * 导出前挑掉不可携键；返回剔除计数，便于导出侧如实报告
+ * @param {unknown} raw
+ * @returns {{ kept: Record<string, unknown>, dropped: number }}
+ */
 function pickExportablePrefs(raw) {
+  /** @type {Record<string, unknown>} */
   const kept = {};
   let dropped = 0;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { kept, dropped };
@@ -58,7 +72,12 @@ function pickExportablePrefs(raw) {
 
 // 从不可信备份里挑出可回写的 prefs 键。两道闸：白名单 + 目录键的已批准目录守卫
 // （导入不等于授予任意目录读写权，被挡下的目录键计数以便如实报告）。
+/**
+ * @param {unknown} raw
+ * @returns {{ kept: Record<string, unknown>, droppedDirs: number }}
+ */
 function pickImportablePrefs(raw) {
+  /** @type {Record<string, unknown>} */
   const kept = {};
   let droppedDirs = 0;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { kept, droppedDirs };
@@ -73,6 +92,7 @@ function pickImportablePrefs(raw) {
   return { kept, droppedDirs };
 }
 
+/** @param {SyncPorts} [options] */
 function register(options = {}) {
   const opts = options || {};
   _ports = {
@@ -122,14 +142,14 @@ function register(options = {}) {
       return { success: true, path: result.filePath };
     } catch (e) {
       logger.warn('导出失败:', e);
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
   // 导入数据
   handle('import-all-data', async () => {
     try {
-      const result = await _ports.showOpenDialog({
+      const result = await /** @type {NonNullable<SyncPorts['showOpenDialog']>} */ (_ports.showOpenDialog)({
         title: '导入揽乐数据',
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['openFile'],
@@ -249,7 +269,7 @@ function register(options = {}) {
       };
     } catch (e) {
       logger.warn('导入失败:', e);
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -329,9 +349,9 @@ async function runCloudSyncNow({ signal, report } = {}) {
     }
     let approved = false;
     try {
-      approved = await _ports.confirmInsecureHttp({ url: config.url, origin: decision.origin });
+      approved = await _ports.confirmInsecureHttp({ url: config.url, origin: /** @type {string} */ (decision.origin) });
     } catch (e) {
-      logger.warn('[cloudSync] 不安全连接确认框失败:', e && e.message);
+      logger.warn('[cloudSync] 不安全连接确认框失败:', e instanceof Error ? e.message : e);
       approved = false;
     }
     if (!approved) return { success: false, error: 'USER_DENIED_INSECURE_HTTP', denied: true };
@@ -351,6 +371,7 @@ async function runCloudSyncNow({ signal, report } = {}) {
     },
     fetchSnapshot: webdav.fetchSnapshot,
     pushSnapshot: webdav.pushSnapshot,
+    /** @param {Record<string, unknown>} merged */
     applyMerged: (merged) => {
       prefs.set('userPlaylists', merged.userPlaylists);
       prefs.set('downloadTemplates', merged.downloadTemplates);

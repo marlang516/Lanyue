@@ -7,6 +7,7 @@
 const { handle } = require('../register');
 const { isValidPath, isInAllowedDir } = require('./sandbox');
 
+/** @param {{ lyrics: ReturnType<typeof import('./domain/lyrics')> }} deps */
 function register(deps) {
   const { lyrics } = deps;
 
@@ -18,7 +19,7 @@ function register(deps) {
       if (!isInAllowedDir(filePath)) return { lrc: '', error: '路径不可访问' };
       return await lyrics.readLocalLrc(filePath);
     } catch (e) {
-      return { lrc: '', error: e.message, source: '' };
+      return { lrc: '', error: e instanceof Error ? e.message : String(e), source: '' };
     }
   });
 
@@ -28,7 +29,7 @@ function register(deps) {
       if (!isValidPath(filePath) || !isInAllowedDir(filePath)) return { success: false, error: '路径不可访问' };
       return await lyrics.writeLocalLrc(filePath, lrc);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 

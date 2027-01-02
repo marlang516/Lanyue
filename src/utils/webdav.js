@@ -26,6 +26,27 @@ const { resolveUserEndpointSafe, isForbiddenEndpointIP, isLoopbackHost, makePinn
 const REQUEST_TIMEOUT_MS = 15000;
 
 /**
+ * @typedef {{
+ *   url: string,
+ *   user?: string,
+ *   pass?: string,
+ *   allowInsecure?: boolean,
+ * }} WebdavConfig
+ * @typedef {{
+ *   method: string,
+ *   url: string,
+ *   headers: Record<string, string>,
+ *   body?: string,
+ * }} TransportRequest
+ * @typedef {{
+ *   status: number,
+ *   headers: Record<string, string | undefined>,
+ *   body: string,
+ * }} TransportResponse
+ * @typedef {(req: TransportRequest) => Promise<TransportResponse>} Transport
+ */
+
+/**
  * 响应体上限（字节）。快照是歌单/模板/历史的 JSON，正常规模在百 KB 量级，
  * 16MB 已留两个数量级余量。超限即断流报错，不做「截断后照样解析」——
  * 半截 JSON 解析失败的错误信息会掩盖真正的病因（服务端在灌垃圾）。
@@ -84,10 +105,12 @@ function _assertHttpUrl(url, opts = {}) {
 }
 
 /** 本次请求是否会带 Authorization：有用户名即会（见 _authHeaders） */
+/** @param {WebdavConfig | null | undefined} cfg @returns {boolean} */
 function _hasCredentials(cfg) {
   return !!(cfg && cfg.user);
 }
 
+/** @param {TransportRequest} req @returns {Promise<TransportResponse>} */
 async function defaultTransport({ method, url, headers, body }) {
   // 语法 / 协议 / userinfo / 字面量元数据 IP 快检（明文凭据闸在 fetch/push 入口带 opts 跑）
   _assertHttpUrl(url);
@@ -101,13 +124,16 @@ async function defaultTransport({ method, url, headers, body }) {
     });
   }
   const u = guard.url;
+  if (!u) throw new Error('同步地址无法解析');
   const pinnedIps = guard.ips;
   return new Promise((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http;
+    /** @type {Record<string, string>} */
     const finalHeaders = { ...headers };
     if (body != null && finalHeaders['Content-Length'] == null) {
       finalHeaders['Content-Length'] = String(Buffer.byteLength(body));
     }
+    /** @type {import('http').RequestOptions & { lookup?: unknown }} */
     const reqOptions = {
       hostname: u.hostname,
       port: u.port || (u.protocol === 'https:' ? 443 : 80),
@@ -128,6 +154,7 @@ async function defaultTransport({ method, url, headers, body }) {
         ));
         return;
       }
+      /** @type {Buffer[]} */
       const chunks = [];
       let total = 0;
       let aborted = false;
@@ -149,8 +176,8 @@ async function defaultTransport({ method, url, headers, body }) {
       res.on('end', () => {
         if (aborted) return;
         resolve({
-          status: res.statusCode,
-          headers: res.headers,
+          status: res.statusCode || 0,
+          headers: /** @type {Record<string, string | undefined>} */ (res.headers),
           body: Buffer.concat(chunks).toString('utf8'),
         });
       });
@@ -163,7 +190,9 @@ async function defaultTransport({ method, url, headers, body }) {
   });
 }
 
+/** @param {WebdavConfig | null | undefined} cfg @returns {Record<string, string>} */
 function _authHeaders(cfg) {
+  /** @type {Record<string, string>} */
   const headers = { Accept: 'application/json' };
   if (cfg && cfg.user) {
     const raw = `${cfg.user}:${cfg.pass || ''}`;
@@ -174,11 +203,14 @@ function _authHeaders(cfg) {
 
 /**
  * 拉取远端快照
- * @returns {Promise<{exists:false} | {exists:true, etag:string|null, snapshot:Object}>}
+ * @param {WebdavConfig | null | undefined} cfg
+ * @param {{ transport?: Transport }} [opts]
+ * @returns {Promise<{exists:false} | {exists:true, etag:string|null, snapshot:Record<string, unknown>}>}
  */
 async function fetchSnapshot(cfg, opts = {}) {
   const transport = opts.transport || defaultTransport;
-  _assertHttpUrl(cfg && cfg.url, {
+  if (!cfg || !cfg.url) throw new Error('缺少同步 URL（需在设置中填写完整的 WebDAV 文件地址）');
+  _assertHttpUrl(cfg.url, {
     credentials: _hasCredentials(cfg),
     allowInsecure: !!(cfg && cfg.allowInsecure),
   });
@@ -207,14 +239,19 @@ async function fetchSnapshot(cfg, opts = {}) {
 
 /**
  * 回写远端快照
+ * @param {WebdavConfig | null | undefined} cfg
+ * @param {unknown} snapshot
+ * @param {{ transport?: Transport, etag?: string|null, ifNoneMatch?: string|boolean }} [opts]
  * @returns {Promise<{ok:true} | {ok:false, conflict:true}>}
  */
 async function pushSnapshot(cfg, snapshot, opts = {}) {
   const transport = opts.transport || defaultTransport;
-  _assertHttpUrl(cfg && cfg.url, {
+  if (!cfg || !cfg.url) throw new Error('缺少同步 URL（需在设置中填写完整的 WebDAV 文件地址）');
+  _assertHttpUrl(cfg.url, {
     credentials: _hasCredentials(cfg),
     allowInsecure: !!(cfg && cfg.allowInsecure),
   });
+  /** @type {Record<string, string>} */
   const headers = { ..._authHeaders(cfg), 'Content-Type': 'application/json' };
   if (opts.etag) headers['If-Match'] = opts.etag;
   else if (opts.ifNoneMatch) headers['If-None-Match'] = '*';

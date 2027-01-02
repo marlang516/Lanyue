@@ -34,8 +34,10 @@ function register() {
     // 初始值是 undefined 而非 null：service 层 resolve() 的第三参默认值
     // `options = {}` 只对 undefined 生效 —— 传 null 会让
     // `options.allowToggleSource` 直接抛 TypeError。
-    let options = undefined;
+    /** @type {Record<string, unknown> | undefined} */
+    let options;
     if (rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions)) {
+      /** @type {Record<string, unknown>} */
       const cleaned = {};
       if (typeof rawOptions.allowToggleSource === 'boolean') {
         cleaned.allowToggleSource = rawOptions.allowToggleSource;
@@ -60,8 +62,9 @@ function register() {
     try {
       return await api.getDownloadUrlSmart(song, quality, options);
     } catch (e) {
-      logger.warn('智能取流失败:', e.message || e);
-      return fail(ERROR_CODES.INTERNAL_ERROR, e.message || e);
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn('智能取流失败:', msg);
+      return fail(ERROR_CODES.INTERNAL_ERROR, msg);
     }
   });
 

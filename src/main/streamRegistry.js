@@ -39,7 +39,19 @@ const REFRESH_LIMIT = 1;
  */
 const REFRESH_WINDOW_MS = 30 * 60 * 1000;
 
-const _entries = new Map(); // key -> { url, referer, at, refresh, refreshCount }
+/**
+ * @typedef {Object} StreamEntry
+ * @property {string} url
+ * @property {string} referer
+ * @property {number} at
+ * @property {number} lastUsed
+ * @property {number} usedCount
+ * @property {{ok?:boolean, url?:URL, ips?:string[], reason?:string}|null} check
+ * @property {(() => Promise<{url:string, referer?:string}|null>)|null} refresh
+ * @property {number} refreshCount
+ */
+/** @type {Map<string, StreamEntry>} */
+const _entries = new Map();
 const STREAM_SCHEME = 'lanyue-stream';
 
 /** key 用随机数：可枚举的顺序 id 会让「第几首歌」这种信息跟着流出去 */
@@ -52,7 +64,7 @@ function makeKey() {
  *
  * @param {string} url 上游直链（只进内存，绝不编进 scheme URL）
  * @param {string} [referer] 取流时的 Referer
- * @param {() => Promise<{url:string, referer?:string}|null>} [refresh]
+ * @param {(() => Promise<{url:string, referer?:string}|null>) | null} [refresh]
  *        同源重取回调：签名 URL 403 时由主进程调用，拿一条新的上游 URL。
  *        缺省表示这条流没有重取能力（本地 file:// 或旧调用方），
  *        403 时如实失败，不做别的动作。
@@ -67,7 +79,7 @@ function makeKey() {
  *        等价；而固定住 IP 反而更抗 DNS rebinding（域名后续被改指内网也不影响，
  *        因为我们根本不再重新解析）。真正会改变上游 URL 的只有 refresh 回调，
  *        那条路径在 streamProtocol 里会独立重新校验。
- * @returns {string} 放进 audio.src 的 scheme URL
+ * @returns {string|null} 放进 audio.src 的 scheme URL
  */
 function registerStream(url, referer, refresh, check) {
   if (!url) return null;
@@ -114,7 +126,8 @@ function registerStream(url, referer, refresh, check) {
     let victimKey = null;
     let victimUsed = Infinity;
     for (const k of candidates) {
-      const used = Number(_entries.get(k).lastUsed) || 0;
+      const v = _entries.get(k);
+      const used = Number(v && v.lastUsed) || 0;
       if (used < victimUsed) { victimUsed = used; victimKey = k; }
     }
     if (victimKey != null) _entries.delete(victimKey);
@@ -142,12 +155,14 @@ function registerStream(url, referer, refresh, check) {
  * 测试用理想输入，于是永远绿。`?query` / `#hash` 一并截掉：key 只由 makeKey
  * 生成（`k` + 时间戳 + 随机串），不可能含这三者，截断不会误伤。
  */
+/** @param {unknown} schemeUrl */
 function normalizeKey(schemeUrl) {
   return String(schemeUrl || '')
     .replace(/^[a-z-]+:\/\//i, '')
     .replace(/[/?#].*$/, '');
 }
 
+/** @param {unknown} schemeUrl @returns {StreamEntry|null} */
 function resolveStream(schemeUrl) {
   const key = normalizeKey(schemeUrl);
   const entry = _entries.get(key) || null;
@@ -166,8 +181,9 @@ function resolveStream(schemeUrl) {
  * 还没用掉重取额度（防无限重取）、条目还够新（见 REFRESH_WINDOW_MS）。
  * `at` 就是为此而存在 —— 它此前写入后无人读取。
  *
- * @param {object|null} entry resolveStream 的返回值
+ * @param {StreamEntry|null} entry resolveStream 的返回值
  * @param {number} [now] 便于测试注入时刻
+ * @returns {boolean}
  */
 function canRefreshStream(entry, now = Date.now()) {
   if (!entry || typeof entry.refresh !== 'function') return false;
@@ -178,7 +194,12 @@ function canRefreshStream(entry, now = Date.now()) {
   return true;
 }
 
-/** 重取成功后调用：占用一次额度，并换上新 URL（旧的已确认失效） */
+/**
+ * 重取成功后调用：占用一次额度，并换上新 URL（旧的已确认失效）
+ * @param {StreamEntry|null} entry
+ * @param {{url?:string|URL, referer?:string}|null} next
+ * @returns {StreamEntry|null}
+ */
 function markStreamRefreshed(entry, next) {
   if (!entry) return entry;
   entry.refreshCount = (Number(entry.refreshCount) || 0) + 1;

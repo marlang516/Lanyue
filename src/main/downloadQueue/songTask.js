@@ -72,7 +72,7 @@ const { transportCode } = require('../../shared/netClass');
  * @property {unknown} [error]
  * @property {string|null} [errorCode]
  * @property {string} [skipReason]
- * @property {string} [skipRule]
+ * @property {string|null} [skipRule]
  * @property {string} [demoteReason]
  * @property {boolean} [forceRedownload]
  * @property {boolean} [_processing]
@@ -84,7 +84,7 @@ const { transportCode } = require('../../shared/netClass');
  * @typedef {Object} PolicyResult
  * @property {string} action
  * @property {string} [reason]
- * @property {string} [ruleId]
+ * @property {string|null} [ruleId]
  * @property {string} [quality]
  */
 
@@ -155,7 +155,7 @@ function cancelledError() {
  * @param {() => SongTaskEntry[]} deps.getQueue 队列**活数组引用**（只读，用于判断「已被移出队列」）
  * @param {(song: SongTaskEntry, to: string, reason?: string) => void} deps.transition 状态迁移唯一出口
  * @param {(immediate?: boolean) => void} deps.notify 队列变更出口（推送 → 落盘）
- * @param {{makeOnProgress: (song: SongTaskEntry, token: string) => (...args: unknown[]) => void, forget: (taskId: string|undefined) => void, emitError: (id: string|number|undefined, payload: {id: string|number|undefined, title: string|undefined, artist: string|undefined, error: string, fatal: boolean}) => void}} deps.events 事件实例（makeOnProgress / forget / emitError）
+ * @param {{makeOnProgress: (song: SongTaskEntry, token: string) => ((pct: number, bytes?: {receivedBytes?: number, totalBytes?: number}) => void), forget: (taskId: string|undefined) => void, emitError: (id: string|number|undefined, payload: {id: string|number|undefined, title: string|undefined, artist: string|undefined, error: string, fatal: boolean}) => void}} deps.events 事件实例（makeOnProgress / forget / emitError）
  * @param {{ downloadDone: (song: SongTaskEntry, savePath: string) => void }} deps.notification 桌面通知端口
  * @param {(key: string) => any} deps.readPrefs 读偏好（注入 prefs.get，便于单测）
  * @param {() => number} deps.getMaxAttempts 逐曲快照最大尝试次数（1..5，含首次）
@@ -167,8 +167,8 @@ function cancelledError() {
  * @param {() => (string|null)} deps.userDataDir 用户数据目录（惰性）
  * @param {{add: (entry: Record<string, unknown>) => void}} deps.history 下载历史模块
  * @param {{statOrNull: (p: string) => Promise<{size: number}|null>, exists: (p: string) => Promise<boolean>}} deps.fsa 异步文件工具（statOrNull）
- * @param {(url: string|undefined, savePath: string, onProgress: (...args: unknown[]) => void, extraHeaders: Record<string, string>, opts: {speedLimit: number, token: string}) => Promise<void>} deps.downloadFileWithRetry 传输入口（含重定向/断点续传）
- * @param {(savePath: string, meta: {title: string|undefined, artist: string|undefined, album: string, coverUrl: string|undefined, lrc: string}) => Promise<void>} deps.embedId3Tags 标签嵌入（内部只对 mp3 生效）
+ * @param {typeof import('../../utils/downloader').downloadFileWithRetry} deps.downloadFileWithRetry 传输入口（含重定向/断点续传）
+ * @param {typeof import('../../utils/downloader').embedId3Tags} deps.embedId3Tags 标签嵌入（内部只对 mp3 生效）
  * @param {() => Promise<void>} deps.waitRetryBackoff 500ms 重试退避（定时器归 scheduler）
  * @param {{log: (...args: unknown[]) => void, warn: (...args: unknown[]) => void}} deps.logger 日志器
  * @returns {{ processOneSong: (song: SongTaskEntry) => Promise<void|{skipped: boolean, reason: string, ruleId: string}> }} 任务流水线实例
@@ -508,7 +508,7 @@ function createSongTask({
     const speedLimitKB = readPrefs('speedLimit') || 0;
     const speedLimit = speedLimitKB > 0 ? speedLimitKB * 1024 : 0;
     await downloadFileWithRetry(
-      urlInfo.url,
+      /** @type {string} */ (urlInfo.url),
       paths.savePath,
       events.makeOnProgress(song, cancelToken),
       extraHeaders,

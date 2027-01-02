@@ -10,14 +10,17 @@ const { handle } = require('../register');
 const fsa = require('../../../utils/fsAsync');
 
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
+/** @type {{ dialog?: import('electron').Dialog }} */
 const _port = {};
 
+/** @returns {import('electron').Dialog} */
 function _dialog() {
   const d = _port.dialog;
   if (d && typeof d.showSaveDialog === 'function') return d;
   return require('electron').dialog;
 }
 
+/** @param {{ dialog?: import('electron').Dialog }} [port] */
 function register(port) {
   if (port && port.dialog) _port.dialog = port.dialog;
   // ── 导出播放列表 ──────────────────────────────────────────
@@ -25,7 +28,8 @@ function register(port) {
     const dialog = _dialog();
 
     try {
-      const { songs, format = 'm3u', name = 'Lanyue' } = params;
+      const _p = /** @type {{ songs?: Array<Record<string, unknown>>, format?: string, name?: string }} */ (params || {});
+      const { songs, format = 'm3u', name = 'Lanyue' } = _p;
       if (!songs || !songs.length) return { error: '没有可导出的歌曲' };
 
       const ext = format === 'pls' ? 'pls' : 'm3u';
@@ -45,7 +49,7 @@ function register(port) {
       if (ext === 'm3u') {
         content = '#EXTM3U\n';
         for (const song of songs) {
-          const duration = Math.round((song.duration || 0) / 1000);
+          const duration = Math.round((Number(song.duration) || 0) / 1000);
           content += `#EXTINF:${duration},${song.artist || 'Unknown'} - ${song.title || 'Unknown'}\n`;
           content += `${song.filePath || song.url || ''}\n`;
         }
@@ -54,15 +58,15 @@ function register(port) {
         songs.forEach((song, i) => {
           content += `File${i + 1}=${song.filePath || song.url || ''}\n`;
           content += `Title${i + 1}=${song.artist || 'Unknown'} - ${song.title || 'Unknown'}\n`;
-          content += `Length${i + 1}=${Math.round((song.duration || 0) / 1000)}\n`;
+          content += `Length${i + 1}=${Math.round((Number(song.duration) || 0) / 1000)}\n`;
         });
         content += `NumberOfEntries=${songs.length}\n`;
       }
 
-      await fsa.writeText(result.filePath, content);
+      await fsa.writeText(/** @type {string} */ (result.filePath), content);
       return { success: true, path: result.filePath };
     } catch (e) {
-      return { error: e.message };
+      return { error: e instanceof Error ? e.message : String(e) };
     }
   });
 }

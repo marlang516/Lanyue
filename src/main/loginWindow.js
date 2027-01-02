@@ -14,6 +14,17 @@ const { pickCookieField } = require('../utils/cookie');
 const logger = require('../utils/logger');
 
 // 各平台登录配置
+/**
+ * @typedef {{
+ *   loginUrl: string,
+ *   title: string,
+ *   detectFields: string[],
+ *   cookieDomains: string[],
+ *   keyWaitMs?: number,
+ * }} LoginConfig
+ */
+
+/** @type {Record<string, LoginConfig>} */
 const LOGIN_CONFIGS = {
   qq: {
     loginUrl: 'https://y.qq.com',
@@ -89,6 +100,7 @@ function qqLoginCaptureDecision(cookies, { waitedMs = 0, keyWaitMs = 15000 } = {
   return { capture: false, reason: 'wait-playback-key' };
 }
 
+/** @param {URL} u @param {LoginConfig} config @returns {boolean} */
 function hostAllowed(u, config) {
   if (u.protocol !== 'https:') return false;
   const host = u.hostname;
@@ -179,7 +191,7 @@ async function openLoginWindow(platform, parentWindow) {
     // 这里只清 Cookie，与注释里的意图一致。
     await ses.clearStorageData({ storages: ['cookies'] });
   } catch (e) {
-    logger.warn('[loginWindow] clearStorageData failed:', e.message);
+    logger.warn('[loginWindow] clearStorageData failed:', e instanceof Error ? e.message : e);
   }
 
   // 网络层兜底（与 will-navigate / will-redirect 复用同一个 hostAllowed 判据）：
@@ -201,7 +213,7 @@ async function openLoginWindow(platform, parentWindow) {
       });
     } catch (e) {
       hookedLoginSessions.delete(ses);
-      logger.warn('[loginWindow] onBeforeRequest 兜底注册失败:', e && e.message);
+      logger.warn('[loginWindow] onBeforeRequest 兜底注册失败:', e instanceof Error ? e.message : e);
     }
   }
 
@@ -212,6 +224,7 @@ async function openLoginWindow(platform, parentWindow) {
     let resolved = false;
     let checkCount = 0;
     let identityAt = 0;
+    /** @type {ReturnType<typeof setTimeout>|null} */
     let timeoutId = null;
     const checkInterval = setInterval(async () => {
       if (loginWin.isDestroyed()) {
@@ -220,6 +233,7 @@ async function openLoginWindow(platform, parentWindow) {
       }
       checkCount++;
       try {
+        /** @type {import('electron').Cookie[]} */
         const allCookies = [];
         for (const domain of config.cookieDomains) {
           const cookies = await ses.cookies.get({ domain });
@@ -268,7 +282,7 @@ async function openLoginWindow(platform, parentWindow) {
           });
         }
       } catch (e) {
-        logger.warn('[loginWindow] check cookies error:', e.message);
+        logger.warn('[loginWindow] check cookies error:', e instanceof Error ? e.message : e);
       }
     }, 1500);
 

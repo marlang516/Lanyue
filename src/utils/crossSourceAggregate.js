@@ -54,6 +54,7 @@
  * @property {'duration'|'artist'} [_undecidable]
  * @property {boolean} [_primary]
  * @property {boolean} [_variant]
+ * @property {boolean} [_hasLocal]
  */
 
 const { normalizeName, normalizeArtists, normalizedVersionCore } = require('./matchMusic');
@@ -424,7 +425,7 @@ function aggregateAcrossSources(groups, opts = {}) {
  *
  * @param {unknown} members 同一簇的曲目
  * @param {Set<string>|string[]} [loggedIn] 已登录平台集合
- * @param {Set<string>|string[]} [preferSources] 无条件最优先的源（如 'local'）
+ * @param {Set<string>|string[]|null} [preferSources] 无条件最优先的源（如 'local'）
  * @returns {AggSong|null} 代表条目（members 为空则 null）
  */
 function pickRepresentative(members, loggedIn, preferSources) {
@@ -462,7 +463,7 @@ function pickRepresentative(members, loggedIn, preferSources) {
  *
  * @param {unknown} songs 已跑过 aggregateAcrossSources 的列表
  * @param {Set<string>|string[]} [loggedIn] 已登录平台集合
- * @param {Set<string>|string[]} [preferSources] 无条件最优先的源（如 'local'，005）
+ * @param {Set<string>|string[]|null} [preferSources] 无条件最优先的源（如 'local'，005）
  * @returns {AggSong[]} 重排后的新数组（成员对象为原引用）
  */
 function orderMergedResults(songs, loggedIn, preferSources) {

@@ -19,6 +19,7 @@ function getTombstones(now = Date.now()) {
 }
 
 /** 记一条墓碑并落盘（防抖由 prefs 负责）。 */
+/** @param {string} kind @param {string} key @param {number} [ts] */
 function recordTombstoneFor(kind, key, ts = Date.now()) {
   const next = recordTombstone(getTombstones(ts), kind, key, ts);
   prefs.set(PREF_KEY, next);
@@ -26,6 +27,7 @@ function recordTombstoneFor(kind, key, ts = Date.now()) {
 }
 
 /** 撤销一条墓碑（恢复条目时调用）。 */
+/** @param {string} kind @param {string} key */
 function clearTombstoneFor(kind, key) {
   const next = clearTombstone(getTombstones(), kind, key);
   prefs.set(PREF_KEY, next);

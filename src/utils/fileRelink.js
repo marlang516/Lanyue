@@ -20,6 +20,7 @@ const { matchRenamedRefs } = require('./reconcileRenames');
 /**
  * @returns {Promise<{history:number,playlists:number,recent:number,progress:number,lyricRenamed:boolean}>}
  */
+/** @param {string} oldPath @param {string} newPath */
 async function relinkFileRefs(oldPath, newPath) {
   const out = { history: 0, playlists: 0, recent: 0, progress: 0, lyricRenamed: false };
   if (pathsEqual(oldPath, newPath)) return out;
@@ -55,7 +56,7 @@ async function relinkFileRefs(oldPath, newPath) {
       await fsa.fsp.rename(from, to);
       out.lyricRenamed = true;
     } catch (e) {
-      logger.warn('[relink] 歌词文件搬运失败:', e.message);
+      logger.warn('[relink] 歌词文件搬运失败:', e instanceof Error ? e.message : e);
     }
   }
   return out;
@@ -68,18 +69,18 @@ async function relinkFileRefs(oldPath, newPath) {
  * 歌单里的本地歌播不动。扫描结果里有磁盘上真实存在的文件及其 ID3 标题/歌手，
  * 拿它跟下载历史对账，唯一命中的按"app 内改名"的同一条路回写（relinkFileRefs）。
  *
- * @param {Array<{filePath,title,artist}>} scanned 本次扫描到的歌曲
+ * @param {unknown} scanned 本次扫描到的歌曲
  * @returns {Promise<{fixed:number, ambiguous:number}>} fixed=接回几条；ambiguous=有候选但不唯一、放弃几条
  */
 async function reconcileScannedRefs(scanned) {
-  const { fixes, ambiguous } = matchRenamedRefs(history.donePathRefs(), scanned);
+  const { fixes, ambiguous } = matchRenamedRefs(history.donePathRefs(), /** @type {import('./reconcileRenames').ScannedFile[]} */ (scanned));
   let fixed = 0;
   for (const f of fixes) {
     try {
       await relinkFileRefs(f.from, f.to);
       fixed += 1;
     } catch (e) {
-      logger.warn('[reconcile] 外部改名回写失败:', f.from, e.message);
+      logger.warn('[reconcile] 外部改名回写失败:', f.from, e instanceof Error ? e.message : e);
     }
   }
   if (fixed) logger.info(`[reconcile] 已自动接回 ${fixed} 个被外部改名的下载文件`);
