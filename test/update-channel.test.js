@@ -30,6 +30,7 @@ const { EventEmitter } = require('node:events');
 const Module = require('node:module');
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
 // semver 必须取 electron-updater 自己依赖的那一份：AppUpdater.isUpdateAvailable 会用
@@ -376,7 +377,7 @@ test('设置 → 关于：有「参与测试版（beta）更新」开关（默�
     '开关的两个档位都要接到 changeBetaUpdates');
   assert.ok(view.includes('settings.channelMsg'), '切换通道后的提示（含「不会自动降级」）必须展示在关于页');
 
-  const store = read('src/renderer/app/stores/settings.ts');
+  const store = readSettingsStore();
   assert.ok(store.includes("getPrefBool('betaUpdatesEnabled', false)"), '开关状态默认关并从偏好读回');
   assert.ok(store.includes("'setUpdateChannel'"), '切换开关必须走主进程 IPC 落定 autoUpdater');
   assert.ok(store.includes('settings.about.betaOffNotice'), '关闭提示文案键必须在 store 里被消费');

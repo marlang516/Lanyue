@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readSettingsStore } from './helpers/settingsStoreSource.js';
 import fs from 'node:fs';
 
 import { register } from 'node:module';
@@ -445,7 +446,7 @@ test('生产播放器只在 audibleVolume 一处写元素音量，交叉不走�
 
 test('设置页不露出不生效的交叉档位（生产恒硬切），crossfadeMs 偏好仍兼容保留', async () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
-  const settings = read('../src/renderer/app/stores/settings.ts');
+  const settings = readSettingsStore();
   // 2026-12-24 D5A 产品决策：生产切歌恒为硬切，交叉档位点了不生效属误导，
   // 故设置页不再展示交叉时长按钮；crossfadeMs 偏好与内部兼容逻辑保留，不删用户已存值。
   assert.doesNotMatch(view, /settings\.playback\.crossfade'/);

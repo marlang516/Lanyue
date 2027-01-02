@@ -16,9 +16,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8').replace(/\r\n/g, '\n');
 
-const SETTINGS = read('src/renderer/app/stores/settings.ts');
+const SETTINGS = readSettingsStore();
 const UI = read('src/renderer/app/stores/ui.ts');
 const VIEW = read('src/renderer/app/views/SettingsView.vue');
 

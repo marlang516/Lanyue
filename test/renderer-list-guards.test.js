@@ -67,7 +67,7 @@ const { search, doSearch, searchResultSlot } = await import('../src/renderer/app
 const {
   playlists, removeSelected, dedupeActive, exportActiveM3U,
 } = await import('../src/renderer/app/stores/playlist.ts');
-const { settings, toggleMcpService, retryMcpService } = await import('../src/renderer/app/stores/settings.ts');
+const { settings, toggleMcpService, retryMcpService } = await import('../src/renderer/app/stores/settings/index.ts');
 const { toastState } = await import('../src/renderer/app/core/toast.ts');
 const { dialogState, settleDialog } = await import('../src/renderer/app/core/dialog.ts');
 
