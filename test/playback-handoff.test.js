@@ -232,9 +232,11 @@ test('取流器经 wire：本地文件不打网，在线歌走取流再代理', 
 
 test('生产播放器经 wire 接管取流和预热，不绕开它', () => {
   const src = stripComments(read('../src/renderer/app/stores/player.ts'));
+  const output = stripComments(read('../src/renderer/app/stores/player/audioOutput.ts'));
   assert.match(src, /from ['"]\.\.\/core\/wire['"]/, '取流与预热只经共享内核 wire.ts');
+  assert.match(src + output, /from ['"]\.\.\/\.\.\/core\/wire['"]/);
   assert.match(src, /createPlayableResolver\(/);
-  assert.match(src, /createAudibleSlots\(/);
+  assert.match(src + output, /createAudibleSlots\(/);
   assert.match(src, /hiddenWarmup\(/);
   assert.match(src, /handoff\(/);
   assert.doesNotMatch(src, /getDownloadUrlSmart/);
@@ -242,7 +244,7 @@ test('生产播放器经 wire 接管取流和预热，不绕开它', () => {
   assert.doesNotMatch(src, /playback\/engine/);
   assert.doesNotMatch(src, /crossfadeTo\(/);
   assert.match(src, /decideCrossfade\(/, '重叠交叉仍走原来的决策');
-  const writes = src.match(/(?<!player)\.volume\s*=/g) || [];
+  const writes = (src.match(/(?<!player)\.volume\s*=/g) || []).concat(output.match(/(?<!player)\.volume\s*=/g) || []);
   assert.equal(writes.length, 1, '音量写手仍然只有一处');
 });
 
