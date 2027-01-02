@@ -80,3 +80,100 @@ test('wastedBytes：每组保留 1 份后其余体积之和', () => {
   assert.equal(wastedBytes([]), 0);
   assert.equal(wastedBytes(null), 0);
 });
+
+// ── 内容查重域（src/main/ipc/library/domain/dupScan.js）A 行为测试 ──
+// 注入的 fs / localLibrary 走真实临时文件，断言用户看到的查重结果。
+
+const nodeFs = require('node:fs');
+const nodePath = require('node:path');
+const nodeOs = require('node:os');
+const registerDupDomain = require('../src/main/ipc/library/domain/dupScan');
+const dupUtil = require('../src/utils/dupScan.js');
+
+function realFs(overrides = {}) {
+  return {
+    exists: async (p) => nodeFs.existsSync(p),
+    statOrNull: async (p) => {
+      try { return await nodeFs.promises.stat(p); } catch { return null; }
+    },
+    fsp: { open: (...args) => nodeFs.promises.open(...args) },
+    ...overrides,
+  };
+}
+
+function makeDomain({ files, fs: fsImpl = realFs(), probe } = {}) {
+  return registerDupDomain({
+    fs: fsImpl,
+    localLibrary: { scanDirectory: async () => files || [] },
+    dupScan: dupUtil,
+    audioProbe: { probeAudioFile: probe || (async () => ({ ok: true })) },
+  });
+}
+
+function tempLibrary(payloads) {
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'lanyue-dup-domain-'));
+  const files = [];
+  for (const [name, buf] of Object.entries(payloads)) {
+    const p = nodePath.join(dir, name);
+    nodeFs.writeFileSync(p, buf);
+    files.push(p);
+  }
+  return { dir, files };
+}
+
+test('findContentDuplicates：目录不存在时返回可读错误，不抛异常', async () => {
+  const domain = makeDomain();
+  const r = await domain.findContentDuplicates('Z:\\definitely-missing-dir');
+  assert.deepEqual(r, { error: '目录不存在', groups: [] });
+});
+
+test('findContentDuplicates：同内容副本成组，同大小不同内容不误报，空文件不参与', async () => {
+  const same = Buffer.alloc(512, 7);
+  const other = Buffer.alloc(512, 9);
+  const { dir, files } = tempLibrary({
+    'aaa - 原版.mp3': same,
+    'bbb - 副本.mp3': same,
+    'ccc - 同名不同内容.mp3': other,
+    'empty.mp3': Buffer.alloc(0),
+  });
+  const domain = makeDomain({ files });
+  const r = await domain.findContentDuplicates(dir);
+
+  assert.equal(r.groups.length, 1, '只有真正字节相同的两份成组');
+  const group = r.groups[0];
+  assert.equal(group.length, 2);
+  assert.ok(group[0].title.startsWith('aaa'), '字典序第一份作为保留位');
+  assert.ok(group[1].title.startsWith('bbb'));
+  assert.equal(group[0].fileSize, 512);
+  assert.equal(group[0].ext, 'mp3');
+  assert.equal(r.wasted, 512, '可释放空间 = 每组保留 1 份后其余副本的体积');
+  assert.equal(r.scanned, 4, '扫描数量含被忽略的空文件');
+});
+
+test('findContentDuplicates：单个文件读不开时跳过它，其余重复照常成组', async () => {
+  const same = Buffer.alloc(256, 3);
+  const { dir, files } = tempLibrary({ 'c1.mp3': same, 'c2.mp3': same, 'c3.mp3': same });
+  const broken = files[1];
+  const fsImpl = realFs({
+    fsp: {
+      open: async (...args) => {
+        if (args[0] === broken) throw new Error('EBUSY: 文件被占用');
+        return nodeFs.promises.open(...args);
+      },
+    },
+  });
+  const domain = makeDomain({ files, fs: fsImpl });
+  const r = await domain.findContentDuplicates(dir);
+  assert.equal(r.groups.length, 1);
+  assert.deepEqual(
+    r.groups[0].map((g) => g.title).sort(),
+    ['c1.mp3', 'c3.mp3'],
+    '占用中的文件不参与比较，也不拖垮整次查重',
+  );
+});
+
+test('probeAudio 直接委托音频探测结果', async () => {
+  const domain = makeDomain({ probe: async (p) => ({ path: p, duration: 123.4, ok: true }) });
+  const r = await domain.probeAudio('D:\\Music\\a.flac');
+  assert.deepEqual(r, { path: 'D:\\Music\\a.flac', duration: 123.4, ok: true });
+});

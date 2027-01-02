@@ -764,3 +764,102 @@ test('自带搜索的 LX 源与内置平台单源 hasMore 仍按页大小算（�
   assert.equal(singleSourceHasMore({ _policies: plugin.policies }, new Array(20).fill({})), true);
   built.runtime.destroy();
 });
+
+// ── 畸形数据收敛（第三方 LX 源返回的脏数据不能把宿主带崩） ──
+
+function lxFixtureReturning(action, expr, sources = `{ wy: { name: '网易', type: 'music', actions: ['musicUrl', 'search'], qualitys: ['128k', '320k'] } }`) {
+  return `/*!
+ * @name 畸形数据源
+ */
+const { EVENT_NAMES, on, send } = globalThis.lx
+on(EVENT_NAMES.request, function (event) {
+  if (event.action === '${action}') return Promise.resolve(${expr})
+  return Promise.reject(new Error('bad action'))
+})
+send(EVENT_NAMES.inited, { status: true, sources: ${sources} })
+`;
+}
+
+test('parseLxDuration / normalizeLxSearchResult：畸形条目被丢弃，脏字段降级成安全默认值', () => {
+  const { normalizeLxSearchResult, parseLxDuration, buildLxMusicInfo } = require('../src/api/sourcePlugins/lxCompat');
+
+  for (const bad of [null, undefined, 42, 'str', [], {}, { id: 'x' }, { title: '有标题没 id' }]) {
+    assert.equal(normalizeLxSearchResult('wy', bad, 'netease'), null, `畸形条目应被丢弃: ${JSON.stringify(bad)}`);
+  }
+
+  assert.equal(parseLxDuration('04:29'), 269000);
+  assert.equal(parseLxDuration(269), 269000, '小于 10000 的数字按秒');
+  assert.equal(parseLxDuration(269000), 269000, '大数字按毫秒');
+  assert.equal(parseLxDuration('不是时间'), 0);
+  assert.equal(parseLxDuration(null), 0);
+
+  const weird = normalizeLxSearchResult('wy', {
+    id: ' 42 ',
+    title: ' 晴天 ',
+    singer: [{ name: '周杰伦' }, null, '方文山'],
+    duration: '不是时间',
+    cover: null,
+  }, 'netease');
+  assert.equal(weird.id, '42', 'id 去首尾空白');
+  assert.equal(weird.title, '晴天');
+  assert.equal(weird.artist, '周杰伦 / 方文山', '歌手数组拍平成字符串，空项跳过');
+  assert.equal(weird.duration, 0, '非法时长按 0，不写 NaN');
+  assert.equal(weird.cover, '');
+  assert.equal(weird.musicInfo.songmid, '42');
+  assert.equal(weird.musicInfo.name, '晴天');
+
+  assert.equal(buildLxMusicInfo({ source: 'unknown-platform', id: '1', title: 'x' }), null);
+  assert.equal(buildLxMusicInfo({ source: 'netease', id: '   ', title: 'x' }), null);
+});
+
+test('runtime.search：源返回 null / 字符串 / 非数组列表 / 脏条目时收敛为空数组或有效条目', async () => {
+  for (const expr of ['null', `'oops'`, `{ list: 'not-array', songs: 123 }`]) {
+    const built = buildLxRuntime({ script: lxFixtureReturning('search', expr), request: okRequest, logger: null });
+    assert.equal(built.ok, true, built.errors && built.errors.join(';'));
+    assert.deepEqual(await built.runtime.search('wy', '歌', 1), [], `返回值 ${expr} 应收敛为空列表`);
+    built.runtime.destroy();
+  }
+
+  const mixed = `{ songs: [null, {}, { id: 'ok-1', title: '能播的', artist: '歌手', duration: 200 }, { songmid: 'mid-2', name: '缺歌手' }] }`;
+  const built = buildLxRuntime({ script: lxFixtureReturning('search', mixed), request: okRequest, logger: null });
+  const list = await built.runtime.search('wy', '歌', 1);
+  assert.equal(list.length, 2, '只保留有 id + 标题的条目');
+  assert.equal(list[0].id, 'ok-1');
+  assert.equal(list[0].duration, 200000);
+  assert.equal(list[1].id, 'mid-2');
+  assert.equal(list[1].artist, '');
+  assert.equal(list[1].musicInfo.name, '缺歌手');
+  built.runtime.destroy();
+});
+
+test('runtime.resolveUrl：源返回对象 / 非 http 地址 / 超长地址都被拒，合法地址去空白后返回', async () => {
+  const cases = [
+    [`({ url: 'https://cdn.example.com/a.mp3' })`, /未返回直链字符串/],
+    [`'javascript:alert(1)'`, /非法/],
+    [`'ftp://cdn.example.com/a.mp3'`, /非法/],
+    [`'https://cdn.example.com/' + 'a'.repeat(5000)`, /非法/],
+  ];
+  for (const [expr, pattern] of cases) {
+    const built = buildLxRuntime({ script: lxFixtureReturning('musicUrl', expr), request: okRequest, logger: null });
+    assert.equal(built.ok, true, built.errors && built.errors.join(';'));
+    await assert.rejects(() => built.runtime.resolveUrl('wy', '128k', { songmid: 'ok-1' }), pattern, `返回值 ${expr} 应被拒`);
+    built.runtime.destroy();
+  }
+
+  const okBuilt = buildLxRuntime({ script: lxFixtureReturning('musicUrl', `'  https://cdn.example.com/ok.mp3  '`), request: okRequest, logger: null });
+  assert.equal(await okBuilt.runtime.resolveUrl('wy', '128k', { songmid: 'ok-1' }), 'https://cdn.example.com/ok.mp3');
+  await assert.rejects(() => okBuilt.runtime.resolveUrl('kg', '128k', {}), /不支持平台/);
+  await assert.rejects(() => okBuilt.runtime.resolveUrl('wy', 'flac', {}), /不支持音质/);
+  okBuilt.runtime.destroy();
+});
+
+test('源声明了平台但音质/动作畸形时编译失败并给出可读原因', () => {
+  const badSources = `{
+    wy: { name: '网易', type: 'music', actions: ['musicUrl'], qualitys: '128k' },
+    tx: { name: 'QQ', type: 'music', actions: ['lyric'], qualitys: ['128k'] },
+    kg: { name: '酷狗', type: 'video', actions: ['musicUrl'], qualitys: ['128k'] },
+  }`;
+  const built = buildLxRuntime({ script: lxFixtureReturning('musicUrl', `'https://cdn.example.com/a.mp3'`, badSources), request: okRequest, logger: null });
+  assert.equal(built.ok, false);
+  assert.match((built.errors || []).join(' '), /未声明任何可用平台/);
+});

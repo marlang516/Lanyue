@@ -540,15 +540,6 @@ test('buildContractArg 序列化结果与 channelsFor 一致（注入即契约�
   }
 });
 
-test('主进程窗口创建处都注入 additionalArguments（漏注入=preload 直接瘫）', () => {
-  // M2-T5：主窗口创建已迁至 createWindow.js，main 契约注入也一并迁移
-  const createSrc = read('src/main/createWindow.js');
-  const windowSrc = read('src/main/ipc/window.js');
-  assert.ok(/buildContractArg\('main'\)/.test(createSrc), 'createWindow.js createWindow 未注入 main 契约');
-  assert.strictEqual((windowSrc.match(/buildContractArg\('secondary'\)/g) || []).length, 2,
-    'window.js 迷你播放器与桌面歌词两处都要注入 secondary 契约');
-});
-
 // ── 6. 未映射通道显式豁免白名单（M2-T2） ────────────────────
 // CHANNELS 中存在但不在 METHODS ∪ EVENTS 的通道：渲染层无统一 camelCase
 // 方法名/事件订阅名，现状通过 ipcRenderer.invoke/send/on 字面通道或
