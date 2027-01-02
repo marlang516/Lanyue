@@ -21,6 +21,7 @@ const logger = require('../utils/logger');
 const libraryIndex = require('../utils/libraryIndex');
 
 /** 归一：与 qualityPolicy._normNames 同口径（小写去首尾空白） */
+/** @param {unknown} v @returns {string} */
 function _normName(v) {
   return String(v || '').trim().toLowerCase();
 }
@@ -32,6 +33,7 @@ function _normName(v) {
  * 只接受 string / number：String({}) === "[object Object]"、String(["a"]) === "a"，
  * 无条件 String() 会凭空造出一个「歌手名」，让任意歌曲都被误判成「本地已有」。
  */
+/** @param {unknown} artist @returns {string[]} */
 function splitArtists(artist) {
   if (typeof artist !== 'string' || !artist.trim()) return [];
   return String(artist)
@@ -54,7 +56,7 @@ async function loadLocalFacts(opts = {}) {
   try {
     index = await libraryIndex.loadIndex();
   } catch (e) {
-    logger.warn('[qualityPolicy] 读取本地索引失败，already_have 本次不参与:', e && e.message);
+    logger.warn('[qualityPolicy] 读取本地索引失败，already_have 本次不参与:', e instanceof Error ? e.message : e);
     return { haveArtist: new Set(), haveAlbum: new Set(), scanned: false };
   }
 

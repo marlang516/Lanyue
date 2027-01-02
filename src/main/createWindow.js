@@ -63,7 +63,7 @@ function isStrictlyInside(root, target) {
  * 校验不过时返回 null —— **不回退到任何别的入口**：旧层已删除，没有第二个
  * 候选；凭空造一个「兜底入口」等于把刚收掉的可配置面又打开。
  *
- * @param {{ logger: object }} deps
+ * @param {{ logger: typeof import('../utils/logger') }} deps
  * @returns {string|null} 可交给 loadFile 的绝对路径；null 表示不可加载 */
 function resolveRendererEntry({ logger }) {
   try {
@@ -80,15 +80,17 @@ function resolveRendererEntry({ logger }) {
     }
     return RENDERER_ENTRY;
   } catch (e) {
-    logger.warn('[main] 渲染层入口校验失败:', (e && e.message) || String(e));
+    logger.warn('[main] 渲染层入口校验失败:', e instanceof Error ? e.message : String(e));
     return null;
   }
 }
 
+/** @param {string} p */
 function _isAsarPath(p) {
   return /(?:^|[\\/])[^\\/]+\.asar(?:[\\/]|$)/i.test(String(p || ''));
 }
 
+/** @param {string} p @returns {string} */
 function _realpathForNav(p) {
   const resolved = path.resolve(p);
   try {
@@ -137,15 +139,15 @@ function isAllowedMainFileNav(rawUrl, appRoot, entryPath = RENDERER_ENTRY) {
  * 创建主窗口并装好窗口级防护。
  *
  * @param {object} deps
- * @param {object} deps.app                electron app（getAppPath 用）
- * @param {any} deps.BrowserWindow         electron BrowserWindow 构造器（注入的是 class，Function 类型不可 new）
- * @param {object} deps.logger             日志器
- * @param {Function} deps.safeSend         统一投递（首屏队列快照补发）
- * @param {Function} deps.getDownloadQueue 返回当前下载队列数组
- * @param {Function} deps.getDownloadQueueEngine 返回队列引擎（可能为 null）
- * @param {object} deps.trayMod            托盘模块（isQuittingApp / getTray）
+ * @param {import('electron').App} deps.app                electron app（getAppPath 用）
+ * @param {typeof import('electron').BrowserWindow} deps.BrowserWindow         electron BrowserWindow 构造器（注入的是 class，Function 类型不可 new）
+ * @param {typeof import('../utils/logger')} deps.logger             日志器
+ * @param {(channel: string, payload?: unknown) => void} deps.safeSend         统一投递（首屏队列快照补发）
+ * @param {() => unknown[]} deps.getDownloadQueue 返回当前下载队列数组
+ * @param {() => { isPaused: () => boolean } | null} deps.getDownloadQueueEngine 返回队列引擎（可能为 null）
+ * @param {{ isQuittingApp: () => boolean, getTray: () => import('electron').Tray|null }} deps.trayMod            托盘模块（isQuittingApp / getTray）
  * @param {number} deps.bootT0             模块加载时刻（[perf] 基准）
- * @returns {object} 新建的 BrowserWindow
+ * @returns {import('electron').BrowserWindow} 新建的 BrowserWindow
  */
 function createWindow({
   app,
@@ -228,7 +230,7 @@ function createWindow({
       const engine = getDownloadQueueEngine();
       safeSend('queue-paused-changed', engine ? engine.isPaused() : false);
     } catch (e) {
-      logger.warn('[main] 队列快照补发失败:', e.message);
+      logger.warn('[main] 队列快照补发失败:', e instanceof Error ? e.message : e);
     }
   });
 
@@ -236,6 +238,7 @@ function createWindow({
   // 导航防护：主窗口只加载本地内容，任何远程/file 导航一律拒绝
   // （渲染层一旦有脚本注入，window.open / location 跳转可把窗口导向
   // 钓鱼页或本地文件协议，此处统一拦截）
+  /** @param {string} url */
   const denyNav = (url) => {
     logger.warn('[main] 拒绝主窗口导航:', url);
   };

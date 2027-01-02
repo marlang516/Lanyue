@@ -22,6 +22,7 @@ const { AUDIO_EXTS } = require('../../shared/audioFormats.mjs');
 /**
  * 标准化字符串用于比较：去括号内容、去空格、统一大小写
  */
+/** @param {unknown} s @returns {string} */
 function norm(s) {
   return String(s || '')
     .replace(/[（(].*?[)）]/g, '')   // 去除括号内容（"陈奕迅 (Live)" → "陈奕迅"）
@@ -32,11 +33,14 @@ function norm(s) {
 /**
  * 模糊匹配：title 包含匹配 + artist 包含匹配
  */
+/** @param {unknown} item @param {unknown} tag @returns {boolean} */
 function matchSong(item, tag) {
-  const t = norm(item.title);
-  const a = norm(item.artist);
-  const T = norm(tag.title);
-  const A = norm(tag.artist);
+  const it = /** @type {Record<string, unknown>} */ (item || {});
+  const tg = /** @type {Record<string, unknown>} */ (tag || {});
+  const t = norm(it.title);
+  const a = norm(it.artist);
+  const T = norm(tg.title);
+  const A = norm(tg.artist);
   if (!t) return false;
   if (!T.includes(t) && !t.includes(T)) return false;
   // artist 必须至少一方包含另一方
@@ -52,11 +56,13 @@ function matchSong(item, tag) {
 function register() {
   // 渲染层传对象：api.checkLocalExists({ saveDir, items })（契约 obj 规格已规范化）
   handle('check-local-exists', async (_, payload) => {
-    const { saveDir, items } = payload || {};
+    const _payload = /** @type {Record<string, unknown>} */ (payload || {});
+    const saveDir = _payload.saveDir;
+    const items = /** @type {Array<Record<string, unknown>>} */ (_payload.items || []);
     try {
       // C1: 未批准目录不可枚举（该通道会列目录内容并读任意文件的 ID3）
       if (!saveDir || typeof saveDir !== 'string' || !approvedDirs.isApprovedDir(saveDir)) {
-        return items.map(it => ({ ...it, exists: false }));
+        return items.map((it) => ({ ...it, exists: false }));
       }
       if (!await fsa.exists(saveDir)) {
         return items.map(it => ({ ...it, exists: false }));
@@ -66,12 +72,13 @@ function register() {
       // 1) 一次性列出目录所有音频文件
       const audioFiles = await scanDirectory(saveDir, null);
       // 2) 批量读 ID3（每 30 并发）
+      /** @type {Array<{ filePath?: string, title?: string, artist?: string }>} */
       const fileMetas = [];
       const BATCH = 30;
       for (let i = 0; i < audioFiles.length; i += BATCH) {
         const batch = audioFiles.slice(i, i + BATCH);
         const metas = await Promise.allSettled(
-          batch.map(fp => readAudioMetadata(fp))
+          batch.map((fp) => readAudioMetadata(fp))
         );
         for (const r of metas) {
           if (r.status === 'fulfilled' && r.value) fileMetas.push(r.value);
@@ -87,9 +94,9 @@ function register() {
         return { ...item, exists: false };
       });
     } catch (e) {
-      logger.warn('[check-local-exists] 失败:', e.message || e);
+      logger.warn('[check-local-exists] 失败:', e instanceof Error ? e.message : e);
       // 兜底返回自身要先防 items 非数组——否则 catch 内再抛，IPC 整体 reject
-      return Array.isArray(items) ? items.map(it => ({ ...it, exists: false })) : [];
+      return Array.isArray(items) ? items.map((it) => ({ ...it, exists: false })) : [];
     }
   });
 }

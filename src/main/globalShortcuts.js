@@ -15,14 +15,18 @@ const { readBindings, registerableBindings } = require('../shared/accelerators')
 const prefs = require('../utils/prefs');
 const logger = require('../utils/logger');
 
+/** @type {() => import('electron').BrowserWindow|null} */
 let _getMainWindow = () => null;
+/** @type {() => void} */
 let _toggleMainWindow = () => {};
 
+/** @param {{ getMainWindow?: () => import('electron').BrowserWindow|null, toggleMainWindow?: () => void }} [deps] */
 function init(deps = {}) {
   if (typeof deps.getMainWindow === 'function') _getMainWindow = deps.getMainWindow;
   if (typeof deps.toggleMainWindow === 'function') _toggleMainWindow = deps.toggleMainWindow;
 }
 
+/** @param {string} channel */
 function sendToMainWindow(channel) {
   const mainWindow = _getMainWindow();
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -30,6 +34,7 @@ function sendToMainWindow(channel) {
   }
 }
 
+/** @param {{ channel?: string, accelerator?: string }} binding */
 function runShortcutAction(binding) {
   if (binding.channel) sendToMainWindow(binding.channel);
   else _toggleMainWindow();
@@ -50,7 +55,7 @@ function registerGlobalShortcuts() {
       if (globalShortcut.register(binding.accelerator, () => runShortcutAction(binding))) registered++;
       else logger.warn(`[shortcuts] ${binding.accelerator} 注册失败（可能已被系统或其它应用占用）`);
     } catch (e) {
-      logger.warn(`[shortcuts] 注册 ${binding.accelerator} 失败:`, e.message);
+      logger.warn(`[shortcuts] 注册 ${binding.accelerator} 失败:`, e instanceof Error ? e.message : e);
     }
   }
   if (registered > 0) logger.log(`[shortcuts] 全局快捷键已注册 ${registered}/${bindings.length}`);
@@ -60,12 +65,13 @@ function unregisterGlobalShortcuts() {
   try { globalShortcut.unregisterAll(); } catch (_e) { /* 退出路径忽略 */ }
 }
 
+/** @param {boolean} enabled */
 function updateGlobalShortcutsEnabled(enabled) {
   try {
     globalShortcut.unregisterAll();
     if (enabled !== false) registerGlobalShortcuts();
   } catch (e) {
-    logger.warn('[shortcuts] 切换失败:', e.message);
+    logger.warn('[shortcuts] 切换失败:', e instanceof Error ? e.message : e);
   }
 }
 

@@ -7,6 +7,7 @@
 const { handle } = require('../register');
 const { isValidPath, isInAllowedDir } = require('./sandbox');
 
+/** @param {{ files: ReturnType<typeof import('./domain/files')> }} deps */
 function register(deps) {
   const { files } = deps;
 
@@ -16,7 +17,7 @@ function register(deps) {
       if (!isValidPath(filePath) || !isInAllowedDir(filePath)) return { success: false, error: '路径不可访问' };
       return await files.deleteFile(filePath);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -27,7 +28,7 @@ function register(deps) {
       if (!isInAllowedDir(oldPath) || !isInAllowedDir(newPath)) return { success: false, error: '路径不可访问' };
       return await files.renameFile(oldPath, newPath);
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 }

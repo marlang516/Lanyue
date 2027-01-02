@@ -23,6 +23,7 @@ const { buildConnectSnippet } = require('../mcp/connectSnippet');
 const DEFAULT_PORT = 39217;
 
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
+/** @type {{ app?: { getVersion: () => string } }} */
 const _port = {};
 
 function _appGetVersion() {
@@ -33,6 +34,7 @@ function _appGetVersion() {
   try { return require('electron').app.getVersion(); } catch (_e) { return '0.0.0'; }
 }
 
+/** @type {ReturnType<typeof createMcpServer>|null} */
 let _server = null;
 let _rateLimited = 0;
 
@@ -46,6 +48,7 @@ function _getPort() {
   return Number.isFinite(p) && p >= 1 && p <= 65535 ? p : DEFAULT_PORT;
 }
 
+/** @param {boolean} rotate @returns {string} */
 function _ensureToken(rotate) {
   if (rotate) prefs.set('mcpToken', '');
   const storedToken = prefs.get('mcpToken');
@@ -61,6 +64,7 @@ function _ensureToken(rotate) {
   return fresh;
 }
 
+/** @returns {Promise<{ port?: number, error?: string }>} */
 async function _start() {
   if (_server) return { port: _server.port };
   const token = _ensureToken(false);
@@ -81,9 +85,10 @@ async function _start() {
     return { port };
   } catch (e) {
     _server = null;
-    const msg = e && e.code === 'EADDRINUSE'
+    const code = e && typeof e === 'object' ? /** @type {{ code?: string }} */ (e).code : undefined;
+    const msg = code === 'EADDRINUSE'
       ? `端口 ${_getPort()} 已被占用，请在设置中更换端口`
-      : e.message;
+      : (e instanceof Error ? e.message : String(e));
     logger.warn('[mcp] 启动失败:', e);
     return { error: msg };
   }
@@ -111,6 +116,7 @@ function _status() {
   };
 }
 
+/** @param {{ port?: { app?: { getVersion: () => string } } }} [opts] */
 function register(opts = {}) {
   const _p = opts.port || {};
   if (_p.app) _port.app = _p.app;
@@ -143,7 +149,7 @@ function register(opts = {}) {
 
   handle('mcp-connect-snippet', () => {
     const st = _status();
-    return buildConnectSnippet({ port: st.port, token: st.token });
+    return buildConnectSnippet({ port: st.port, token: /** @type {string|undefined} */ (/** @type {Record<string, unknown>} */ (st).token) });
   });
 
   handle('mcp-audit', async (_, opts) => {

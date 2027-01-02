@@ -5,9 +5,19 @@
 
 const { isAborted, throwIfAborted } = require('../../../../utils/abort');
 
+/**
+ * @param {{
+ *   fs: typeof import('../infra/fs'),
+ *   localLibrary: typeof import('../infra/localLibrary'),
+ *   relink: typeof import('../infra/relink'),
+ *   online: typeof import('../infra/online'),
+ *   isAllowedPath: (p: string | undefined) => boolean,
+ * }} deps
+ */
 function register(deps) {
   const { fs, localLibrary, relink, online, isAllowedPath } = deps;
 
+  /** @param {Buffer} buf @returns {string} */
   function _decodeLrcBuffer(buf) {
     if (buf[0] === 0xFF && buf[1] === 0xFE) return buf.slice(2).toString('utf16le');
     if (buf[0] === 0xFE && buf[1] === 0xFF) return _swapBytes16(buf.slice(2)).toString('utf16le');
@@ -22,6 +32,7 @@ function register(deps) {
     }
   }
 
+  /** @param {string} s @returns {boolean} */
   function _hasReplacementChar(s) {
     for (let i = 0; i < s.length; i++) {
       if (s.charCodeAt(i) === 0xFFFD) return true;
@@ -29,6 +40,7 @@ function register(deps) {
     return false;
   }
 
+  /** @param {Buffer} buf @returns {Buffer} */
   function _swapBytes16(buf) {
     const out = Buffer.alloc(buf.length);
     for (let i = 0; i + 1 < buf.length; i += 2) {
@@ -38,6 +50,7 @@ function register(deps) {
     return out;
   }
 
+  /** @param {unknown} filePath */
   async function readLocalLrc(filePath) {
     if (!filePath || typeof filePath !== 'string') return { lrc: '', source: '' };
     if (!/\.(mp3|flac|m4a|aac|ogg|wav)$/i.test(filePath)) return { lrc: '', source: '' };
@@ -64,11 +77,12 @@ function register(deps) {
     // 3) 在线拉
     await online.scheduleOnlineLrcFetch(filePath, {
       readAudioMetadata: localLibrary.readAudioMetadata,
-      getLyrics: online.getLyrics,
+      getLyrics: /** @type {((id: unknown, source: string, title: string, artist: string) => Promise<{ lrc?: string } | null>)} */ (/** @type {unknown} */ (online.getLyrics)),
     });
     return { lrc: '', source: '', fetching: true };
   }
 
+  /** @param {string} filePath @param {string} lrc */
   async function writeLocalLrc(filePath, lrc) {
     const lrcPath = relink.sidecarPathFor(filePath);
     const bom = Buffer.from([0xEF, 0xBB, 0xBF]);
@@ -77,10 +91,11 @@ function register(deps) {
     return { success: true };
   }
 
+  /** @param {string} filePath */
   async function scheduleOnlineLrcFetch(filePath) {
     await online.scheduleOnlineLrcFetch(filePath, {
       readAudioMetadata: localLibrary.readAudioMetadata,
-      getLyrics: online.getLyrics,
+      getLyrics: /** @type {((id: unknown, source: string, title: string, artist: string) => Promise<{ lrc?: string } | null>)} */ (/** @type {unknown} */ (online.getLyrics)),
     });
   }
 
@@ -95,8 +110,9 @@ function register(deps) {
     if (!Array.isArray(songs)) throw new Error('参数非法');
     const { signal, report } = opts || {};
     const total = songs.length;
+    /** @type {Array<{ filePath?: string, ok: boolean, error?: string }>} */
     const results = [];
-    const emit = (done) => { if (typeof report === 'function') report({ done, total }); };
+    const emit = (/** @type {number} */ done) => { if (typeof report === 'function') report({ done, total }); };
 
     throwIfAborted(signal);
     emit(0);
@@ -109,15 +125,15 @@ function register(deps) {
         if (!s || typeof isAllowedPath !== 'function' || !isAllowedPath(s.filePath)) {
           results.push({ filePath: s && s.filePath, ok: false, error: '路径不可访问' });
         } else {
-          await online.fetchOnlineLrc(s.filePath, {
+          await online.fetchOnlineLrc(/** @type {string} */ (s.filePath), {
             readAudioMetadata: localLibrary.readAudioMetadata,
-            getLyrics: online.getLyrics,
+            getLyrics: /** @type {((id: unknown, source: string, title: string, artist: string) => Promise<{ lrc?: string } | null>)} */ (/** @type {unknown} */ (online.getLyrics)),
           }, { signal });
           results.push({ filePath: s.filePath, ok: true });
         }
       } catch (e) {
         if (isAborted(signal)) throw e;
-        results.push({ filePath: s.filePath, ok: false, error: e.message });
+        results.push({ filePath: s.filePath, ok: false, error: e instanceof Error ? e.message : String(e) });
       }
       emit(i + 1);
     }

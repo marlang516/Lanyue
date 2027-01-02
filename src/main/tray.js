@@ -11,11 +11,18 @@ const path = require('path');
 const logger = require('../utils/logger');
 const ipcWindow = require('./ipc/window');
 
+/** @typedef {{ isPaused: () => boolean, setPaused: (paused: boolean) => void }} PausableEngine */
+/** @type {import('electron').Tray|null} */
 let tray = null;
 let isQuitting = false;
+/** @type {() => import('electron').BrowserWindow|null} */
 let _getMainWindow = () => null;
+/** @type {() => PausableEngine|null} */
 let _getDownloadQueueEngine = () => null;
 
+/**
+ * @param {{ getMainWindow?: () => import('electron').BrowserWindow|null, getDownloadQueueEngine?: () => PausableEngine|null }} [deps]
+ */
 function init(deps = {}) {
   if (typeof deps.getMainWindow === 'function') _getMainWindow = deps.getMainWindow;
   if (typeof deps.getDownloadQueueEngine === 'function') _getDownloadQueueEngine = deps.getDownloadQueueEngine;
@@ -49,7 +56,7 @@ function createTray() {
       trayIcon = trayIcon.resize({ width: 16, height: 16 });
     }
   } catch (e) {
-    logger.warn('[tray] 图标加载失败:', e.message);
+    logger.warn('[tray] 图标加载失败:', e instanceof Error ? e.message : e);
     trayIcon = nativeImage.createEmpty();
   }
 
@@ -71,6 +78,7 @@ function createTray() {
   });
 }
 
+/** @param {{ isPlaying?: boolean, title?: string, artist?: string }} [playState] */
 function updateTrayMenu(playState = { isPlaying: false, title: '', artist: '' }) {
   if (!tray) return;
   const engine = _getDownloadQueueEngine();
@@ -116,13 +124,13 @@ function updateTrayMenu(playState = { isPlaying: false, title: '', artist: '' })
     {
       label: '🖼 桌面歌词',
       click: () => {
-        try { ipcWindow.createDesktopLyric(); } catch (e) { logger.warn('[tray] 打开桌面歌词失败:', e.message); }
+        try { ipcWindow.createDesktopLyric(); } catch (e) { logger.warn('[tray] 打开桌面歌词失败:', e instanceof Error ? e.message : e); }
       },
     },
     {
       label: '📐 迷你播放器',
       click: () => {
-        try { ipcWindow.createMiniPlayer(); } catch (e) { logger.warn('[tray] 打开迷你播放器失败:', e.message); }
+        try { ipcWindow.createMiniPlayer(); } catch (e) { logger.warn('[tray] 打开迷你播放器失败:', e instanceof Error ? e.message : e); }
       },
     },
     { type: 'separator' },
@@ -140,6 +148,7 @@ function updateTrayMenu(playState = { isPlaying: false, title: '', artist: '' })
       type: 'checkbox',
       label: '⏸ 暂停下载队列',
       checked: !!(engine && engine.isPaused()),
+      /** @param {import('electron').MenuItem} mi */
       click: (mi) => {
         const engineNow = _getDownloadQueueEngine();
         if (!engineNow) return;

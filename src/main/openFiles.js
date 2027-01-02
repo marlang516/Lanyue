@@ -55,7 +55,7 @@ function extractAudioPaths(argv, opts = {}) {
 }
 
 /**
- * @param {{ app?: { on: (channel: string, listener: (event: unknown, filePath: unknown) => void) => void }, logger?: { warn?: (...a: any[]) => void }, send?: (payload: { paths: string[] }) => void }} [opts]
+ * @param {{ app?: import('electron').App, logger?: { warn?: (...a: unknown[]) => void }, send?: (payload: { paths: string[] }) => void }} [opts]
  */
 function createOpenFiles({ app, logger, send } = {}) {
   /** @type {string[]} */

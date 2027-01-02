@@ -27,6 +27,17 @@ const speedMeter = require('../speedMeter');
 const { guardPort } = require('./ports');
 
 /**
+ * @typedef {import('./songTask').SongTaskEntry} SongTaskEntry
+ * @typedef {{
+ *   notifyQueueChanged: (immediate?: boolean) => void,
+ *   emitError: (taskId: string|number|undefined, payload: {id: string|number|undefined, title: string|undefined, artist: string|undefined, error: string, fatal: boolean}) => void,
+ *   makeOnProgress: (song: SongTaskEntry, cancelToken?: string) => ((pct: number, bytes?: {receivedBytes?: number, totalBytes?: number}) => void),
+ *   forget: (taskId: string|undefined) => void,
+ *   dispose: () => void,
+ * }} Events
+ */
+
+/**
  * 下载进度上报的最小间隔（毫秒）。
  *
  * 120ms 约等于 8 fps：进度条与速度/ETA 的观感毫无差别，IPC 量降一到两个数量级。
@@ -40,26 +51,26 @@ const PROGRESS_THROTTLE_MS = 120;
 /**
  * 创建进度与事件出口实例（每个引擎一份，无模块级可变单例）。
  *
- * @param {Object} deps
- * @param {() => Object[]} deps.getQueue 返回队列**活数组引用**（不得复制）
- * @param {{ emitQueueUpdated: Function, emitProgress: Function, emitError: Function }} deps.progress
- *   事件推送端口（实现侧负责 IPC 与 UI 副作用；本模块负责守卫与节流）
- * @param {(opts: {immediate?: boolean}) => void} deps.persistQueue 持久化入口
- *   （必须是「推送之后」调用；persist 内部再决定防抖或立即落盘）
- * @returns {{
- *   notifyQueueChanged: (immediate?: boolean) => void,
- *   emitError: (taskId: string, payload: Object) => void,
- *   makeOnProgress: (song: Object, cancelToken?: string) => ((pct: number, bytes?: Object) => void),
- *   forget: (taskId: string) => void,
- *   dispose: () => void,
- * }} 事件实例
+ * @param {{
+ *   getQueue: () => Object[],
+ *   progress: {
+ *     emitQueueUpdated: (rows?: readonly Object[]) => void,
+ *     emitProgress: (taskId: string, payload: Object) => void,
+ *     emitError: (taskId: string, payload: Object) => void,
+ *   },
+ *   persistQueue: (opts: {immediate?: boolean}) => void,
+ * }} deps
+ * @returns {Events} 事件实例
  */
-function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ ({})) {
+function createEvents({ getQueue, progress, persistQueue }) {
   if (typeof getQueue !== 'function') throw new Error('[Events] 必须注入 getQueue');
   if (!progress || typeof progress !== 'object') throw new Error('[Events] 必须注入 progress');
   if (typeof persistQueue !== 'function') throw new Error('[Events] 必须注入 persistQueue');
 
-  /** taskId → 速度采样状态（瞬态，任务终态即删） */
+  /**
+   * taskId → 速度采样状态（瞬态，任务终态即删）
+   * @type {Record<string, {baseT: number, baseB: number, speed: number} | null>}
+   */
   const speedStates = {};
   /** taskId → 当前 attempt 的节流时钟（每次 makeOnProgress 新建一份，与原 prog 同语义） */
   const progressThrottles = new Map();
@@ -68,6 +79,7 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
    * dispose 的清理链：任何未来引入的 trailing-edge 合并窗口都必须挂在这里，
    * 否则退出后可能多推一条事件、多排一次落盘。
    */
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let flushTimer = null;
 
   /**
@@ -89,11 +101,11 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
    *
    * 端口抛错只丢这一条错误事件，不改变已写入的历史/队列状态。
    *
-   * @param {string} taskId
-   * @param {Object} payload
+   * @param {string|number|undefined} taskId
+   * @param {{id: string|number|undefined, title: string|undefined, artist: string|undefined, error: string, fatal: boolean}} payload
    */
   function emitError(taskId, payload) {
-    guardPort(() => progress.emitError(taskId, payload), 'emitError');
+    guardPort(() => progress.emitError(String(taskId ?? ''), payload), 'emitError');
   }
 
   /**
@@ -104,13 +116,13 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
    * Map 里按 taskId 覆盖引用，只为让 `dispose()` 能一次性清掉残留时钟，
    * 回调本身仍闭包持有自己的 state（不读 Map），不受 delete 影响。
    *
-   * @param {Object} song 队列条目（读 taskId / 写 progress）
+   * @param {SongTaskEntry} song 队列条目（读 taskId / 写 progress）
    * @param {string} [cancelToken] 取消令牌（当前仅语义对齐：取消判断走 song._cancelRequested）
    * @returns {(pct: number, bytes?: {receivedBytes?: number, totalBytes?: number}) => void}
    */
   function makeOnProgress(song, cancelToken) {
     const state = { lastAt: 0 };
-    const taskId = song && song.taskId;
+    const taskId = song.taskId;
     if (taskId !== undefined) progressThrottles.set(taskId, state);
     void cancelToken; // 保留签名（ADR §5 步骤 5）；取消判断仍以 song._cancelRequested 为准
 
@@ -124,10 +136,11 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
       // 没节流 —— 每个 chunk 的百分比几乎都是新的。
       if (pct < 100 && now - state.lastAt < PROGRESS_THROTTLE_MS) return;
       state.lastAt = now;
+      /** @type {{ id: string|undefined, progress: number, receivedBytes?: number, totalBytes?: number|null, speedBps?: number, etaSec?: number|null }} */
       const payload = { id: taskId, progress: pct };
       if (bytes) {
-        const r = speedMeter.nextSpeed(speedStates[taskId], Date.now(), bytes.receivedBytes, bytes.totalBytes);
-        speedStates[taskId] = r.state;
+        const r = speedMeter.nextSpeed(speedStates[String(taskId)], Date.now(), bytes.receivedBytes || 0, bytes.totalBytes || 0);
+        speedStates[String(taskId)] = r.state;
         payload.receivedBytes = bytes.receivedBytes;
         payload.totalBytes = bytes.totalBytes || null;
         payload.speedBps = r.speedBps;
@@ -135,7 +148,7 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
       }
       // 端口抛错（如 webContents 已销毁）只丢这一条进度事件，不得冒泡回下载循环
       // 中断传输 —— 与「端口抖动不污染队列状态」的承诺一致（M1.1 验收回归）。
-      guardPort(() => progress.emitProgress(taskId, payload), 'emitProgress');
+      guardPort(() => progress.emitProgress(String(taskId ?? ''), payload), 'emitProgress');
     };
   }
 
@@ -145,10 +158,10 @@ function createEvents({ getQueue, progress, persistQueue } = /** @type {any} */ 
    * 与原 `delete speedStates[song.taskId]` 等价；多清一格 throttle Map 不改变
    * 行为（终态后不再有进度回调；迟到的取消回调由 `_cancelRequested` 拦住）。
    *
-   * @param {string} taskId
+   * @param {string|undefined} taskId
    */
   function forget(taskId) {
-    delete speedStates[taskId];
+    delete speedStates[String(taskId)];
     progressThrottles.delete(taskId);
   }
 

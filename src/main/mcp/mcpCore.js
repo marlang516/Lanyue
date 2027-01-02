@@ -23,7 +23,7 @@ const SERVER_NAME = 'musicdl';
  *   name: string,
  *   description?: string,
  *   inputSchema?: unknown,
- *   channel: string,
+ *   channel: string|null,
  * }} McpTool
  * @typedef {{
  *   method?: unknown,
@@ -156,6 +156,7 @@ function createMcpHandler(deps) {
         const name = params && params.name;
         const tool = typeof name === 'string' ? byName.get(name) : undefined;
         if (!tool) return rpcError(id, -32602, `未知工具: ${String(name).slice(0, 64)}`);
+        if (!tool.channel) return rpcError(id, -32602, `工具不可用: ${tool.name}`);
         const base = { ts: Date.now(), tool: tool.name };
         // auditContext 曾是给应用内助手用的扩展字段（哪一轮、批量还是单项、几档风险）。
         // 助手下线后只剩外部 Agent 一个调用方，而外部调用方能自己在 JSON-RPC 体里塞这个键 ——

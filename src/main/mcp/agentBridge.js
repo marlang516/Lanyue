@@ -14,6 +14,7 @@ const { createMcpHandler } = require('./mcpCore');
 const { toolsForSource } = require('./tools');
 const auditSink = require('./auditSink');
 
+/** @param {string} channel @param {unknown[]} args */
 async function callTool(channel, args) {
   const fn = getInvokeHandler(channel);
   if (!fn) throw new Error(`通道未注册: ${channel}`);
@@ -24,7 +25,7 @@ async function callTool(channel, args) {
  * @param {Object} deps
  * @param {'agent'} deps.source 调用方身份，写进审计
  * @param {string} [deps.serverVersion]
- * @param {(entry:Object)=>void} [deps.onCall] 覆盖默认落点（HTTP 层要顺手数限流）
+ * @param {((entry:Record<string, unknown>)=>void) | null} [deps.onCall] 覆盖默认落点（HTTP 层要顺手数限流）
  */
 function createAgentBridge({ source, serverVersion = '0.0.0', onCall = null }) {
   return createMcpHandler({

@@ -10,6 +10,7 @@ const path = require('path');
 const prefs = require('../../../utils/prefs');
 const approvedDirs = require('../../approvedDirs');
 
+/** @param {unknown} p @returns {boolean} */
 function isValidPath(p) {
   if (!p || typeof p !== 'string') return false;
   if (/^(file|https?|data|javascript|ftp|smb|ms-|mailto):/i.test(p)) return false;
@@ -27,6 +28,7 @@ function isValidPath(p) {
  * `D:\Music\link` 指向 `C:\Windows` 后，`D:\Music\link\evil.dll`
  * 字符串上"在沙箱内"，实际读写落在沙箱外。
  */
+/** @param {string} filePath @returns {boolean} */
 function isInAllowedDir(filePath) {
   try {
     const resolved = path.resolve(filePath);

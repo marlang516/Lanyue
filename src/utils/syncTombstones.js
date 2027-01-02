@@ -25,18 +25,23 @@
 /** 墓碑保留时长：超过它的墓碑被回收（90 天足够覆盖多设备离线期）。 */
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** 三类可同步实体。 */
+/**
+ * @typedef {{ playlists: Record<string, number>, templates: Record<string, number>, history: Record<string, number> }} Tombstones
+ */
+
+/** 三类可同步实体。 @type {readonly ('playlists'|'templates'|'history')[]} */
 const KINDS = Object.freeze(['playlists', 'templates', 'history']);
 
 /** 键白名单：平台 id / 歌单 id / history 的 id:source 都落在这个字符集里。 */
 const KEY_RE = /^[A-Za-z0-9_.@:-]{1,200}$/;
 const POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** @param {unknown} key @returns {boolean} */
 function isSafeKey(key) {
   return typeof key === 'string' && KEY_RE.test(key) && !POLLUTION_KEYS.has(key);
 }
 
-/** 空墓碑集。 */
+/** 空墓碑集。 @returns {Tombstones} */
 function emptyTombstones() {
   return { playlists: {}, templates: {}, history: {} };
 }
@@ -45,13 +50,14 @@ function emptyTombstones() {
  * 归一化任意来源的墓碑（本地 prefs、远端快照、导入文件）。
  * 非法条目静默丢弃，永不抛错。
  * @param {*} raw
- * @returns {{playlists: Object, templates: Object, history: Object}}
+ * @returns {Tombstones}
  */
 function normalizeTombstones(raw) {
   const out = emptyTombstones();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const obj = /** @type {Record<string, unknown>} */ (raw);
   for (const kind of KINDS) {
-    const src = raw[kind];
+    const src = obj[kind];
     if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
     for (const [key, value] of Object.entries(src)) {
       if (!isSafeKey(key)) continue;
@@ -65,27 +71,34 @@ function normalizeTombstones(raw) {
 /**
  * 记一条墓碑（同键取较新的时间戳）。
  * @param {*} raw 现有墓碑
- * @param {'playlists'|'templates'|'history'} kind
+ * @param {string} kind
  * @param {string} key
- * @param {number} ts
+ * @param {unknown} ts
  */
 function recordTombstone(raw, kind, key, ts) {
   const out = normalizeTombstones(raw);
-  if (!KINDS.includes(kind) || !isSafeKey(key)) return out;
+  const k = /** @type {'playlists'|'templates'|'history'} */ (kind);
+  if (!KINDS.includes(k) || !isSafeKey(key)) return out;
   const n = Number(ts);
   if (!Number.isFinite(n) || n <= 0) return out;
-  out[kind][key] = Math.max(n, out[kind][key] || 0);
+  out[k][key] = Math.max(n, out[k][key] || 0);
   return out;
 }
 
-/** 撤销一条墓碑（恢复已删除的条目时用）。 */
+/**
+ * 撤销一条墓碑（恢复已删除的条目时用）
+ * @param {unknown} raw @param {string} kind @param {string} key @returns {Tombstones}
+ */
 function clearTombstone(raw, kind, key) {
   const out = normalizeTombstones(raw);
-  if (KINDS.includes(kind) && isSafeKey(key)) delete out[kind][key];
+  if (KINDS.includes(/** @type {'playlists'|'templates'|'history'} */ (kind)) && isSafeKey(key)) delete out[/** @type {'playlists'|'templates'|'history'} */ (kind)][key];
   return out;
 }
 
-/** 合并两侧墓碑：每键取较新时间戳。 */
+/**
+ * 合并两侧墓碑：每键取较新时间戳
+ * @param {unknown} a @param {unknown} b @returns {Tombstones}
+ */
 function mergeTombstones(a, b) {
   const out = normalizeTombstones(a);
   const other = normalizeTombstones(b);
@@ -97,7 +110,10 @@ function mergeTombstones(a, b) {
   return out;
 }
 
-/** 回收过期墓碑（时钟异常时宁可不删：ts 在未来也保留）。 */
+/**
+ * 回收过期墓碑（时钟异常时宁可不删：ts 在未来也保留）
+ * @param {unknown} raw @param {unknown} now @param {unknown} [maxAgeMs] @returns {Tombstones}
+ */
 function gcTombstones(raw, now, maxAgeMs = MAX_AGE_MS) {
   const out = emptyTombstones();
   const t = Number(now) || Date.now();
@@ -115,13 +131,16 @@ function gcTombstones(raw, now, maxAgeMs = MAX_AGE_MS) {
  * 实体是否已被墓碑宣判删除。
  * 墓碑不旧于实体时间戳 ⇒ 删除有效；实体在那之后又更新过 ⇒ 视为重新创建。
  * @param {*} raw 墓碑
- * @param {'playlists'|'templates'|'history'} kind
+ * @param {string} kind
  * @param {string} key
- * @param {number} entityTs 实体的 updatedAt / finishedAt
+ * @param {unknown} entityTs 实体的 updatedAt / finishedAt
+ * @returns {boolean}
  */
 function isTombstoned(raw, kind, key, entityTs) {
-  if (!raw || !KINDS.includes(kind) || !isSafeKey(key)) return false;
-  const ts = Number(raw[kind] && raw[kind][key]);
+  if (!raw || typeof raw !== 'object' || !KINDS.includes(/** @type {'playlists'|'templates'|'history'} */ (kind)) || !isSafeKey(key)) return false;
+  const obj = /** @type {Record<string, Record<string, unknown>|undefined>} */ (raw);
+  const bucket = obj[/** @type {'playlists'|'templates'|'history'} */ (kind)];
+  const ts = Number(bucket && bucket[key]);
   if (!Number.isFinite(ts) || ts <= 0) return false;
   const et = Number(entityTs);
   return ts >= (Number.isFinite(et) ? et : 0);

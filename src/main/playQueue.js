@@ -13,10 +13,18 @@ const path = require('path');
 const { atomicWriteJson, safeReadJson } = require('../utils/atomicFile');
 const logger = require('../utils/logger');
 
+/**
+ * @typedef {{ app?: { getPath: (name: 'userData') => string } }} PlayQueuePort
+ * @typedef {{ queue?: unknown[], playIdx?: number, progressSec?: number, loopMode?: number, isShuffled?: boolean }} PlayQueueData
+ */
+
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
+/** @type {PlayQueuePort} */
 let _port = {};
+/** @param {PlayQueuePort | null} [port] */
 function setPlayQueuePort(port) { _port = port || {}; }
 
+/** @param {'userData'} name @returns {string} */
 function _appGetPath(name) {
   const app = _port.app;
   if (app && typeof app.getPath === 'function') {
@@ -25,13 +33,16 @@ function _appGetPath(name) {
   try { return require('electron').app.getPath(name); } catch (_e) { return ''; }
 }
 
+/** @type {ReturnType<typeof setTimeout>|null} */
 let playQueuePersistTimer = null;
 /** 落盘队列条数上限。通道本身是 t.any()，没有上限就等于允许渲染层把任意大小对象写盘（m-7）。 */
 const MAX_PERSISTED_QUEUE = 2000;
 const PLAY_QUEUE_FILE = () => path.join(_appGetPath('userData'), 'play-queue.json');
 
+/** @type {PlayQueueData|null} */
 let _pendingPlayQueueData = null;
 
+/** @param {PlayQueueData} data */
 function persistPlayQueue(data) {
   _pendingPlayQueueData = data;
   if (playQueuePersistTimer) return;
@@ -46,7 +57,9 @@ function flushPlayQueueNow() {
   if (!latest) return;
   try {
     // latest = { queue: [...], playIdx: number }
-    const queue = Array.isArray(latest?.queue) ? latest.queue.slice(0, MAX_PERSISTED_QUEUE) : [];
+    const queue = Array.isArray(latest?.queue)
+      ? /** @type {Array<Record<string, unknown> | null | undefined>} */ (latest.queue).slice(0, MAX_PERSISTED_QUEUE)
+      : [];
     // 剔除 data: 协议的 cover（base64 数据极大，恢复后 player loadAndPlay 会重新获取）
     const clean = queue.map(song => {
       if (!song) return song;
@@ -68,7 +81,7 @@ function flushPlayQueueNow() {
     };
     atomicWriteJson(PLAY_QUEUE_FILE(), payload);
   } catch (e) {
-    logger.warn('播放队列持久化失败:', e.message);
+    logger.warn('播放队列持久化失败:', e instanceof Error ? e.message : e);
   }
 }
 
@@ -81,7 +94,7 @@ async function loadPersistedPlayQueue() {
       return null;
     }
     if (res.empty) return null;
-    const obj = res.data;
+    const obj = /** @type {Record<string, unknown> | null | undefined} */ (res.data);
     if (!obj || !Array.isArray(obj.queue)) return null;
     logger.log(`[PlayQueue] 从磁盘恢复 ${obj.queue.length} 首歌曲`);
     return {
@@ -93,7 +106,7 @@ async function loadPersistedPlayQueue() {
       updatedAt: obj.updatedAt,
     };
   } catch (e) {
-    logger.warn('播放队列加载失败:', e.message);
+    logger.warn('播放队列加载失败:', e instanceof Error ? e.message : e);
     return null;
   }
 }

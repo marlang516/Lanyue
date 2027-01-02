@@ -154,6 +154,7 @@ function register(options) {
     const src = (typeof template === 'string' && template.trim())
       || (typeof req.naming === 'string' && req.naming.trim())
       || naming.DEFAULT_TEMPLATE;
+    /** @type {Record<string, unknown>} */
     const out = {
       preview: naming.previewTemplate(src),
       unknown: naming.unknownPlaceholders(src),

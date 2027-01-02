@@ -26,12 +26,18 @@ const { safeSend } = require('./context');
 
 const TICK_MS = 2500;
 
+/** @type {ReturnType<typeof setInterval>|null} */
 let _timer = null;
+/** @type {string|null} */
 let _lastText = null;      // 快路径：与上次原文相同直接跳过
 const _seen = new Set();    // 已提示过的内容指纹（同一首歌换分享文案也不再重复弹）
 const SEEN_MAX = 50;        // 有界环形：Set 保持插入序，超量逐出最早的
 
-/** 纯函数核心：传入剪贴板文本，返回通知载荷或 null（供单测直驱） */
+/**
+ * 纯函数核心：传入剪贴板文本，返回通知载荷或 null（供单测直驱）
+ * @param {unknown} text
+ * @returns {Record<string, unknown>|null}
+ */
 function inspect(text) {
   if (typeof text !== 'string' || !text || text === _lastText) return null;
   _lastText = text;
@@ -68,7 +74,7 @@ function _tick() {
     const payload = inspect(clipboard.readText());
     if (payload) safeSend('clipboard-link', payload);
   } catch (e) {
-    logger.warn('[clipboardWatch] 嗅探失败:', e.message || e);
+    logger.warn('[clipboardWatch] 嗅探失败:', e instanceof Error ? e.message : e);
   }
 }
 

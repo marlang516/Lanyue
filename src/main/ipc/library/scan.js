@@ -6,6 +6,7 @@
 
 const { handle } = require('../register');
 
+/** @param {{ scan: ReturnType<typeof import('./domain/scan')> }} deps */
 function register(deps) {
   const { scan } = deps;
 
@@ -15,7 +16,7 @@ function register(deps) {
     try {
       return await scan.scanLocalLibrary(dirPath);
     } catch (e) {
-      return { error: e.message, songs: [] };
+      return { error: e instanceof Error ? e.message : String(e), songs: [] };
     }
   });
 

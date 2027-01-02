@@ -24,7 +24,11 @@ const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const DEFAULT_RATE_LIMIT = { capacity: 120, refillPerSec: 30 };
 const MAX_BATCH = 20;
 
-/** 令牌桶：容量 = 突发上限，refill = 稳态配额。时钟注入以便测试。 */
+/**
+ * 令牌桶：容量 = 突发上限，refill = 稳态配额。时钟注入以便测试。
+ * @param {{ capacity: number, refillPerSec: number, now: () => number }} opts
+ * @returns {{ tryTake: (cost?: number) => ({ ok: boolean, retryAfterSec?: number }) }}
+ */
 function createTokenBucket({ capacity, refillPerSec, now }) {
   let tokens = capacity;
   let last = now();
@@ -43,6 +47,7 @@ function createTokenBucket({ capacity, refillPerSec, now }) {
   };
 }
 
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a));
   const bb = Buffer.from(String(b));
@@ -50,6 +55,7 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+/** @param {import('http').ServerResponse} res @param {number} status @param {unknown} payload */
 function json(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
@@ -59,35 +65,46 @@ function json(res, status, payload) {
 /**
  * @param {Object} deps
  * @param {string} deps.token Bearer 令牌
- * @param {(msg:Object)=>Promise<Object|null>} deps.handleMessage 单条 JSON-RPC 分发
- * @param {{capacity:number,refillPerSec:number}} [deps.rateLimit] 令牌桶参数
+ * @param {(msg:unknown)=>Promise<unknown|null>} deps.handleMessage 单条 JSON-RPC 分发
+ * @param {{capacity?:number,refillPerSec?:number}} [deps.rateLimit] 令牌桶参数
  * @param {() => number} [deps.now] 时钟注入（测试用固定时钟，不靠 sleep）
- * @param {(info:{retryAfterSec:number}) => void} [deps.onRejected] 限流计数回调
+ * @param {((info:{retryAfterSec:number}) => void)|null} [deps.onRejected] 限流计数回调
  * @returns {{start:(port:number)=>Promise<{port:number}>, stop:()=>Promise<void>, listening:boolean, port:number}}
  */
 function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT, now = Date.now, onRejected = null }) {
   const bucket = createTokenBucket({ ...DEFAULT_RATE_LIMIT, ...rateLimit, now });
+  /** @type {import('http').Server|null} */
   let server = null;
   let boundPort = 0;
 
+  /**
+   * @param {import('http').IncomingMessage} req
+   * @returns {Promise<string>}
+   */
   async function readBody(req) {
     let size = 0;
+    /** @type {Buffer[]} */
     const chunks = [];
     for await (const chunk of req) {
-      size += chunk.length;
+      const c = /** @type {Buffer} */ (chunk);
+      size += c.length;
       if (size > MAX_BODY_BYTES) {
         // 超限：耗尽流再回 413，避免客户端收到 ECONNRESET 以外的困惑行为
         req.on('error', () => {});
         req.resume();
         throw Object.assign(new Error('PAYLOAD_TOO_LARGE'), { code: 'EBODYTOOLARGE' });
       }
-      chunks.push(chunk);
+      chunks.push(c);
     }
     return Buffer.concat(chunks).toString('utf8');
   }
 
+  /**
+   * @param {import('http').IncomingMessage} req
+   * @param {import('http').ServerResponse} res
+   */
   async function route(req, res) {
-    const url = new URL(req.url, 'http://127.0.0.1');
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
     if (url.pathname !== MCP_PATH) return json(res, 404, { error: 'not found' });
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
@@ -112,18 +129,21 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
     try {
       raw = await readBody(req);
     } catch (e) {
-      if (e.code === 'EBODYTOOLARGE') return json(res, 413, { error: 'payload too large' });
+      const code = e && typeof e === 'object' ? /** @type {{ code?: string }} */ (e).code : undefined;
+      if (code === 'EBODYTOOLARGE') return json(res, 413, { error: 'payload too large' });
       return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
     }
 
+    /** @type {unknown} */
     let msg;
     try {
       msg = JSON.parse(raw);
     } catch (_e) {
       const take = bucket.tryTake(1);
       if (!take.ok) {
-        if (onRejected) onRejected({ retryAfterSec: take.retryAfterSec });
-        res.setHeader('Retry-After', String(take.retryAfterSec));
+        const retryAfterSec = take.retryAfterSec || 1;
+        if (onRejected) onRejected({ retryAfterSec });
+        res.setHeader('Retry-After', String(retryAfterSec));
         return json(res, 429, { error: 'rate_limited' });
       }
       return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
@@ -141,8 +161,9 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
     const cost = Array.isArray(msg) ? Math.max(1, msg.length) : 1;
     const take = bucket.tryTake(cost);
     if (!take.ok) {
-      if (onRejected) onRejected({ retryAfterSec: take.retryAfterSec });
-      res.setHeader('Retry-After', String(take.retryAfterSec));
+      const retryAfterSec = take.retryAfterSec || 1;
+      if (onRejected) onRejected({ retryAfterSec });
+      res.setHeader('Retry-After', String(retryAfterSec));
       return json(res, 429, { error: 'rate_limited' });
     }
 
@@ -156,7 +177,7 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
       if (r === null) { res.writeHead(202); return res.end(); }
       return json(res, 200, r);
     } catch (e) {
-      return json(res, 500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: e.message || 'internal error' } });
+      return json(res, 500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: e instanceof Error ? e.message : 'internal error' } });
     }
   }
 
@@ -166,12 +187,13 @@ function createMcpServer({ token, handleMessage, rateLimit = DEFAULT_RATE_LIMIT,
       return new Promise((resolve, reject) => {
         server = http.createServer((req, res) => {
           route(req, res).catch(e => {
-            try { json(res, 500, { error: String(e && e.message || e) }); } catch (_e) { /* 已应答 */ }
+            try { json(res, 500, { error: String((e instanceof Error && e.message) || e) }); } catch (_e) { /* 已应答 */ }
           });
         });
         server.on('error', reject);
         server.listen(port, '127.0.0.1', () => {
-          boundPort = server.address().port;
+          const addr = server && server.address();
+          boundPort = addr && typeof addr === 'object' ? addr.port : 0;
           resolve({ port: boundPort });
         });
       });

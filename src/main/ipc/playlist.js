@@ -20,6 +20,30 @@ const playlistDomain = require('./playlist/domain');
 const { migrateLocalSongIds, localTrackId } = require('../../shared/localTrackId.mjs');
 const tombstoneStore = require('../tombstoneStore');
 
+/**
+ * @typedef {{
+ *   get?: (key: string) => unknown,
+ *   set?: (key: string, value: unknown) => unknown,
+ *   getTrash?: () => unknown,
+ *   saveTrash?: (t: unknown) => void,
+ *   loadUserPlaylists?: () => unknown,
+ *   saveUserPlaylists?: (p: unknown) => void,
+ * }} PlaylistPrefs
+ * @typedef {import('./playlist/domain').Playlist} Playlist
+ * @typedef {import('../../utils/playlistTrash').TrashItem} TrashItem
+ */
+
+/**
+ * @param {{
+ *   domain?: typeof import('./playlist/domain'),
+ *   infra?: {
+ *     prefs: PlaylistPrefs,
+ *     api: { getPlatformPlaylistSongs: (source: string, playlistId: string) => Promise<unknown> },
+ *     cookie: { getLoggedInSources: () => string[] },
+ *     trash: typeof import('./playlist/infra/trash'),
+ *   },
+ * }} [deps]
+ */
 function register(deps = {}) {
   const domain = deps.domain;
   const infra = deps.infra;
@@ -35,25 +59,29 @@ function register(deps = {}) {
 
   // 启动即清过期回收站条目（30 天 TTL，规则在 utils/playlistTrash.js 一家管）
   // prefs 适配器可能暴露 getTrash；回退到直接 prefs.get
-  const _trashArr = (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);
+  const _getPref = /** @type {(key: string) => unknown} */ (prefs.get);
+  const _trashArr = /** @type {TrashItem[]} */ ((typeof prefs.getTrash === 'function') ? prefs.getTrash() : (_getPref(TRASH_KEY) || []));
   const { trash: alive, purged } = trashMod.purgeExpired(_trashArr, Date.now());
   if (purged.length) {
-    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(alive); else prefs.set(TRASH_KEY, alive);
+    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(alive); else /** @type {(key: string, value: unknown) => unknown} */ (prefs.set)(TRASH_KEY, alive);
   }
 
+  /** @returns {TrashItem[]} */
   function _trash() {
-    return (typeof prefs.getTrash === 'function') ? prefs.getTrash() : (prefs.get(TRASH_KEY) || []);
+    return /** @type {TrashItem[]} */ ((typeof prefs.getTrash === 'function') ? prefs.getTrash() : (_getPref(TRASH_KEY) || []));
   }
+  /** @param {unknown} t */
   function _saveTrash(t) {
-    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(t); else prefs.set(TRASH_KEY, t);
+    if (typeof prefs.saveTrash === 'function') prefs.saveTrash(t); else /** @type {(key: string, value: unknown) => unknown} */ (prefs.set)(TRASH_KEY, t);
   }
   function _loadPlaylists() {
-    const raw = (typeof prefs.loadUserPlaylists === 'function') ? prefs.loadUserPlaylists() : (prefs.get('userPlaylists') || []);
+    const raw = (typeof prefs.loadUserPlaylists === 'function') ? prefs.loadUserPlaylists() : (_getPref('userPlaylists') || []);
     // 旧形状本地行（id=路径）读出即升为哈希 id，迁移结果随下次写回落盘
-    return migrateLocalSongIds(raw).playlists;
+    return /** @type {Playlist[]} */ (migrateLocalSongIds(raw).playlists);
   }
+  /** @param {import('../../utils/playlistTrash').PlaylistLike[]} p */
   function _savePlaylists(p) {
-    if (typeof prefs.saveUserPlaylists === 'function') prefs.saveUserPlaylists(p); else prefs.set('userPlaylists', p);
+    if (typeof prefs.saveUserPlaylists === 'function') prefs.saveUserPlaylists(p); else /** @type {(key: string, value: unknown) => unknown} */ (prefs.set)('userPlaylists', p);
   }
 
   // 获取所有用户歌单；支持 opts.trash —— 带 {trash:true} 返回回收站视图
@@ -200,7 +228,7 @@ function register(deps = {}) {
 
   // ── 跨源聚合 ─────────────────────────────────────────────
   handle('aggregate-cross-source', async (_, opts) => {
-    const o = (opts && typeof opts === 'object' && !Array.isArray(opts)) ? opts : {};
+    const o = /** @type {Record<string, unknown>} */ ((opts && typeof opts === 'object' && !Array.isArray(opts)) ? opts : {});
     const mark = o.markDuplicates !== false;
     const includeLocal = o.includeLocal === true;
     const orderMerged = o.orderMerged === true;
@@ -228,7 +256,7 @@ function register(deps = {}) {
           groups.push({ source: src, songs: Array.isArray(songs) ? songs : [] });
           fetched[src] = SOURCE_FETCH_LIMIT;
         } catch (e) {
-          logger.warn('[aggregate] 拉取歌单失败，降级为空:', src, e && e.message);
+          logger.warn('[aggregate] 拉取歌单失败，降级为空:', src, e instanceof Error ? e.message : e);
           groups.push({ source: src, songs: [] });
           failed.push(src);
         }
@@ -264,7 +292,7 @@ function register(deps = {}) {
           }));
         localGroup = { source: 'local', songs: localSongs };
       } catch (e) {
-        logger.warn('[aggregate] 本地曲库组加载失败，跳过:', e && e.message);
+        logger.warn('[aggregate] 本地曲库组加载失败，跳过:', e instanceof Error ? e.message : e);
         failed.push('local');
       }
     }
@@ -274,12 +302,14 @@ function register(deps = {}) {
       { markDuplicates: mark, fetched }
     );
 
+    /** @type {Map<string, Array<(typeof merged.songs)[number]>>} */
     const clusters = new Map();
     for (const s of merged.songs) {
       if (!s._crossSource || !Array.isArray(s._dupOf)) continue;
       const k = [...s._dupOf, aggSongKey(s)].sort().join('|');
-      if (!clusters.has(k)) clusters.set(k, []);
-      clusters.get(k).push(s);
+      let bucket = clusters.get(k);
+      if (!bucket) { bucket = []; clusters.set(k, bucket); }
+      bucket.push(s);
     }
 
     const loggedIn = new Set(cookie.getLoggedInSources());

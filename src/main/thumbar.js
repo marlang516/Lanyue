@@ -27,7 +27,7 @@ const ICON_SCALE_FACTOR = 2;
  * @typedef {Object} ThumbarWindow
  * @property {() => boolean} [isDestroyed]
  * @property {{send: (channel: string) => void}} webContents
- * @property {(buttons: Array<{tooltip: string, icon: unknown, flags: string[], click: () => void}>) => boolean} setThumbarButtons
+ * @property {(buttons: import('electron').ThumbarButton[]) => boolean} setThumbarButtons
  */
 
 /** @type {() => ThumbarWindow|null} */
@@ -92,7 +92,7 @@ function update(playState = {}) {
   const isPlaying = !!playState.isPlaying;
   if (isPlaying === _lastPlaying) return false;
   try {
-    const buttons = buildButtonActions(isPlaying).map((b) => ({
+    const buttons = /** @type {import('electron').ThumbarButton[]} */ (buildButtonActions(isPlaying).map((b) => ({
       tooltip: b.tooltip,
       icon: iconFor(b.icon),
       flags: ['enabled'],
@@ -102,7 +102,7 @@ function update(playState = {}) {
           w.webContents.send(b.channel);
         }
       },
-    }));
+    })));
     const ok = win.setThumbarButtons(buttons);
     _lastPlaying = isPlaying;
     return ok !== false;

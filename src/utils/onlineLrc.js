@@ -22,14 +22,24 @@ const fs = require('fs');
 const { sidecarPathFor } = require('./relinkRefs');
 const { isAborted } = require('./abort');
 
+/**
+ * @typedef {{
+ *   readAudioMetadata?: (filePath: string) => Promise<{ title?: string, artist?: string } | null | undefined>,
+ *   getLyrics?: (id: unknown, source: string, title: string, artist: string) => Promise<{ lrc?: string } | null>,
+ * }} LrcDeps
+ * @typedef {{ filePath: string, lrc: string, source: string, error?: string }} LrcNotice
+ */
+
 const ONLINE_LRC_TTL_MS = 30 * 60 * 1000;     // 失败结果缓存 30 分钟
 const ONLINE_LRC_TIMEOUT_MS = 10 * 1000;       // 单次拉取超时
 const ONLINE_LRC_MAX_PARALLEL = 2;             // 最大并发
 
 const _inflight = new Set();
 const _done = new Map();                        // filePath → timestamp
+/** @type {Array<{ filePath: string, deps: LrcDeps }>} */
 const _queue = [];
 let _running = 0;
+/** @type {((payload: LrcNotice) => void)|null} */
 let _notify = null;  // (filePath, lrc) => void  通知回调
 
 /**
@@ -44,6 +54,7 @@ function setOnlineLrcNotifier(fn) {
  * 调度一次拉取任务
  * 立即返回，实际拉取在后台异步进行
  */
+/** @param {string} filePath @param {LrcDeps} [deps] */
 function scheduleOnlineLrcFetch(filePath, deps = {}) {
   if (!filePath || typeof filePath !== 'string') return;
   if (_inflight.has(filePath)) return;
@@ -57,14 +68,21 @@ function scheduleOnlineLrcFetch(filePath, deps = {}) {
 function _drain() {
   while (_running < ONLINE_LRC_MAX_PARALLEL && _queue.length > 0) {
     const job = _queue.shift();
+    if (!job) break;
     _run(job).catch(() => {});
   }
 }
 
-/** 单次拉取加超时与取消竞速：超时/取消都解析为空串，取消时立刻收尾 */
+/**
+ * 单次拉取加超时与取消竞速：超时/取消都解析为空串，取消时立刻收尾
+ * @param {Promise<{lrc?: string}|null|undefined>} promise
+ * @param {AbortSignal|undefined} signal
+ * @returns {Promise<string>}
+ */
 function lyricTextWithTimeout(promise, signal) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    /** @param {(v: string) => void} settle @param {string} value */
     const finish = (settle, value) => {
       if (settled) return;
       settled = true;
@@ -88,14 +106,15 @@ function lyricTextWithTimeout(promise, signal) {
 /**
  * 拉取一首本地歌曲的在线歌词并写 sidecar。
  * @param {string} filePath
- * @param {{ readAudioMetadata?: Function, getLyrics?: Function }} [deps]
+ * @param {LrcDeps} [deps]
  * @param {{ signal?: AbortSignal }} [opts]
  * @returns {Promise<{ title: string, artist: string, lrc: string }>}
  */
 async function fetchLyricText(filePath, deps = {}, opts = {}) {
   const signal = opts && opts.signal;
   const readMeta = deps.readAudioMetadata || (require('./localLibrary').readAudioMetadata);
-  const getLrc = deps.getLyrics || (require('../api/music').getLyrics);
+  const getLrc = deps.getLyrics
+    || /** @type {(id: unknown, source: string, title: string, artist: string) => Promise<{ lrc?: string } | null>} */ (/** @type {unknown} */ (require('../api/music').getLyrics));
 
   const meta = await readMeta(filePath);
   const title = (meta && meta.title) || '';
@@ -118,7 +137,7 @@ async function fetchLyricText(filePath, deps = {}, opts = {}) {
 /**
  * 立即拉取并等待完成（批量歌词 job 用）。
  * @param {string} filePath
- * @param {{ readAudioMetadata?: Function, getLyrics?: Function }} [deps]
+ * @param {LrcDeps} [deps]
  * @param {{ signal?: AbortSignal }} [opts]
  */
 async function fetchOnlineLrc(filePath, deps = {}, opts = {}) {
@@ -126,6 +145,7 @@ async function fetchOnlineLrc(filePath, deps = {}, opts = {}) {
   return { title: res.title, artist: res.artist, lrc: res.lrc };
 }
 
+/** @param {{ filePath: string, deps: LrcDeps }} job */
 async function _run({ filePath, deps }) {
   _running++;
   try {
@@ -162,7 +182,7 @@ async function _run({ filePath, deps }) {
     // 异常路径：同样通知 renderer，避免 UI 永远卡在"正在获取"占位
     _done.set(filePath, Date.now());
     if (_notify) {
-      try { _notify({ filePath, lrc: '', source: 'error', error: String(e && e.message || e) }); } catch (_e) { /* 回调失败忽略 */ }
+      try { _notify({ filePath, lrc: '', source: 'error', error: String((e instanceof Error && e.message) || e) }); } catch (_e) { /* 回调失败忽略 */ }
     }
   } finally {
     _inflight.delete(filePath);

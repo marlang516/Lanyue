@@ -29,6 +29,7 @@ const path = require('path');
 // 支持「前缀 + 原始 GitHub URL」形态的镜像，实测均支持 releases 资产的 302→206 断点续传
 const MIRROR_PREFIXES = ['https://ghproxy.net/', 'https://gh.ddlc.top/'];
 
+/** @param {string|null} ymlText @returns {{ owner: string, repo: string }|null} */
 function parseGithubFeed(ymlText) {
   if (!ymlText) return null;
   const owner = /^\s*owner:\s*['"]?([^'"\r\n#]+?)['"]?\s*$/m.exec(ymlText);
@@ -55,6 +56,7 @@ function parseGithubFeed(ymlText) {
  * （NsisUpdater 的 set verifyUpdateCodeSignature 全仓从未被调用），
  * 它只是构建期决定「要不要去算 publisherName」的提示位。
  */
+/** @param {string|null} ymlText @returns {string|null} */
 function readPublisherName(ymlText) {
   if (!ymlText) return null;
   const m = /^\s*publisherName:\s*['"]?([^'"\r\n#]*?)['"]?\s*$/m.exec(ymlText);
@@ -80,6 +82,7 @@ function readPublisherName(ymlText) {
  * 在此之前镜像等价于「半撤掉」，这是有意识的取舍：
  * 宁可更新失败并提示手动下载，也不静默安装未签名的安装包。
  */
+/** @param {string|null|undefined} ymlText @returns {boolean} */
 function isMirrorFeedTrusted(ymlText) {
   const yml = ymlText === undefined ? readAppUpdateYml() : ymlText;
   if (!yml) return false; // 开发环境 / yml 读不到 —— 同样不可信
@@ -96,6 +99,7 @@ class UntrustedMirrorError extends Error {
   }
 }
 
+/** @param {{ owner?: string, repo?: string }|null} feed @param {readonly string[]} [prefixes] @returns {Array<{provider: 'generic', url: string}>} */
 function buildMirrorFeeds(feed, prefixes = MIRROR_PREFIXES) {
   if (!feed || !feed.owner || !feed.repo) return [];
   return prefixes.map((p) => ({
@@ -114,11 +118,13 @@ function buildMirrorFeeds(feed, prefixes = MIRROR_PREFIXES) {
  * 用 /releases/latest 而不是 /releases：自动更新失败时用户要的是"最新版"，
  * 不必自己在列表里挑；也避开我们自己维护 tag 名。
  */
+/** @param {{ owner?: string, repo?: string }|null} feed @returns {string|null} */
 function buildReleasesPageUrl(feed) {
   if (!feed || !feed.owner || !feed.repo) return null;
   return `https://github.com/${feed.owner}/${feed.repo}/releases/latest`;
 }
 
+/** @returns {string|null} */
 function readAppUpdateYml() {
   try {
     return fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
@@ -140,9 +146,9 @@ function getReleasesPageUrl() {
 /**
  * 切到镜像 feed。
  *
- * @param {object} autoUpdater
- * @param {{provider:string,url:string}} feed
- * @param {{yml?:string}} [opts] 测试注入点：传 yml 文本可覆盖「读磁盘」这一默认行为。
+ * @param {typeof import('electron-updater').autoUpdater} autoUpdater
+ * @param {{provider:'generic',url:string}} feed
+ * @param {{yml?: string|null}} [opts] 测试注入点：传 yml 文本可覆盖「读磁盘」这一默认行为。
  *        生产路径不传，走 readAppUpdateYml()。传 null 显式表示「没有 yml」⇒ 不可信。
  * @throws {UntrustedMirrorError} 产物无 publisherName（签名校验空转）时拒绝切换
  */

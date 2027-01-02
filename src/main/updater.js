@@ -79,25 +79,34 @@ autoUpdater.autoInstallOnAppQuit = false; // 用户确认后安装
 // computeReleaseNotes 返回 { version, note }[]。先收成普通值再发，
 // 发送失败只记日志，不许把进行中的检查或下载拖失败。
 
+/** @param {unknown} info @returns {Record<string, unknown>} */
 function cloneSafeVersion(info) {
+  /** @type {Record<string, unknown>} */
   const payload = {};
   try {
     if (!info || typeof info !== 'object') return payload;
-    const version = info.version;
+    const it = /** @type {Record<string, unknown>} */ (info);
+    const version = it.version;
     if (typeof version === 'string' || typeof version === 'number') payload.version = String(version);
   } catch (_e) { /* version 读不出来就省略，不能让通知把检查拖失败 */ }
   return payload;
 }
 
-/** 字符串原样保留；{version, note}[] 收成纯字符串字段；其余丢掉。 */
+/**
+ * 字符串原样保留；{version, note}[] 收成纯字符串字段；其余丢掉。
+ * @param {unknown} notes
+ * @returns {string | Array<{version: string, note: string}> | undefined}
+ */
 function cloneSafeReleaseNotes(notes) {
   if (typeof notes === 'string') return notes;
   if (!Array.isArray(notes)) return undefined;
+  /** @type {Array<{version: string, note: string}>} */
   const out = [];
   for (const item of notes) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    const version = item.version;
-    const note = item.note;
+    const it = /** @type {Record<string, unknown>} */ (item);
+    const version = it.version;
+    const note = it.note;
     if (typeof version !== 'string' && typeof version !== 'number') continue;
     if (note != null && typeof note !== 'string' && typeof note !== 'number') continue;
     out.push({ version: String(version), note: note == null ? '' : String(note) });
@@ -105,10 +114,11 @@ function cloneSafeReleaseNotes(notes) {
   return out;
 }
 
+/** @param {unknown} info @returns {Record<string, unknown>} */
 function cloneSafeUpdateNotice(info) {
   try {
     const payload = cloneSafeVersion(info);
-    const notes = cloneSafeReleaseNotes(info && info.releaseNotes);
+    const notes = cloneSafeReleaseNotes(info && typeof info === 'object' ? /** @type {Record<string, unknown>} */ (info).releaseNotes : undefined);
     if (notes !== undefined) payload.releaseNotes = notes;
     return payload;
   } catch (_e) {
@@ -116,8 +126,9 @@ function cloneSafeUpdateNotice(info) {
   }
 }
 
+/** @param {unknown} progressObj @returns {{ percent: number, bytesPerSecond: number }} */
 function cloneSafeProgress(progressObj) {
-  const src = progressObj && typeof progressObj === 'object' ? progressObj : {};
+  const src = progressObj && typeof progressObj === 'object' ? /** @type {Record<string, unknown>} */ (progressObj) : {};
   let percent = 0;
   let bytesPerSecond = 0;
   try {
@@ -129,24 +140,28 @@ function cloneSafeProgress(progressObj) {
   return { percent, bytesPerSecond };
 }
 
+/** @param {unknown} info @returns {{ message: string, manualUrl: string|null }} */
 function cloneSafeFailure(info) {
+  /** @type {{ message: string, manualUrl: string|null }} */
   const payload = { message: '', manualUrl: null };
   if (!info || typeof info !== 'object') return payload;
   try {
-    if (typeof info.message === 'string') payload.message = info.message;
-    if (typeof info.manualUrl === 'string') payload.manualUrl = info.manualUrl;
+    const it = /** @type {Record<string, unknown>} */ (info);
+    if (typeof it.message === 'string') payload.message = it.message;
+    if (typeof it.manualUrl === 'string') payload.manualUrl = it.manualUrl;
   } catch (_e) { /* 失败通知本身不许再抛 */ }
   return payload;
 }
 
 /** 更新事件的唯一出口。通道名保持字面量，契约扫描认的是 safeSend('…')。 */
+/** @param {string} channel @param {unknown} [payload] */
 function safeSend(channel, payload) {
   let wins;
   try {
     const { BrowserWindow } = require('electron');
     wins = typeof BrowserWindow.getAllWindows === 'function' ? BrowserWindow.getAllWindows() : [];
   } catch (err) {
-    logger.warn(`[Updater] 通知渲染层失败 (${channel}): ${err && err.message ? err.message : err}`);
+    logger.warn(`[Updater] 通知渲染层失败 (${channel}): ${errMsg(err)}`);
     return;
   }
   if (!Array.isArray(wins)) return;
@@ -159,7 +174,7 @@ function safeSend(channel, payload) {
       if (payload === undefined) wc.send(channel);
       else wc.send(channel, payload);
     } catch (err) {
-      logger.warn(`[Updater] 通知渲染层失败 (${channel}): ${err && err.message ? err.message : err}`);
+      logger.warn(`[Updater] 通知渲染层失败 (${channel}): ${errMsg(err)}`);
     }
   }
 }
@@ -168,7 +183,7 @@ autoUpdater.on('checking-for-update', () => {
   logger.log('[Updater] Checking for updates...');
 });
 
-autoUpdater.on('update-available', (info) => {
+autoUpdater.on('update-available', (/** @type {unknown} */ info) => {
   const payload = cloneSafeUpdateNotice(info);
   logger.log('[Updater] Update available:', payload.version);
   safeSend('update-available', payload);
@@ -179,11 +194,11 @@ autoUpdater.on('update-not-available', () => {
   safeSend('update-not-available');
 });
 
-autoUpdater.on('download-progress', (progressObj) => {
+autoUpdater.on('download-progress', (/** @type {unknown} */ progressObj) => {
   safeSend('update-download-progress', cloneSafeProgress(progressObj));
 });
 
-autoUpdater.on('update-downloaded', (info) => {
+autoUpdater.on('update-downloaded', (/** @type {unknown} */ info) => {
   const payload = cloneSafeVersion(info);
   logger.log('[Updater] Downloaded:', payload.version);
   safeSend('update-downloaded', payload);
@@ -212,11 +227,15 @@ let _mirrorBlocked = false;
  * 拿不到就不给 —— 那时文案自动退回"或到 GitHub Releases 页面手动下载"，
  * 而不是指向一个不存在的按钮。
  */
+/** @param {unknown} err */
+function errMsg(err) { return err instanceof Error ? err.message : String(err); }
+
+/** @param {unknown} err */
 function manualFailureInfo(err) {
   const manualUrl = isNetworkFailure(err) ? getReleasesPageUrl() : null;
   return {
     manualUrl,
-    message: describeUpdateError(err, {
+    message: describeUpdateError(/** @type {Error} */ (err), {
       mirrorTried: _mirrorTried,
       mirrorBlocked: _mirrorBlocked,
       manualAvailable: !!manualUrl,
@@ -225,7 +244,7 @@ function manualFailureInfo(err) {
 }
 
 autoUpdater.on('error', (err) => {
-  logger.warn('[Updater] Error:', err.message);
+  logger.warn('[Updater] Error:', errMsg(err));
   if (!shouldReportEventError({ userInitiated: _userInitiated, flowInFlight: _flowInFlight })) return;
   safeSend('update-error', cloneSafeFailure(manualFailureInfo(err)));
 });
@@ -239,6 +258,7 @@ autoUpdater.on('error', (err) => {
 // 镜像提供的安装包无从验证。此时 useMirrorFeed 抛 UntrustedMirrorError，
 // 镜像**不参与**本轮兜底，措辞也必须跟着改成「镜像因未签名而停用」，
 // 不能说「镜像源均已试过」——那句话在这种情况下是假话。
+/** @param {string} label @returns {Promise<boolean>} */
 async function tryMirrorFeeds(label) {
   const feeds = getMirrorFeeds();
   if (!feeds.length) return false;
@@ -254,15 +274,16 @@ async function tryMirrorFeeds(label) {
       await autoUpdater.checkForUpdates();
       return true;
     } catch (err) {
-      if (err && err.code === 'ERR_UPDATE_MIRROR_UNTRUSTED') {
+      const code = err && typeof err === 'object' ? /** @type {{code?: string}} */ (err).code : undefined;
+      if (code === 'ERR_UPDATE_MIRROR_UNTRUSTED') {
         // 信任闸门拦下 —— 这是配置事实，不是「某个镜像挂了」。整轮都不再试：
         // 换另一个镜像源同样无 publisherName 可用，试下去只是让用户多等。
         _mirrorBlocked = true;
-        logger.warn(`[Updater] 镜像兜底已停用: ${err.message}`);
+        logger.warn(`[Updater] 镜像兜底已停用: ${errMsg(err)}`);
         return false;
       }
       _mirrorTried = true;
-      logger.warn(`[Updater] 镜像源 ${i + 1} 失败: ${err.message}`);
+      logger.warn(`[Updater] 镜像源 ${i + 1} 失败: ${errMsg(err)}`);
     }
   }
   return false;
