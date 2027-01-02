@@ -39,6 +39,7 @@ const ERROR_CODES = {
 
   // 内部错误
   INTERNAL_ERROR:     'INTERNAL_ERROR',      // 内部错误
+  CANCELLED:          'CANCELLED',           // 用户取消的长任务
 };
 
 // ── 用户友好消息映射 ──────────────────────────────────────
@@ -68,6 +69,7 @@ const ERROR_MESSAGES = {
   [ERROR_CODES.KEYWORD_INVALID]:      () =>  '搜索关键词不能为空',
 
   [ERROR_CODES.INTERNAL_ERROR]:       (/** @type {string|undefined} */ p) => `${p || ''}内部错误，请重试`,
+  [ERROR_CODES.CANCELLED]:            () => '任务已取消',
 };
 
 // ── 错误对象工厂 ──────────────────────────────────────────

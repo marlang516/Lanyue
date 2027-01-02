@@ -11,10 +11,17 @@
 
 /**
  * @param {number} max 同时持有上限（>=1）
+ */
+function normalizeLimit(max) {
+  return Number.isFinite(Number(max)) && Number(max) >= 1 ? Math.floor(Number(max)) : 1;
+}
+
+/**
+ * @param {number} max 同时持有上限（>=1）
  * @returns {{tryAcquire: () => boolean, release: () => void, active: () => number, max: number}}
  */
 function createGate(max) {
-  const limit = Number.isFinite(Number(max)) && Number(max) >= 1 ? Math.floor(Number(max)) : 1;
+  const limit = normalizeLimit(max);
   let active = 0;
   return {
     max: limit,
@@ -32,4 +39,42 @@ function createGate(max) {
   };
 }
 
-module.exports = { createGate };
+/**
+ * 排队式并发上限：与 createGate 的区别是拿不到名额时排队等待而不是拒绝，
+ * 适合「一批任务最多同时跑 N 个」的批处理（探测、批量拉取）。
+ * @param {number} max 同时执行上限（>=1）
+ * @returns {{run: <T>(fn: () => Promise<T> | T) => Promise<T>, active: () => number, max: number}}
+ */
+function createLimiter(max) {
+  const limit = normalizeLimit(max);
+  let active = 0;
+  /** @type {Array<{ fn: () => any, resolve: (v: any) => void, reject: (e: any) => void }>} */
+  const queue = [];
+
+  function pump() {
+    while (active < limit && queue.length) {
+      const task = /** @type {{ fn: () => any, resolve: (v: any) => void, reject: (e: any) => void }} */ (queue.shift());
+      active += 1;
+      Promise.resolve()
+        .then(() => task.fn())
+        .then(task.resolve, task.reject)
+        .finally(() => {
+          active -= 1;
+          pump();
+        });
+    }
+  }
+
+  return {
+    max: limit,
+    active: () => active,
+    run(fn) {
+      return new Promise((resolve, reject) => {
+        queue.push({ fn, resolve, reject });
+        pump();
+      });
+    },
+  };
+}
+
+module.exports = { createGate, createLimiter };

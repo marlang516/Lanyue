@@ -57,12 +57,17 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
   assert.match(zh['settings.advanced.webdavHint'], /安全存储/);
 });
 
-test('R-06：源可用性实测入口（按钮 → probeSources → 逐源结果展示）', () => {
+test('R-06：源可用性实测入口（按钮 → job 化 probe-sources → 逐源结果展示 + 取消）', () => {
   const store = readSettingsStore();
-  assert.match(store, /'probeSources'/, 'settings store 未调用 probe-sources');
+  assert.match(store, /'startJob'/, 'settings store 未通过 job 层启动探测');
+  assert.match(store, /'probe-sources'/, 'settings store 未请求 probe-sources 任务');
+  assert.match(store, /'cancelJob'/, 'settings store 缺少取消任务入口');
+  assert.match(store, /onJobProgress|onJobFinished/, 'settings store 未订阅 job 进度/终态事件');
   assert.match(store, /runSourceProbe/);
+  assert.match(store, /cancelSourceProbe/);
   const view = read('src/renderer/app/views/SettingsView.vue');
   assert.match(view, /@click="runSourceProbe"/, '账号页缺少探测按钮');
+  assert.match(view, /@click="cancelSourceProbe"/, '探测进行中应提供取消按钮');
   assert.match(view, /settings\.probeResults/, '探测结果必须展示出来');
   assert.match(view, /probeOk/, '应区分可用/不可用');
   assert.match(view, /probeFail/);

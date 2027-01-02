@@ -110,6 +110,9 @@ const CHANNELS = {
   'get-platforms':  { invoke: MAIN },
   'get-source-health': { invoke: MAIN },
   'probe-sources':  { invoke: MAIN },
+  // 统一后台任务（job / 进度 / 取消）：start 立即返回 jobId，进度与终态走推送事件
+  'job-start':      { invoke: MAIN, args: [['kind', t.str(32)], ['params', t.obj()]] },
+  'job-cancel':     { invoke: MAIN, args: [['jobId', t.str(64)]] },
   // 音源插件体系：内置源清单 + 用户导入音源（脚本经静态分析与沙箱执行后才注册）
   'source-plugins-list':         { invoke: MAIN },
   'source-plugins-pick-file':    { invoke: MAIN },
@@ -300,6 +303,8 @@ const CHANNELS = {
   'clipboard-link':        { receive: MAIN },
   'download-progress':     { receive: MAIN },
   'download-error':        { receive: MAIN },
+  'job-progress':          { receive: MAIN },
+  'job-finished':          { receive: MAIN },
   'play-queue-restored':   { receive: MAIN },
   'local-lrc-fetched':     { receive: MAIN },
   'local-library-changed': { receive: MAIN },
@@ -448,6 +453,9 @@ const METHODS = {
   setGlobalShortcuts: 'set-global-shortcuts',
   getSourceHealth: 'get-source-health',
   probeSources: 'probe-sources',
+  // 统一后台任务
+  startJob: 'job-start',
+  cancelJob: 'job-cancel',
   getPlatforms: 'get-platforms',
   sourcePluginsList: 'source-plugins-list',
   sourcePluginsPickFile: 'source-plugins-pick-file',
@@ -467,6 +475,8 @@ const EVENTS = {
   onClipboardLink: 'clipboard-link',
   onDownloadProgress: 'download-progress',
   onDownloadError: 'download-error',
+  onJobProgress: 'job-progress',
+  onJobFinished: 'job-finished',
   onPlayQueueRestored: 'play-queue-restored',
   onLocalLrcFetched: 'local-lrc-fetched',
   onLocalLibraryChanged: 'local-library-changed',
