@@ -23,6 +23,7 @@ const path = require('path');
 const logger = require('./logger');
 const fsa = require('./fsAsync');
 const { atomicWriteJsonAsync, safeReadJsonAsync } = require('./atomicFile');
+const { throwIfAborted } = require('./abort');
 const { isOversizedDataCover } = require('./coverThumb');
 
 let _userDataPath = null;
@@ -118,9 +119,12 @@ async function saveIndex(index) {
  * @param {Function} scanDirectory - 扫描目录函数
  * @param {Function} readAudioMetadata - 读取元数据函数
  * @param {Function} [onProgress] - 进度回调
+ * @param {{ signal?: AbortSignal }} [opts] - signal 取消后立即中止，且不落盘半成品索引
  * @returns {Promise<{ songs: Array, added: number, removed: number, updated: number }>}
  */
-async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProgress) {
+async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProgress, opts = {}) {
+  const signal = opts && opts.signal;
+  throwIfAborted(signal);
   const index = await loadIndex();
   const sameDirIndex = index.dirPath === dirPath;
   const existingSongs = sameDirIndex ? (index.songs || []) : [];
@@ -130,7 +134,8 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
   const metadataStale = sameDirIndex && Number(index.metaVersion) !== METADATA_SCHEMA;
 
   // 扫描当前目录所有文件
-  const currentFiles = await scanDirectory(dirPath, onProgress);
+  const currentFiles = await scanDirectory(dirPath, onProgress, { signal });
+  throwIfAborted(signal);
   const currentFileSet = new Set(currentFiles);
 
   // 找出新增和修改的文件
@@ -138,6 +143,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
   const existingTracks = [...existingSongs]; // 复制一份
 
   for (const fp of currentFiles) {
+    throwIfAborted(signal);
     const existingIdx = existingFileMap[fp];
     if (existingIdx !== undefined) {
       // 文件已存在，检查是否修改（通过 mtime）。stat 失败说明文件已被删除，
@@ -165,6 +171,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
   let addedCount = 0;
 
   for (let i = 0; i < toUpdate.length; i += BATCH) {
+    throwIfAborted(signal);
     const batch = toUpdate.slice(i, i + BATCH);
     const results = await Promise.allSettled(
       batch.map(async ({ filePath, idx, isNew }) => {
@@ -210,6 +217,9 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
     if (!s || !s.filePath) return false;
     return currentFileSet.has(s.filePath);
   });
+
+  // 取消时绝不落盘：半成品索引比旧索引更糟（下次启动会把缺失条目当已删除）
+  throwIfAborted(signal);
 
   // 保存索引
   await saveIndex({

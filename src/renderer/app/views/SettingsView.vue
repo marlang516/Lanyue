@@ -8,7 +8,7 @@ import {
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
-  saveWebdav, syncWebdav, runSourceProbe, cancelSourceProbe,
+  saveWebdav, syncWebdav, cancelWebdavSync, runSourceProbe, cancelSourceProbe,
   importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile, installCatalogSource, refreshSourceCatalog, setProxySearchEnabled,
   saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
   connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
@@ -863,6 +863,9 @@ function replayGainLabel(mode: string): string {
             </button>
             <button class="ly-btn" :disabled="!!settings.webdavBusy || !settings.webdav.url" @click="syncWebdav">
               {{ settings.webdavBusy === 'sync' ? t('settings.advanced.webdavSyncing') : t('settings.advanced.webdavSyncNow') }}
+            </button>
+            <button v-if="settings.webdavBusy === 'sync'" class="ly-btn ly-btn-danger" @click="cancelWebdavSync">
+              {{ t('settings.advanced.webdavCancel') }}
             </button>
           </div>
           <p class="hint">{{ t('settings.advanced.webdavLastSync', { at: webdavLastSyncText }) }}</p>

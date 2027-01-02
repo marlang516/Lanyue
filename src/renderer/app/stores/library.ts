@@ -6,7 +6,9 @@
  */
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
-import { call, callSafe } from '../core/bridge';
+import { callSafe } from '../core/bridge';
+import { startJobSession, jobErrorText } from '../core/job';
+import type { JobSession } from '../core/job';
 import { getPrefString, setPref } from '../core/prefs';
 import { toast, errText } from '../core/toast';
 import { t } from '../core/i18n';
@@ -30,6 +32,7 @@ interface LibraryState {
   lastScan: number;
   loading: boolean;
   scanning: boolean;
+  scanMsg: string;
   error: string;
   keyword: string;
   format: string;
@@ -40,6 +43,8 @@ interface LibraryState {
   focusKey: string;
   batchMode: boolean;
   selected: Set<string>;
+  lyricsBusy: boolean;
+  lyricsMsg: string;
 }
 
 export const library = reactive<LibraryState>({
@@ -48,6 +53,7 @@ export const library = reactive<LibraryState>({
   lastScan: 0,
   loading: false,
   scanning: false,
+  scanMsg: '',
   error: '',
   keyword: '',
   format: 'all',
@@ -57,6 +63,8 @@ export const library = reactive<LibraryState>({
   focusKey: '',
   batchMode: false,
   selected: new Set<string>(),
+  lyricsBusy: false,
+  lyricsMsg: '',
 });
 
 export const selectedCount: ComputedRef<number> = computed(() => library.selected.size);
@@ -208,8 +216,15 @@ export async function initLibrary(): Promise<void> {
 }
 
 let scanSeq = 0;
-/** 扫描串行执行。进行中的不能取消，但过期结果不能落地；结束后若还有更新的目录，再扫那一次。 */
+/** 扫描串行执行。过期结果不能落地；结束后若还有更新的目录，再扫那一次。 */
 let scanChain: Promise<void> = Promise.resolve();
+let scanSession: JobSession | null = null;
+
+interface ScanJobOutcome {
+  status: string;
+  result?: unknown;
+  errorText?: string;
+}
 
 export function scanLibrary(dir: string = library.dirPath, silent = false): Promise<void> {
   if (!dir) return Promise.resolve();
@@ -219,33 +234,87 @@ export function scanLibrary(dir: string = library.dirPath, silent = false): Prom
   return job;
 }
 
+/** 启动扫描 job 并等它的终态（进度推进到 library.scanMsg，可被 cancelScan 取消） */
+function runScanJob(seq: number, dir: string): Promise<ScanJobOutcome> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (outcome: ScanJobOutcome): void => {
+      if (settled) return;
+      settled = true;
+      scanSession = null;
+      resolve(outcome);
+    };
+    void startJobSession('library-scan', { dirPath: dir }, {
+      onProgress: (p) => {
+        if (seq !== scanSeq) return;
+        library.scanMsg = p.total > 0
+          ? t('local.scanProgress', { done: p.done, total: p.total })
+          : t('local.scanning');
+      },
+      onFinished: (p) => {
+        const errorText = p.error && p.error.error != null ? String(p.error.error) : '';
+        finish({ status: p.status, result: p.result, errorText });
+      },
+      onStartFailed: (err) => {
+        finish({ status: 'error', errorText: jobErrorText(err) });
+      },
+    }).then((session) => {
+      if (settled) return;
+      if (seq !== scanSeq) {
+        // 排队期间用户又换了目录：立刻取消这次过期扫描，别让中间目录动索引
+        if (session) void session.cancel();
+        return;
+      }
+      scanSession = session;
+    });
+  });
+}
+
 async function performScan(seq: number, dir: string, silent: boolean): Promise<void> {
   // 排队期间又选了更新的目录：跳过这一次，避免主进程索引停在中间目录。
   if (seq !== scanSeq) return;
   library.scanning = true;
+  library.scanMsg = t('local.scanning');
   if (!silent) library.error = '';
   try {
-    const r = await call<ScanLibraryResult>('scanLocalLibrary', dir);
+    const outcome = await runScanJob(seq, dir);
     if (seq !== scanSeq) return;
-    if (r && r.error) {
-      library.error = r.error;
-    } else {
-      library.songs = Array.isArray(r && r.songs) ? (r.songs as LocalSong[]) : [];
-      library.lastScan = Date.now();
-      library.dirPath = dir;
-      const relinked = r && r.relinked;
-      if (!silent) {
-        let msg = t('toast.localScanComplete', { count: library.songs.length });
-        if (relinked && relinked.fixed) msg += t('toast.localRelinkNote', { n: relinked.fixed });
-        toast.success(msg);
-      }
+    if (outcome.status === 'cancelled') {
+      library.scanMsg = t('local.scanCancelled');
+      if (!silent) toast.warn(library.scanMsg);
+      return;
+    }
+    if (outcome.status === 'error') {
+      library.scanMsg = '';
+      library.error = outcome.errorText || t('local.scanFailed');
+      return;
+    }
+    const r = (outcome.result && typeof outcome.result === 'object' ? outcome.result : {}) as ScanLibraryResult;
+    library.songs = Array.isArray(r.songs) ? (r.songs as LocalSong[]) : [];
+    library.lastScan = Date.now();
+    library.dirPath = dir;
+    library.scanMsg = '';
+    const relinked = r.relinked;
+    if (!silent) {
+      let msg = t('toast.localScanComplete', { count: library.songs.length });
+      if (relinked && relinked.fixed) msg += t('toast.localRelinkNote', { n: relinked.fixed });
+      toast.success(msg);
     }
   } catch (e) {
     if (seq !== scanSeq) return;
+    library.scanMsg = '';
     library.error = errText(e, t('local.scanFailed'));
   } finally {
-    if (seq === scanSeq) library.scanning = false;
+    if (seq === scanSeq) {
+      library.scanning = false;
+      scanSession = null;
+    }
   }
+}
+
+export async function cancelScan(): Promise<void> {
+  if (!scanSession) return;
+  await scanSession.cancel();
 }
 
 export async function chooseDirectory(): Promise<void> {
@@ -308,4 +377,57 @@ export async function deleteSong(song: LocalSong): Promise<void> {
 
 export function openInFolder(song: LocalSong | null | undefined): void {
   if (song && song.filePath) void callSafe('openFolder', [song.filePath], null);
+}
+
+/* ── 批量歌词（job：进度推进 + 可取消）─────────────────────── */
+
+let lyricsSession: JobSession | null = null;
+
+export async function fetchSelectedLyrics(): Promise<void> {
+  if (library.lyricsBusy) return;
+  const list = selectedSongs();
+  if (!list.length) {
+    toast.warn(t('toast.localNeedSelect'));
+    return;
+  }
+  const songs = list.map((s) => ({ filePath: s.filePath, title: s.title, artist: s.artist }));
+  library.lyricsBusy = true;
+  library.lyricsMsg = t('local.lyricsProgress', { done: 0, total: songs.length });
+  lyricsSession = null;
+  const session = await startJobSession('batch-lyrics', { songs }, {
+    onProgress: (p) => {
+      library.lyricsMsg = t('local.lyricsProgress', { done: p.done, total: p.total });
+    },
+    onFinished: (p) => {
+      lyricsSession = null;
+      library.lyricsBusy = false;
+      if (p.status === 'cancelled') {
+        library.lyricsMsg = t('local.lyricsCancelled');
+        toast.warn(library.lyricsMsg);
+        return;
+      }
+      if (p.status === 'error') {
+        const msg = p.error && p.error.error != null ? String(p.error.error) : '';
+        library.lyricsMsg = t('local.lyricsFailed', { msg: msg || t('local.scanFailed') });
+        toast.error(library.lyricsMsg);
+        return;
+      }
+      const results = Array.isArray(p.result) ? (p.result as Array<{ ok?: boolean }>) : [];
+      const ok = results.filter((r) => r && r.ok === true).length;
+      library.lyricsMsg = t('local.lyricsDone', { ok, total: results.length });
+      toast.success(library.lyricsMsg);
+    },
+    onStartFailed: (err) => {
+      lyricsSession = null;
+      library.lyricsBusy = false;
+      library.lyricsMsg = t('local.lyricsFailed', { msg: jobErrorText(err) || t('local.scanFailed') });
+      toast.error(library.lyricsMsg);
+    },
+  });
+  if (library.lyricsBusy) lyricsSession = session;
+}
+
+export async function cancelFetchLyrics(): Promise<void> {
+  if (!lyricsSession) return;
+  await lyricsSession.cancel();
 }

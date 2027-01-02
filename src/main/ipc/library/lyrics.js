@@ -33,24 +33,8 @@ function register(deps) {
   });
 
   // 批量获取歌词（按 title/artist 搜索网易云，写入 sidecar）
-  handle('batch-fetch-lyrics', async (_, songs) => {
-    const results = [];
-    for (const s of songs) {
-      try {
-        // C1: 该通道会在 filePath 旁写 .lrc sidecar —— 必须先过沙箱，
-        // 否则等于绕过同文件其余 handler 的 C9 校验往任意路径写文件
-        if (!s || !isValidPath(s.filePath) || !isInAllowedDir(s.filePath)) {
-          results.push({ filePath: s && s.filePath, ok: false, error: '路径不可访问' });
-          continue;
-        }
-        await lyrics.scheduleOnlineLrcFetch(s.filePath);
-        results.push({ filePath: s.filePath, ok: true });
-      } catch (e) {
-        results.push({ filePath: s.filePath, ok: false, error: e.message });
-      }
-    }
-    return results;
-  });
+  // 逐曲沙箱校验与循环都在 domain：IPC 通道与 job runner 共用同一实现。
+  handle('batch-fetch-lyrics', (_, songs) => lyrics.fetchBatch(songs));
 }
 
 module.exports = register;

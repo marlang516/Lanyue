@@ -5,6 +5,7 @@ import {
   groups, focusGroup, visibleSongs,
   initLibrary, scanLibrary, chooseDirectory, toggleSelect, toggleSelectAll,
   addSelectedToQueue, deleteSong, openInFolder, setView, openGroup, closeGroup,
+  cancelScan, fetchSelectedLyrics, cancelFetchLyrics,
 } from '../stores/library';
 import type { LibraryView } from '../stores/library';
 import type { LocalSong } from '../stores/types';
@@ -136,7 +137,11 @@ function onViewClick(v: LibraryView) {
           <Icon name="refresh" :size="14" :class="{ spin: library.scanning }" />
           {{ library.scanning ? t('local.scanning') : t('local.scan') }}
         </button>
+        <button v-if="library.scanning" class="ly-btn ly-btn-danger" @click="cancelScan">
+          {{ t('local.scanCancel') }}
+        </button>
       </div>
+      <p v-if="library.scanning && library.scanMsg" class="scan-msg">{{ library.scanMsg }}</p>
 
       <div class="line">
         <div class="ly-search kw">
@@ -259,6 +264,9 @@ function onViewClick(v: LibraryView) {
         <label class="all"><input type="checkbox" :checked="selectedCount > 0 && selectedCount >= visibleSongs.length" @change="toggleSelectAll" /> {{ t('local.selectAll') }}</label>
         <span class="ly-num">{{ t('local.selected', { count: selectedCount }) }}</span>
         <button class="ly-btn ly-btn-primary" :disabled="!selectedCount" @click="addSelectedToQueue">{{ t('pl.row.enqueue') }}</button>
+        <button class="ly-btn" :disabled="!selectedCount || library.lyricsBusy" @click="fetchSelectedLyrics">{{ t('local.fetchLyrics') }}</button>
+        <button v-if="library.lyricsBusy" class="ly-btn ly-btn-danger" @click="cancelFetchLyrics">{{ t('local.lyricsCancel') }}</button>
+        <span v-if="library.lyricsMsg" class="ly-num lyrics-msg">{{ library.lyricsMsg }}</span>
         <button class="ly-btn ly-btn-ghost" @click="exitBatch">{{ t('local.exitSelect') }}</button>
       </footer>
     </section>
@@ -315,6 +323,8 @@ function onViewClick(v: LibraryView) {
 .batch { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hairline); }
 .batch .all { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .batch input { accent-color: var(--au-1-ink); }
+.lyrics-msg { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-msg { margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

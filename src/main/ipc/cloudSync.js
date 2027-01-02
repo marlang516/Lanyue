@@ -298,63 +298,74 @@ function register(options = {}) {
     return { success: true };
   });
 
-  handle('cloud-sync-now', async () => {
-    const config = {
-      url: prefs.get('webdavUrl') || '',
-      user: prefs.get('webdavUser') || '',
-      pass: secretStore.decrypt(prefs.get('webdavPass') || ''),
-      allowInsecure: prefs.get('webdavAllowInsecure') === true,
-    };
-    // P0-1：非回环明文 http 带凭据时，渲染层 allowInsecure 布尔不能自批 ——
-    // 必须命中主进程原生授权登记，或现场弹 OS 确认框（渲染层无法伪造 / 自动接受）。
-    const registry = createGrantRegistry(prefs.get(GRANT_PREF_KEY));
-    const decision = evaluateHttpAuthz(config, registry.list());
-    if (decision.action === 'prompt') {
-      if (typeof _ports.confirmInsecureHttp !== 'function') {
-        logger.warn('[cloudSync] 非回环 http 明文凭据需要原生授权，但确认端口不可用，fail-closed');
-        return { success: false, error: 'INSECURE_HTTP_NEEDS_GRANT' };
-      }
-      let approved = false;
-      try {
-        approved = await _ports.confirmInsecureHttp({ url: config.url, origin: decision.origin });
-      } catch (e) {
-        logger.warn('[cloudSync] 不安全连接确认框失败:', e && e.message);
-        approved = false;
-      }
-      if (!approved) return { success: false, error: 'USER_DENIED_INSECURE_HTTP', denied: true };
-      registry.add(decision.origin);
-      prefs.set(GRANT_PREF_KEY, registry.list());
-      config.allowInsecure = true; // 本次已原生授权，放行 webdav 明文凭据闸
-    } else if (decision.action === 'use-grant') {
-      config.allowInsecure = true; // 该 origin 已在主进程授权登记内
+  handle('cloud-sync-now', () => runCloudSyncNow());
+}
+
+/**
+ * 执行一次 WebDAV 快照同步（IPC 通道与 job runner 共用）。
+ * signal 取消后不再推远端、不回写本地；report 汇报拉取/推送/回写三步进度。
+ *
+ * @param {{ signal?: AbortSignal, report?: (update: { done?: number, total?: number }) => void }} [opts]
+ * @returns {Promise<{ success: boolean, error?: string, denied?: boolean, summary?: object, conflictRetried?: boolean }>}
+ */
+async function runCloudSyncNow({ signal, report } = {}) {
+  const config = {
+    url: prefs.get('webdavUrl') || '',
+    user: prefs.get('webdavUser') || '',
+    pass: secretStore.decrypt(prefs.get('webdavPass') || ''),
+    allowInsecure: prefs.get('webdavAllowInsecure') === true,
+  };
+  // P0-1：非回环明文 http 带凭据时，渲染层 allowInsecure 布尔不能自批 ——
+  // 必须命中主进程原生授权登记，或现场弹 OS 确认框（渲染层无法伪造 / 自动接受）。
+  const registry = createGrantRegistry(prefs.get(GRANT_PREF_KEY));
+  const decision = evaluateHttpAuthz(config, registry.list());
+  if (decision.action === 'prompt') {
+    if (typeof _ports.confirmInsecureHttp !== 'function') {
+      logger.warn('[cloudSync] 非回环 http 明文凭据需要原生授权，但确认端口不可用，fail-closed');
+      return { success: false, error: 'INSECURE_HTTP_NEEDS_GRANT' };
     }
-    const result = await syncOnce({
-      config,
-      localData: {
-        userPlaylists: prefs.get('userPlaylists') || [],
-        downloadTemplates: prefs.get('downloadTemplates') || [],
-        downloadHistory: history.query({ limit: history.MAX_ENTRIES }).items,
-        tombstones: tombstoneStore.getTombstones(),
-      },
-      fetchSnapshot: webdav.fetchSnapshot,
-      pushSnapshot: webdav.pushSnapshot,
-      applyMerged: (merged) => {
-        prefs.set('userPlaylists', merged.userPlaylists);
-        prefs.set('downloadTemplates', merged.downloadTemplates);
-        prefs.set(tombstoneStore.PREF_KEY, merged.tombstones);
-        // 历史走 importEntries 的 id+source upsert，天然幂等
-        history.importEntries(merged.downloadHistory);
-        history.flush();
-      },
-    });
-    if (result.success) {
-      prefs.set('webdavLastSyncAt', Date.now());
-      // lastSyncAt 也走防抖。flush 必须在它之后，否则同步成功的歌单先落盘、
-      // 这个时间戳仍可能停在内存里。
-      prefs.flush();
+    let approved = false;
+    try {
+      approved = await _ports.confirmInsecureHttp({ url: config.url, origin: decision.origin });
+    } catch (e) {
+      logger.warn('[cloudSync] 不安全连接确认框失败:', e && e.message);
+      approved = false;
     }
-    return result;
+    if (!approved) return { success: false, error: 'USER_DENIED_INSECURE_HTTP', denied: true };
+    registry.add(decision.origin);
+    prefs.set(GRANT_PREF_KEY, registry.list());
+    config.allowInsecure = true; // 本次已原生授权，放行 webdav 明文凭据闸
+  } else if (decision.action === 'use-grant') {
+    config.allowInsecure = true; // 该 origin 已在主进程授权登记内
+  }
+  const result = await syncOnce({
+    config,
+    localData: {
+      userPlaylists: prefs.get('userPlaylists') || [],
+      downloadTemplates: prefs.get('downloadTemplates') || [],
+      downloadHistory: history.query({ limit: history.MAX_ENTRIES }).items,
+      tombstones: tombstoneStore.getTombstones(),
+    },
+    fetchSnapshot: webdav.fetchSnapshot,
+    pushSnapshot: webdav.pushSnapshot,
+    applyMerged: (merged) => {
+      prefs.set('userPlaylists', merged.userPlaylists);
+      prefs.set('downloadTemplates', merged.downloadTemplates);
+      prefs.set(tombstoneStore.PREF_KEY, merged.tombstones);
+      // 历史走 importEntries 的 id+source upsert，天然幂等
+      history.importEntries(merged.downloadHistory);
+      history.flush();
+    },
+    signal,
+    report,
   });
+  if (result.success) {
+    prefs.set('webdavLastSyncAt', Date.now());
+    // lastSyncAt 也走防抖。flush 必须在它之后，否则同步成功的歌单先落盘、
+    // 这个时间戳仍可能停在内存里。
+    prefs.flush();
+  }
+  return result;
 }
 
 async function getAllPrefs() {
@@ -372,5 +383,5 @@ async function getAllPrefs() {
 }
 
 module.exports = {
-  register, IMPORTABLE_PREF_KEYS, NONPORTABLE_PREF_KEYS, pickImportablePrefs, pickExportablePrefs,
+  register, runCloudSyncNow, IMPORTABLE_PREF_KEYS, NONPORTABLE_PREF_KEYS, pickImportablePrefs, pickExportablePrefs,
 };
