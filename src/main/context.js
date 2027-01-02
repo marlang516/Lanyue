@@ -8,12 +8,31 @@
  * 曲库监听等）一律通过构造注入传给各 IPC 模块，不再经 context 中转。
  */
 
+/**
+ * @typedef {Object} MainWindowLike
+ * @property {() => boolean} isDestroyed
+ * @property {{isDestroyed: () => boolean, send: (channel: string, ...args: unknown[]) => void}} webContents
+ * @property {() => void} minimize
+ * @property {() => void} maximize
+ * @property {() => void} unmaximize
+ * @property {() => boolean} isMaximized
+ * @property {() => void} close
+ * @property {() => [number, number]} getPosition
+ */
+
+/** @type {{app: unknown}|null} */
 let _ctx = null;
+/** @type {() => MainWindowLike|null} */
 let _getMainWindow = () => null;
+/** @type {() => unknown} */
 let _getDownloadQueue = () => [];
 
 const taskbarProgress = require('./taskbarProgress');
 
+/**
+ * @param {string} channel
+ * @param {unknown} payload
+ */
 function safeSend(channel, payload) {
   try {
     if (!_ctx) return;
@@ -29,6 +48,9 @@ function safeSend(channel, payload) {
   }
 }
 
+/**
+ * @param {{getMainWindow?: () => MainWindowLike|null, getDownloadQueue?: () => unknown, app?: unknown}} opts
+ */
 function init(opts) {
   _getMainWindow    = opts.getMainWindow    || (() => null);
   _getDownloadQueue = opts.getDownloadQueue || (() => []);

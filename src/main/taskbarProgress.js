@@ -4,13 +4,33 @@
 // 数据源：context.safeSend 在 queue-updated / download-progress 时调用 refresh()。
 // 本模块不 require electron —— 窗口/托盘 getter 由 index.js 注入，纯计算部分可单测。
 
+/**
+ * @typedef {Object} ProgressWindow
+ * @property {() => boolean} isDestroyed
+ * @property {(ratio: number) => void} setProgressBar
+ */
+
+/**
+ * @typedef {Object} ProgressTray
+ * @property {(tip: string) => void} setToolTip
+ */
+
+/** @type {() => ProgressWindow[]} */
 let _getWindows = () => [];
+/** @type {() => ProgressTray|null} */
 let _getTray = () => null;
+/** @type {number|null} */
 let _lastRatio = null;   // 上一次设置的进度值（去抖）
+/** @type {string|null} */
 let _lastTip = null;     // 上一次托盘文案
 
-/** 队列 → 统计（纯函数） */
+/**
+ * 队列 → 统计（纯函数）
+ * @param {unknown} list
+ * @returns {{pending: number, downloading: number, done: number, error: number, ratio: number, tooltip: string}}
+ */
 function computeQueueStats(list) {
+  /** @type {Array<{status?: string, progress?: number}>} */
   const arr = Array.isArray(list) ? list : [];
   let pending = 0, downloading = 0, done = 0, error = 0, sum = 0;
   for (const s of arr) {
@@ -37,6 +57,9 @@ function computeQueueStats(list) {
   return { pending, downloading, done, error, ratio, tooltip };
 }
 
+/**
+ * @param {{getWindows?: () => ProgressWindow[], getTray?: () => ProgressTray|null}} opts
+ */
 function init(opts) {
   _getWindows = opts.getWindows || (() => []);
   _getTray = opts.getTray || (() => null);
@@ -44,7 +67,10 @@ function init(opts) {
   _lastTip = null;
 }
 
-/** 依据当前队列刷新任务栏与托盘（幂等、去抖、永不抛错） */
+/**
+ * 依据当前队列刷新任务栏与托盘（幂等、去抖、永不抛错）
+ * @param {unknown} list
+ */
 function apply(list) {
   let s;
   try { s = computeQueueStats(list); } catch (_e) { return; }
@@ -67,6 +93,9 @@ function apply(list) {
   }
 }
 
+/**
+ * @param {() => unknown} getQueue
+ */
 function refresh(getQueue) {
   try { apply(getQueue()); } catch (_e) { /* 永不影响发送路径 */ }
 }

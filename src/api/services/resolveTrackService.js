@@ -35,6 +35,37 @@ const { normalizeSong, normalizeTrackResult, isTrackSuccess } = require('../../s
 const { shouldFallbackByCode, FALLBACK_CODES } = require('./fallbackCodes');
 const { normalizeDisabledPlatforms, filterDisabledCandidates } = require('./fallbackPolicy');
 
+/**
+ * @typedef {Object} ResolveOptions
+ * @property {boolean} [allowToggleSource]
+ * @property {(event: {type: 'toggled', from: string|undefined, to: string|undefined, matchedSong?: unknown}) => void} [onToggleSource]
+ * @property {string} [avoidSource]
+ * @property {boolean} [useAltMemory]
+ * @property {boolean} [isRefresh]
+ */
+
+/**
+ * @typedef {{id?: string|number, source?: string}} CandidateSong
+ */
+
+/**
+ * @typedef {Object} ResolveDeps
+ * @property {(id: string, source: string, quality?: string) => Promise<import('../../shared/dto').TrackResult>} getUrl
+ * @property {(platformId: string, keyword: string, page?: number) => Promise<unknown[]>} searchFn
+ * @property {(platformId: string) => boolean} [hasCookie]
+ * @property {(deps: {searchFn: (platformId: string, keyword: string) => Promise<unknown[]>, hasCookie: (platformId: string) => boolean}, song: import('../../shared/dto').Song) => Promise<CandidateSong[]>} findCandidates
+ * @property {(song: import('../../shared/dto').Song, quality?: string) => Promise<{url: string, ext?: string, lxSource?: string, lxId?: string}|null>} [resolveLxUrl]
+ * @property {{recordResult: (s: string, ok: boolean) => void, rankByHealth: (a: Array<{source?: string}>) => Array<{source?: string}>}} sourceHealth
+ * @property {(url: string, result: import('../../shared/dto').TrackResult) => Promise<{ok?: boolean, status?: number|null, reason?: string}|null>} [probeUrl]
+ * @property {() => unknown} [getDisabledPlatforms]
+ * @property {() => boolean} [fallbackEnabled]
+ * @property {(song: import('../../shared/dto').Song) => Promise<{filePath: string, title?: unknown, artist?: unknown, duration?: number, ext?: string}|null>} [findLocalMatch]
+ * @property {number} [switchDeadlineMs]
+ * @property {number} [resolveDeadlineMs]
+ * @property {number} [previewClipTtlMs]
+ * @property {() => number} [now]
+ */
+
 /** CDN 签名过期类 HTTP 错误：无 code 但也值得换源（直链临时失效，换源常能拿到新链） */
 const FALLBACK_HTTP_RE = /HTTP\s*(403|404|410)/i;
 
@@ -87,7 +118,7 @@ function shouldFallbackToOtherSource(result) {
  * 可能只是探测请求缺了正确 Referer 或 CDN 抖动，播放器/下载器自己请求时
  * 未必失败，故一律保守接受（返回 false），由后续消费方的失败路径兜底。
  *
- * @param {{ok?:boolean, status?:number|null, reason?:string}} probe testAudioLink 形状
+ * @param {{ok?:boolean, status?:number|null, reason?:string}|null|undefined} probe testAudioLink 形状
  * @returns {boolean}
  */
 function isDecisivelyDeadProbe(probe) {
@@ -96,13 +127,22 @@ function isDecisivelyDeadProbe(probe) {
   return probe.status === 404 || probe.status === 410;
 }
 
-/** 播放条点「换源」时传来的平台 id。别的形状一律当成没传。 */
+/**
+ * 播放条点「换源」时传来的平台 id。别的形状一律当成没传。
+ * @param {ResolveOptions|null|undefined} options
+ * @returns {string}
+ */
 function avoidSourceOf(options) {
   if (!options || typeof options.avoidSource !== 'string') return '';
   const id = options.avoidSource.trim().toLowerCase();
   return /^[a-z0-9_-]{1,32}$/.test(id) ? id : '';
 }
 
+/**
+ * @param {unknown} source
+ * @param {string} avoid
+ * @returns {boolean}
+ */
 function isAvoidedSource(source, avoid) {
   return !!avoid && String(source || '').trim().toLowerCase() === avoid;
 }
@@ -141,7 +181,11 @@ const PREVIEW_CLIP_TTL_MS = 10 * 60 * 1000;
 /** 负缓存条目上限，防止长时间运行后无限增长 */
 const PREVIEW_CLIP_MAX_ENTRIES = 500;
 
-/** 合并请求时每个调用方各拿一份浅拷贝，谁改了结果都不影响别人 */
+/**
+ * 合并请求时每个调用方各拿一份浅拷贝，谁改了结果都不影响别人
+ * @param {import('../../shared/dto').TrackResult} r
+ * @returns {import('../../shared/dto').TrackResult}
+ */
 function copyResult(r) {
   return (r && typeof r === 'object') ? { ...r } : r;
 }
@@ -156,6 +200,7 @@ function copyResult(r) {
  * @returns {Promise<T>}
  */
 function withDeadline(promise, ms, fallback) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve(fallback), ms);
@@ -185,7 +230,7 @@ const DEAD_LINK_REJECT = Object.freeze({
  * 咪咕、5sing 的 duration 恒为 0，酷狗 / QQ / B 站的取流结果不给 size 或 br。
  *
  * @param {{size?:number, sizeBytes?:number, br?:number, bitrate?:number}} result
- * @param {number} durationMs 所请求歌曲的声明时长（毫秒）
+ * @param {number|undefined} durationMs 所请求歌曲的声明时长（毫秒）
  * @returns {boolean}
  */
 function isPreviewClip(result, durationMs) {
@@ -202,27 +247,7 @@ function isPreviewClip(result, durationMs) {
 /**
  * 创建取流解析服务实例。
  *
- * @param {Object} deps
- * @param {(id:string, source:string, quality:string) => Promise<Object>} deps.getUrl
- * @param {(platformId:string, keyword:string, page?:number) => Promise<Array>} deps.searchFn
- * @param {(platformId:string) => boolean} deps.hasCookie
- * @param {(deps:Object, song:Object) => Promise<Array>} deps.findCandidates
- * @param {(song:Object, quality:string) => Promise<{url:string, ext?:string, lxSource?:string, lxId?:string}|null>}
- *        [deps.resolveLxUrl] 同平台 LX 音源兜底（内置平台取流失败后尝试；可选）
- * @param {{recordResult:(s:string,ok:boolean)=>void, rankByHealth:(a:Array)=>Array}} deps.sourceHealth
- * @param {(url:string, result:Object) => Promise<Object>} [deps.probeUrl] 候选直链预检（缺省不探测）
- * @param {() => unknown} [deps.getDisabledPlatforms] 换源禁用平台清单（prefs 原始值，每次解析至多读一次）
- * @param {() => boolean} [deps.fallbackEnabled] 跨源换源总开关（每次解析至多读一次；缺省=开）
- * @param {(song:Object) => Promise<{filePath:string,title?,artist?,duration?,ext?}|null>}
- *        [deps.findLocalMatch] 本地同曲回退（005 判据②）：本源与候选全败后，
- *        用用户自己下载过的文件续播（file:// 零网络）。返回 null = 无本地副本。
- *        匹配口径由注入方决定（api 层用跨源同曲严格判定：歌名+歌手+时长 5s 容差）。
- *        **与跨源总开关的关系**：本地文件不是「别家平台冒充」，是用户自己的副本，
- *        总开关关闭时依然生效——断网/下架时能听比诚实失败更重要（产品语义见台账 005）。
- * @param {number} [deps.switchDeadlineMs] 单次换源的截止预算（ms）
- * @param {number} [deps.resolveDeadlineMs] 整次解析的截止预算（ms）
- * @param {number} [deps.previewClipTtlMs] 试听片段判定的记忆时长（ms）
- * @param {() => number} [deps.now] 时钟注入（测试用；缺省 Date.now）
+ * @param {ResolveDeps} [deps]
  * @returns {Object} 冻结的服务实例
  */
 function createResolveTrackService({
@@ -247,14 +272,17 @@ function createResolveTrackService({
     throw new Error('[ResolveTrack] 必须注入 sourceHealth.recordResult');
   }
 
-  const explicitSwitchDeadlineMs = Number.isFinite(switchDeadlineMs) && switchDeadlineMs >= 0
-    ? switchDeadlineMs
+  const rawSwitch = switchDeadlineMs;
+  const explicitSwitchDeadlineMs = typeof rawSwitch === 'number' && Number.isFinite(rawSwitch) && rawSwitch >= 0
+    ? rawSwitch
     : SWITCH_DEADLINE_MS;
-  const explicitResolveDeadlineMs = Number.isFinite(resolveDeadlineMs) && resolveDeadlineMs >= 0
-    ? resolveDeadlineMs
+  const rawResolve = resolveDeadlineMs;
+  const explicitResolveDeadlineMs = typeof rawResolve === 'number' && Number.isFinite(rawResolve) && rawResolve >= 0
+    ? rawResolve
     : RESOLVE_DEADLINE_MS;
-  const clipTtlMs = Number.isFinite(previewClipTtlMs) && previewClipTtlMs >= 0
-    ? previewClipTtlMs
+  const rawClipTtl = previewClipTtlMs;
+  const clipTtlMs = typeof rawClipTtl === 'number' && Number.isFinite(rawClipTtl) && rawClipTtl >= 0
+    ? rawClipTtl
     : PREVIEW_CLIP_TTL_MS;
   const clock = typeof now === 'function' ? now : Date.now;
 
@@ -263,11 +291,23 @@ function createResolveTrackService({
    * 键里带声明时长：片段是「相对所请求那首歌」判出来的，同一条音源换一首
    * 时长不同的歌来请求，结论未必成立（例如它本来就是一首短歌）。
    */
+  /** @type {Map<string, number>} */
   const _previewClips = new Map();
+  /**
+   * @param {string|number} id
+   * @param {string|undefined} source
+   * @param {string|undefined} quality
+   * @param {number|undefined} declaredMs
+   * @returns {string}
+   */
   function clipKey(id, source, quality, declaredMs) {
     const sec = Math.floor(Number(declaredMs) / 1000);
     return `${source}:${id}|${quality || ''}|${Number.isFinite(sec) && sec > 0 ? sec : 0}`;
   }
+  /**
+   * @param {string} key
+   * @returns {boolean}
+   */
   function isKnownClip(key) {
     const exp = _previewClips.get(key);
     if (exp === undefined) return false;
@@ -275,6 +315,7 @@ function createResolveTrackService({
     _previewClips.delete(key);
     return false;
   }
+  /** @param {string} key */
   function rememberClip(key) {
     if (clipTtlMs <= 0) return;
     _previewClips.delete(key);
@@ -283,7 +324,8 @@ function createResolveTrackService({
       for (const [k, exp] of _previewClips) if (exp <= t) _previewClips.delete(k);
       // 仍然满：丢最早写入的一条（Map 保持插入序）
       if (_previewClips.size >= PREVIEW_CLIP_MAX_ENTRIES) {
-        _previewClips.delete(_previewClips.keys().next().value);
+        const oldest = _previewClips.keys().next().value;
+        if (oldest !== undefined) _previewClips.delete(oldest);
       }
     }
     _previewClips.set(key, clock() + clipTtlMs);
@@ -294,7 +336,14 @@ function createResolveTrackService({
    * 渲染层切歌时会反复重排预取，被丢掉的预取在主进程这边照跑；
    * 不合并的话同一首歌会同时解析好几遍，互相抢网络，每一路都更慢。
    */
+  /** @type {Map<string, Promise<import('../../shared/dto').TrackResult>>} */
   const _inflight = new Map();
+  /**
+   * @param {Partial<import('../../shared/dto').Song>|null|undefined} rawSong
+   * @param {string|undefined} quality
+   * @param {ResolveOptions} options
+   * @returns {string}
+   */
   function inflightKey(rawSong, quality, options) {
     if (!rawSong || typeof rawSong !== 'object') return '';
     // 换源回调是每个调用方自己的观察者，合并后后来者收不到事件，这种调用不合并。
@@ -318,6 +367,10 @@ function createResolveTrackService({
   }
 
   /** 安全记账：健康度统计失败绝不该影响取流主流程 */
+  /**
+   * @param {string} source
+   * @param {unknown} ok
+   */
   function record(source, ok) {
     try {
       sourceHealth.recordResult(source, !!ok);
@@ -326,6 +379,7 @@ function createResolveTrackService({
 
   // 换源禁用平台清单：每次 resolve() 调用至多读一次 prefs（懒解析 + 单次缓存），
   // 本源成功的主流路径零开销；getter 抛错按「无禁用」处理，不阻断取流。
+  /** @type {Set<string>|null} */
   let _disabledCache = null;
   function disabledPlatforms() {
     if (_disabledCache) return _disabledCache;
@@ -340,6 +394,7 @@ function createResolveTrackService({
   // 跨源换源总开关：**服务本身不藏产品决策**，缺省按「开」，
   // 关掉与否由注入方（api/index.js 读 fallbackPolicy.crossSourceEnabled）决定。
   // getter 抛错同样按「开」处理 —— 读盘故障不该让本来能换源听到的歌彻底播不了。
+  /** @type {boolean|null} */
   let _fallbackCache = null;
   function crossSourceOn() {
     if (_fallbackCache !== null) return _fallbackCache;
@@ -353,11 +408,14 @@ function createResolveTrackService({
 
   /**
    * 尝试单个源的取流，并记账健康度。
-   * @param {Function} [verify] 成功后的追加校验（async，返回 reject 对象=判死、null=接受）。
+   * @param {string} id
+   * @param {string} source
+   * @param {string|undefined} quality
+   * @param {(r: import('../../shared/dto').TrackResult) => Promise<{reason?: string, code?: string}|null>} [verify] 成功后的追加校验（async，返回 reject 对象=判死、null=接受）。
    *        判死时记健康度失败并返回失败对象 —— 错误码仅供内部，不外泄
    *        （全候选被否决时 resolve 返回的是本源错误）。
    * @param {number} [declaredMs] 声明时长（ms），用于试听片段缓存键
-   * @returns {Promise<Object|null>} 成功返回结果，失败返回 null（错误由调用方从 result 取）
+   * @returns {Promise<import('../../shared/dto').TrackResult>} 取流结果（失败时带 error/code）
    */
   async function trySource(id, source, quality, verify, declaredMs) {
     const ck = verify ? clipKey(id, source, quality, declaredMs) : '';
@@ -381,7 +439,7 @@ function createResolveTrackService({
           if (reject === PREVIEW_REJECT && ck) rememberClip(ck);
           logger.log(`[ResolveTrack] ${source} ${reject.reason}，跳过: ${r.url}`);
           record(source, false);
-          return fail(reject.code, `${source} ${reject.reason}`);
+          return fail(/** @type {string} */ (reject.code), `${source} ${reject.reason}`);
         }
       }
       record(source, isTrackSuccess(r));
@@ -389,8 +447,8 @@ function createResolveTrackService({
     } catch (e) {
       record(source, false);
       // gateway 已做错误收敛，此处仅兜底注入实现直接抛错的情况
-      logger.warn(`[ResolveTrack] ${source} 取流异常:`, (e && e.message) || e);
-      return fail('INTERNAL_ERROR', (e && e.message) || '取流异常');
+      logger.warn(`[ResolveTrack] ${source} 取流异常:`, e instanceof Error ? e.message : e);
+      return fail('INTERNAL_ERROR', e instanceof Error ? e.message : '取流异常');
     }
   }
 
@@ -407,23 +465,22 @@ function createResolveTrackService({
    *
    * @param {import('../../shared/dto').Song} rawSong
    * @param {string} [quality]
-   * @param {object} [options] 单次调用的行为覆盖（不改全局设置）
-   * @param {boolean} [options.allowToggleSource] 覆盖跨源换源总开关。
+   * @param {ResolveOptions} [options] 单次调用的行为覆盖（不改全局设置）
+   * options.allowToggleSource 覆盖跨源换源总开关。
    *        缺省 ⇒ 读注入的 fallbackEnabled（现有行为，零回归）。
    *        **必须显式区分「未传」与「传 false」** —— 用 typeof 判定而非 ??，
    *        否则 null 会被当成「未传」而悄悄放开了换源。
-   * @param {(event: {type:'toggled', from:string, to:string, matchedSong?:object}) => void}
-   *        [options.onToggleSource] 换源回调：只在**真正发生切换**时调用
+   * options.onToggleSource 换源回调：只在**真正发生切换**时调用
    *        （记忆路径与候选路径），本源成功不调用。给程序化消费方
    *        （MCP 工具 / AI 助手）一个事件通道 —— 它们从结果对象里读不到
    *        「中途换过源」这件事。
-   * @param {string} [options.avoidSource] 这一次不要试的平台 id（播放条一键换源）。
+   * options.avoidSource 这一次不要试的平台 id（播放条一键换源）。
    *        只跳过这一个源，候选仍由 findCandidates 找、再按健康度重排。
    *        非字符串或空串按未传。要真的去试别的源，调用方还得允许换源
    *        （allowToggleSource 或全局开关）。
-   * @param {boolean} [options.useAltMemory] 是否先试 `_altSource` 记忆。缺省跟
+   * options.useAltMemory 是否先试 `_altSource` 记忆。缺省跟
    *        allowToggleSource / 全局开关走；显式布尔时单独决定（播放：记忆照用、不搜别家）。
-   * @param {boolean} [options.isRefresh] 强制重新解析，**跳过 `_altSource` 记忆**，
+   * options.isRefresh 强制重新解析，**跳过 `_altSource` 记忆**，
    *        强制走本源重新取流。
    *
    *        语义澄清（这一点与 spotube 的同名参数不同）：
@@ -464,6 +521,12 @@ function createResolveTrackService({
     return p.then(copyResult);
   }
 
+  /**
+   * @param {Partial<import('../../shared/dto').Song>|null|undefined} rawSong
+   * @param {string|undefined} quality
+   * @param {ResolveOptions} [options]
+   * @returns {Promise<import('../../shared/dto').TrackResult>}
+   */
   async function resolveOnce(rawSong, quality, options = {}) {
     const song = normalizeSong(rawSong);
     if (!song.id || !song.source) {
@@ -499,12 +562,17 @@ function createResolveTrackService({
      * 它抛错不该让一首歌播不出来 —— 与 `record()` 的容错纪律一致
      * （统计不可用不影响取流主流程）。
      */
+    /**
+     * @param {string|undefined} from
+     * @param {string|undefined} to
+     * @param {unknown} [matchedSong]
+     */
     const notifyToggled = (from, to, matchedSong) => {
       if (typeof options.onToggleSource !== 'function') return;
       try {
         options.onToggleSource({ type: 'toggled', from, to, matchedSong });
       } catch (e) {
-        logger.warn('[ResolveTrack] onToggleSource 回调抛错（已忽略）:', (e && e.message) || e);
+        logger.warn('[ResolveTrack] onToggleSource 回调抛错（已忽略）:', e instanceof Error ? e.message : e);
       }
     };
 
@@ -512,6 +580,10 @@ function createResolveTrackService({
      * 试听片段校验（纯元数据，零网络）：三条取流路径共用。
      * 参照系是**所请求歌曲**的声明时长 —— 候选自带元数据算出的码率可能自洽
      * （汽水的 br 就是拿片段时长反推的），只有对着原曲时长才露馅。
+     */
+    /**
+     * @param {import('../../shared/dto').TrackResult} r
+     * @returns {Promise<{reason?: string, code?: string}|null>}
      */
     async function verifyPreviewClip(r) {
       return isPreviewClip(r, song.duration) ? PREVIEW_REJECT : null;
@@ -529,7 +601,7 @@ function createResolveTrackService({
       try {
         match = await findLocalMatch(song);
       } catch (e) {
-        logger.warn('[ResolveTrack] 本地回退匹配失败（已忽略）:', (e && e.message) || e);
+        logger.warn('[ResolveTrack] 本地回退匹配失败（已忽略）:', e instanceof Error ? e.message : e);
         return null;
       }
       if (!match || !match.filePath) return null;
@@ -592,7 +664,7 @@ function createResolveTrackService({
       try {
         lx = await resolveLxUrl(song, quality);
       } catch (e) {
-        logger.warn('[ResolveTrack] LX 音源取流失败:', (e && e.message) || e);
+        logger.warn('[ResolveTrack] LX 音源取流失败:', e instanceof Error ? e.message : e);
       }
       if (lx && typeof lx.url === 'string' && lx.url) {
         logger.log(`[ResolveTrack] LX 音源取流成功: "${song.title}" ${song.source} via ${lx.lxSource || lx.lxId || 'lx'}`);
@@ -615,14 +687,15 @@ function createResolveTrackService({
     //    宁可少播一首，也不要拿别家平台的版本冒充这首歌。
     //    本地回退（005）例外于这条诉求：本地文件是用户自己下载的副本，不是别家冒充，
     //    总开关关闭时依然尝试——断网/下架时能听比诚实失败更重要。
-    if (!allowToggle || (!skippedOwn && !shouldFallbackToOtherSource(result))) {
+    if (!allowToggle || (!skippedOwn && !shouldFallbackToOtherSource(/** @type {import('../../shared/dto').TrackResult} */ (result)))) {
       const localHit = await tryLocalFallback();
-      if (isTrackSuccess(localHit)) return localHit;
+      if (localHit && isTrackSuccess(localHit)) return localHit;
       return normalizeTrackResult(skippedOwn
         ? { error: '没有其他可用音源' }
-        : result);
+        : /** @type {import('../../shared/dto').TrackResult} */ (result));
     }
 
+    /** @type {CandidateSong[]} */
     let candidates = [];
     try {
       candidates = await findCandidates({
@@ -630,7 +703,7 @@ function createResolveTrackService({
         hasCookie,
       }, song);
     } catch (e) {
-      logger.warn('[ResolveTrack] 跨源匹配失败:', (e && e.message) || e);
+      logger.warn('[ResolveTrack] 跨源匹配失败:', e instanceof Error ? e.message : e);
     }
 
     // 用户排除清单：先剔除再重排 —— 禁用的源连健康度投票权都没有。
@@ -649,8 +722,8 @@ function createResolveTrackService({
     // 本源/_alt 成功路径零新增延迟；换源路径本就在慢通道，多一次 HEAD 划算。
     // 片段判定先于探测：证据已在结果里，不必花一次网络请求。
     const verifyCandidate = probeUrl
-      ? async (r) => (await verifyPreviewClip(r))
-          || (isDecisivelyDeadProbe(await probeUrl(r.url, r)) ? DEAD_LINK_REJECT : null)
+      ? async (/** @type {import('../../shared/dto').TrackResult} */ r) => (await verifyPreviewClip(r))
+          || (isDecisivelyDeadProbe(await probeUrl(/** @type {string} */ (r.url), r)) ? DEAD_LINK_REJECT : null)
       : verifyPreviewClip;
 
     let tried = 0;
@@ -666,7 +739,7 @@ function createResolveTrackService({
         logger.log(`[ResolveTrack] 换源成功: "${song.title}" ${song.source} → ${cand.source}`);
         notifyToggled(song.source, cand.source, cand);
         return normalizeTrackResult({
-          ...r, source: cand.source, matchedSong: cand, matchedFrom: song.source,
+          ...r, source: cand.source, matchedSong: /** @type {import('../../shared/dto').Song} */ (cand), matchedFrom: song.source,
         });
       }
     }
@@ -675,11 +748,11 @@ function createResolveTrackService({
     //    本源被这次换源跳过时，没有「本源原始错误」可回，改回最后一条候选失败，
     //    候选也没试到就告诉用户没有其他可用源。
     const localHit = await tryLocalFallback();
-    if (isTrackSuccess(localHit)) return localHit;
+    if (localHit && isTrackSuccess(localHit)) return localHit;
     if (skippedOwn) {
       return normalizeTrackResult(lastFail || { error: '没有其他可用音源' });
     }
-    return normalizeTrackResult(result);
+    return normalizeTrackResult(/** @type {import('../../shared/dto').TrackResult} */ (result));
   }
 
   return Object.freeze({

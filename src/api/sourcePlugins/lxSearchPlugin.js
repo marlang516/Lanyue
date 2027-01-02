@@ -16,6 +16,27 @@ const { fail } = require('../../shared/errors');
 const { pickLxQuality, buildLxMusicInfo } = require('./lxCompat');
 const { extFromLxUrl } = require('./lxProviders');
 
+/**
+ * @typedef {Object} LxPlatformDecl
+ * @property {boolean} [canPlay]
+ * @property {boolean} [searchAction]
+ * @property {string} [lanyueId]
+ * @property {string[]} [qualitys]
+ */
+
+/**
+ * @typedef {Object} LxSearchRuntime
+ * @property {string} id
+ * @property {string} name
+ * @property {Record<string, LxPlatformDecl>} platforms
+ * @property {(platform: string, keyword: string, page: number) => Promise<Array<Record<string, unknown>>>} search
+ * @property {(platform: string, quality: string, musicInfo: unknown) => Promise<string>} resolveUrl
+ */
+
+/**
+ * @typedef {{warn?: (msg: string) => void}|null} LxLogger
+ */
+
 const MAX_RESULTS = 50;
 const MAX_ID_LEN = 2000;
 
@@ -25,6 +46,11 @@ const LX_SEARCH_BADGE = Object.freeze({
   border: 'rgba(56,189,248,.32)',
 });
 
+/**
+ * @param {unknown} v
+ * @param {number} max
+ * @returns {string}
+ */
 function capStr(v, max) {
   if (v == null) return '';
   return String(v).slice(0, max);
@@ -33,12 +59,13 @@ function capStr(v, max) {
 /**
  * 编码搜索结果 id（内嵌 musicInfo）。
  * @param {string} lxPlatform
- * @param {Object} musicInfo
+ * @param {unknown} musicInfo
  * @returns {string}
  */
 function encodeLxSongId(lxPlatform, musicInfo) {
+  /** @type {Record<string, unknown>} */
   const info = {};
-  for (const [k, v] of Object.entries(musicInfo || {})) {
+  for (const [k, v] of Object.entries(/** @type {Record<string, unknown>} */ (musicInfo || {}))) {
     if (v == null) continue;
     if (typeof v === 'string') info[k] = v.slice(0, 300);
     else if (typeof v === 'number' || typeof v === 'boolean') info[k] = v;
@@ -52,7 +79,7 @@ function encodeLxSongId(lxPlatform, musicInfo) {
 /**
  * 解码 id。失败返回 null。
  * @param {unknown} id
- * @returns {{platform:string, musicInfo:Object}|null}
+ * @returns {{platform:string, musicInfo:Record<string, unknown>}|null}
  */
 function decodeLxSongId(id) {
   const m = /^lxq:([a-z]{2})\.([A-Za-z0-9_-]+)$/.exec(String(id || ''));
@@ -70,8 +97,8 @@ function decodeLxSongId(id) {
  * 为一个 LX 运行时构造可注册进 pluginRegistry 的搜索/取流插件。
  * 仅当至少一个平台声明了 search / musicSearch 动作时才有意义。
  *
- * @param {Object} runtime buildLxRuntime 返回的 runtime
- * @param {Object} [logger]
+ * @param {LxSearchRuntime} runtime buildLxRuntime 返回的 runtime
+ * @param {LxLogger} [logger]
  * @returns {Object|null}
  */
 function createLxSearchPlugin(runtime, logger = null) {
@@ -96,6 +123,10 @@ function createLxSearchPlugin(runtime, logger = null) {
       pageSize: 20,
     },
 
+    /**
+     * @param {unknown} keyword
+     * @param {number} [page]
+     */
     async search(keyword, page = 1) {
       const kw = capStr(keyword, 200).trim();
       const pg = Math.max(1, Math.min(99, parseInt(String(page), 10) || 1));
@@ -108,6 +139,7 @@ function createLxSearchPlugin(runtime, logger = null) {
           return [];
         }));
       const groups = await Promise.all(tasks);
+      /** @type {unknown[]} */
       const out = [];
       const seen = new Set();
       for (const group of groups) {
@@ -138,7 +170,8 @@ function createLxSearchPlugin(runtime, logger = null) {
 
 /**
  * 生成共享的 getUrl：id 解码 → LX musicUrl 取流。
- * @param {Object} runtime
+ * @param {LxSearchRuntime} runtime
+ * @returns {(id: unknown, quality: unknown) => Promise<unknown>}
  */
 function makeGetUrl(runtime) {
   return async function getUrl(id, quality) {
@@ -146,13 +179,13 @@ function makeGetUrl(runtime) {
     if (!decoded) return fail('BAD_PARAMS', '无效的 LX 搜索歌曲 id');
     const decl = runtime.platforms[decoded.platform];
     if (!decl || !decl.canPlay) return fail('BAD_PARAMS', '该 LX 音源不支持此平台取流');
-    const lxQuality = pickLxQuality(decl.qualitys, quality);
+    const lxQuality = pickLxQuality(/** @type {string[]} */ (decl.qualitys), /** @type {string} */ (quality));
     if (!lxQuality) return fail('BAD_PARAMS', '该 LX 音源不支持所选音质');
     try {
       const url = await runtime.resolveUrl(decoded.platform, lxQuality, decoded.musicInfo);
       return { url, ext: extFromLxUrl(url) };
     } catch (e) {
-      return fail('FETCH_FAILED', (e && e.message) || 'LX 音源取流失败', { fatal: false });
+      return fail('FETCH_FAILED', e instanceof Error ? e.message : 'LX 音源取流失败', { fatal: false });
     }
   };
 }
@@ -165,8 +198,8 @@ function makeGetUrl(runtime) {
  * 不参与「全部」聚合（aggregateLimit=0，避免同一平台结果重复刷屏），
  * 也不作为跨源换源候选（fallbackSource=false）；只在用户显式选该源时搜索。
  *
- * @param {Object} runtime
- * @param {{searchFn: (platformId:string, keyword:string, page:number)=>Promise<Array>, logger?:Object}} opts
+ * @param {LxSearchRuntime} runtime
+ * @param {{searchFn: (platformId: string, keyword: string, page: number) => Promise<unknown[]>, logger?: LxLogger}} [opts]
  * @returns {Object|null}
  */
 function createLxProxySearchPlugin(runtime, { searchFn, logger = null } = /** @type {any} */ ({})) {
@@ -190,6 +223,10 @@ function createLxProxySearchPlugin(runtime, { searchFn, logger = null } = /** @t
       pageSize: 20,
     },
 
+    /**
+     * @param {unknown} keyword
+     * @param {number} [page]
+     */
     async search(keyword, page = 1) {
       const kw = capStr(keyword, 200).trim();
       const pg = Math.max(1, Math.min(99, parseInt(String(page), 10) || 1));
@@ -197,20 +234,22 @@ function createLxProxySearchPlugin(runtime, { searchFn, logger = null } = /** @t
       const groups = await Promise.all(playable.map(async (platform) => {
         const decl = runtime.platforms[platform];
         try {
-          const songs = await searchFn(decl.lanyueId, kw, pg);
+          const songs = await searchFn(/** @type {string} */ (decl.lanyueId), kw, pg);
+          /** @type {Array<{platform: string, song: Record<string, unknown>, musicInfo: Record<string, unknown>}>} */
           const out = [];
           for (const song of (Array.isArray(songs) ? songs : [])) {
             if (!song || typeof song !== 'object') continue;
             const base = buildLxMusicInfo(song);
             if (!base) continue;
-            out.push({ platform, song, musicInfo: base.musicInfo });
+            out.push({ platform, song: /** @type {Record<string, unknown>} */ (song), musicInfo: base.musicInfo });
           }
           return out;
         } catch (e) {
-          try { if (logger && typeof logger.warn === 'function') logger.warn(`[lx-source:${runtime.id}] 代理搜索 ${decl.lanyueId} 失败: ${(e && e.message) || e}`); } catch (_e) { /* 忽略 */ }
+          try { if (logger && typeof logger.warn === 'function') logger.warn(`[lx-source:${runtime.id}] 代理搜索 ${decl.lanyueId} 失败: ${e instanceof Error ? e.message : e}`); } catch (_e) { /* 忽略 */ }
           return [];
         }
       }));
+      /** @type {unknown[]} */
       const out = [];
       const seen = new Set();
       for (const group of groups) {

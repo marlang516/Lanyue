@@ -36,13 +36,35 @@ const logger = require('../utils/logger');
 // Cookie 由 aggregator 通过 setCookieReader 注入；这里用 getter 读。
 // 保留原因：本模块在 api/index.js 完成 cookieStore 装配前就可能被 require，
 // 直接依赖 api/index.js 会形成循环依赖。
+/**
+ * @typedef {Object} RecommendationGateway
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getTopList
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getRecommendPlaylists
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getCategoryPlaylists
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getNewSongs
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getRadioStations
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getHotSingers
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getRanking
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getPlaylistSongs
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getAlbumSongs
+ * @property {(platformId: string, keyword: string, page: number) => Promise<{singers: Array<{mid: string, source: string}>, total: number, page: number}>} searchSinger
+ * @property {(capability: string) => string[]} platformsWith
+ * @property {(ids: string[], fn: (id: string) => Promise<unknown>, opts?: unknown) => Promise<Array<{platform?: string, ok: boolean, value?: unknown}>>} fanOut
+ * @property {(platformId: string, ...args: unknown[]) => Promise<unknown[]>} getSingerSongs
+ * @property {(platformId: string, ...args: unknown[]) => Promise<{albums: unknown[], total: number}>} getSingerAlbums
+ */
+
+/** @type {((platform: string) => string)|null} */
 let _getCookie = null;
+/** @param {(platform: string) => string} fn */
 function setCookieReader(fn) { _getCookie = fn; }
 
+/** @param {string} platform */
 const _fallback = (platform) => {
   try { return require('./index').getCookie?.(platform) || ''; } catch { return ''; }
 };
 
+/** @param {string} platform */
 const readCookie = (platform) => (_getCookie || _fallback)(platform);
 
 // ── 源偏好策略（业务规则，集中声明）─────────────────────────
@@ -68,15 +90,18 @@ const SOURCE_PREFERENCE = Object.freeze({
 // 由 api/index.js 在装配阶段注入（与 cookie reader 同一时机）。
 // 未注入时延迟到首次调用再解析 defaultRegistry —— 兼容
 // 「测试先 require 本模块、后构造 registry」的用法。
+/** @type {RecommendationGateway|null} */
 let _gateway = null;
-function setGateway(gateway) { _gateway = gateway; }
+/** @param {RecommendationGateway|null|undefined} gateway */
+function setGateway(gateway) { _gateway = gateway || null; }
 
+/** @returns {RecommendationGateway} */
 function gw() {
   if (_gateway) return _gateway;
   const { defaultRegistry } = require('./pluginRegistry');
   const { createPlatformGateway } = require('./gateway');
   // 延迟构造：cookie 走本模块自己的 reader，避免与 api/index.js 循环依赖
-  _gateway = createPlatformGateway({ registry: defaultRegistry, getCookie: readCookie });
+  _gateway = /** @type {RecommendationGateway} */ (createPlatformGateway({ registry: defaultRegistry, getCookie: readCookie }));
   return _gateway;
 }
 
@@ -84,14 +109,19 @@ function gw() {
  * 包一层 try/catch，让任意接口失败只影响自己，不影响其它接口
  * 修复 B30：失败时返回 { __error: msg } 让上层能区分"没数据"和"接口失败"
  */
+/**
+ * @param {string} label
+ * @param {() => unknown} fn
+ * @returns {Promise<unknown>}
+ */
 async function safeCall(label, fn) {
   try {
     const result = await fn();
     logger.log(`[recommendations] ✓ ${label} -> ${Array.isArray(result) ? result.length + ' 项' : typeof result}`);
     return result;
   } catch (e) {
-    logger.warn(`[recommendations] ✗ ${label} 失败:`, e.message || e);
-    return { __error: e.message || String(e) };
+    logger.warn(`[recommendations] ✗ ${label} 失败:`, e instanceof Error ? e.message : e);
+    return { __error: e instanceof Error ? (e.message || String(e)) : String(e) };
   }
 }
 
@@ -106,7 +136,7 @@ async function safeCall(label, fn) {
  * 每个板块由 { 平台, 调用 } 描述，调用统一经 gateway —— 因此
  * 不构成"平台清单副本"，而是"板块清单"。
  */
-const HOME_SECTIONS = Object.freeze({
+const HOME_SECTIONS = /** @type {Readonly<Record<string, (g: RecommendationGateway) => Promise<unknown>>>} */ (Object.freeze({
   // 网易云榜单（100 首/榜，接口上限）
   'netease.tops':      (g) => g.getTopList('netease', '飙升榜', 100),
   'netease.hot':       (g) => g.getTopList('netease', '热歌榜', 100),
@@ -136,7 +166,7 @@ const HOME_SECTIONS = Object.freeze({
   'kugou.short':     (g) => g.getTopList('kugou', '短视频热歌榜', 100),
   'kugou.top500':    (g) => g.getTopList('kugou', 'TOP500', 100),
   'kugou.playlists': (g) => g.getRecommendPlaylists('kugou', 30),
-});
+}));
 
 /**
  * 首页分区懒加载 API
@@ -151,6 +181,9 @@ const HOME_SECTIONS = Object.freeze({
  *   { ok: true, section, data: [] }
  *   { ok: false, section, data: [], error }
  */
+/**
+ * @param {string} section
+ */
 async function getHomeSection(section) {
   const fn = HOME_SECTIONS[section];
   if (!fn) return { ok: false, section, data: [], error: '未知首页区块: ' + section };
@@ -159,8 +192,8 @@ async function getHomeSection(section) {
     logger.log(`[home-section] ✓ ${section} -> ${Array.isArray(data) ? data.length + ' 项' : typeof data}`);
     return { ok: true, section, data: Array.isArray(data) ? data : [] };
   } catch (e) {
-    logger.warn(`[home-section] ✗ ${section}:`, e.message || e);
-    return { ok: false, section, data: [], error: e.message || String(e) };
+    logger.warn(`[home-section] ✗ ${section}:`, e instanceof Error ? e.message : e);
+    return { ok: false, section, data: [], error: e instanceof Error ? (e.message || String(e)) : String(e) };
   }
 }
 
@@ -176,6 +209,7 @@ async function getHomeSection(section) {
  */
 async function getHomeRecommendations() {
   const g = gw();
+  /** @param {unknown} v */
   const arr = (v) => (Array.isArray(v) ? v : []);
 
   const [neteaseTops, neteaseHot, neteaseNew, neteaseOriginal] = (
@@ -266,6 +300,11 @@ async function getHomeRecommendations() {
  * 网易云历史上用的 detail 变体由平台侧实现已对齐（见 netease.js 的
  * getPlaylistSongs 导出），故此处可统一走 gateway。
  */
+/**
+ * @param {string} platform
+ * @param {string} id
+ * @param {number} [limit]
+ */
 async function getPlaylistSongs(platform, id, limit = 200) {
   return gw().getPlaylistSongs(platform, id, limit);
 }
@@ -274,6 +313,11 @@ async function getPlaylistSongs(platform, id, limit = 200) {
  * 专辑曲目。原先手写 qq / netease / kugou 三路 if-else，
  * 现在由 registry 的能力推导决定哪些平台可达 ——
  * 新平台实现 getAlbumSongs 后**自动接入**，无需回来加分支。
+ */
+/**
+ * @param {string} platform
+ * @param {string} albumMid
+ * @param {number} [limit]
  */
 async function getAlbumSongs(platform, albumMid, limit = 999) {
   return gw().getAlbumSongs(platform, albumMid, limit);
@@ -301,11 +345,13 @@ async function searchSinger(keyword, source = SOURCE_PREFERENCE.defaultSingerSea
   const ids = g.platformsWith('singer');
   const results = await g.fanOut(ids, (id) => g.searchSinger(id, keyword, page));
 
+  /** @type {Array<{mid: string, source: string}>} */
   const allSingers = [];
   const seen = new Set();
   for (const r of results) {
-    if (!r.ok || !r.value || !Array.isArray(r.value.singers)) continue;
-    for (const s of r.value.singers) {
+    const value = /** @type {{singers?: Array<{mid: string, source: string}>}|undefined} */ (r.value);
+    if (!r.ok || !value || !Array.isArray(value.singers)) continue;
+    for (const s of value.singers) {
       const key = s.mid + '@' + s.source;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -326,6 +372,11 @@ async function searchSinger(keyword, source = SOURCE_PREFERENCE.defaultSingerSea
  *
  * 平台选择由源偏好策略常量表达（见上方 SOURCE_PREFERENCE），
  * 本函数不再出现平台 id 字面量比较。
+ */
+/**
+ * @param {string} singerMid
+ * @param {number} [limit]
+ * @param {string} [platform]
  */
 async function getSingerSongs(singerMid, limit = 30, platform = '') {
   const g = gw();
@@ -349,6 +400,12 @@ async function getSingerSongs(singerMid, limit = 30, platform = '') {
  * 历史行为（保留）：明确指定 netease / kugou 时走该源，
  * 其余情况（含 source 未给）走 QQ 优先。
  * 原先的 `纯数字 && source==='qq'` 分支与最后的 qq 兜底等价，已合并。
+ */
+/**
+ * @param {string} singerMid
+ * @param {string} [source]
+ * @param {number} [pageNo]
+ * @param {number} [pageSize]
  */
 async function getSingerAlbums(singerMid, source = '', pageNo = 1, pageSize = 20) {
   const g = gw();

@@ -54,7 +54,7 @@ const RESCHEDULE_DELAY_MS = 100;
  *
  * @param {Object} deps
  * @param {() => QueueSong[]} deps.getQueue 返回队列**活数组引用**（不得复制）
- * @param {(song: QueueSong) => Promise<void>} deps.runSong 单曲协程（引擎的 processOneSong）
+ * @param {(song: QueueSong) => Promise<unknown>} deps.runSong 单曲协程（引擎的 processOneSong）
  * @param {(song: QueueSong, to: string, reason?: string) => void} deps.transition 状态迁移出口
  * @param {(immediate?: boolean) => void} deps.notify 队列变更出口（推送 → 落盘）
  * @param {(key: string) => any} deps.readPrefs 读偏好（注入 prefs.get，便于单测）

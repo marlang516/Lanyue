@@ -60,6 +60,7 @@ function cloneJson(v) {
  * @returns {Promise<any>}
  */
 function raceTimeout(value, ms) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`用户音源调用超时（>${ms}ms）`)), ms);
@@ -69,17 +70,31 @@ function raceTimeout(value, ms) {
   });
 }
 
+/**
+ * @param {unknown} v
+ * @returns {string}
+ */
 function safeStringify(v) {
   try { return JSON.stringify(v); } catch (_e) { return String(v); }
 }
 
-/** 安全 console：脚本的 console.* 写日志，不暴露格式串能力 */
+/**
+ * 安全 console：脚本的 console.* 写日志，不暴露格式串能力
+ * @param {string} sourceId
+ * @param {{log?: (msg: string) => void, warn?: (msg: string) => void, error?: (msg: string) => void}|null} logger
+ * @returns {Readonly<{log: (...a: unknown[]) => void, info: (...a: unknown[]) => void, warn: (...a: unknown[]) => void, error: (...a: unknown[]) => void}>}
+ */
 function createSafeConsole(sourceId, logger) {
+  /**
+   * @param {'log'|'warn'|'error'} level
+   * @param {unknown[]} args
+   */
   const write = (level, args) => {
     try {
-      if (!logger || typeof logger[level] !== 'function') return;
+      const fn = logger && logger[level];
+      if (typeof fn !== 'function') return;
       const text = args.map((a) => (typeof a === 'string' ? a : safeStringify(a))).join(' ').slice(0, 1000);
-      logger[level](`[user-source:${sourceId}] ${text}`);
+      fn(`[user-source:${sourceId}] ${text}`);
     } catch (_e) { /* 日志失败不影响脚本 */ }
   };
   return Object.freeze({
@@ -91,15 +106,28 @@ function createSafeConsole(sourceId, logger) {
 }
 
 /**
+ * @typedef {Object} RuntimePlugin
+ * @property {string} id
+ * @property {string} name
+ * @property {string} nameEn
+ * @property {string} icon
+ * @property {{bg: string, fg: string, border: string}} badge
+ * @property {{origins: string[]}} hosts
+ * @property {Record<string, unknown>} policies
+ * @property {boolean} _isUserSource
+ * @property {string} _userSourceVersion
+ * @property {string[]} _userSourceOrigins
+ * @property {(keyword: unknown, page?: number) => Promise<unknown[]>} search
+ * @property {(id: unknown, quality?: unknown) => Promise<unknown>} getUrl
+ * @property {(id: unknown) => Promise<{lrc: string}>} [getLyrics]
+ * @property {(title: unknown, artist: unknown) => Promise<{lrc: string}>} [getLyricsByTitle]
+ */
+
+/**
  * 构造一个可注册到 pluginRegistry 的用户音源插件。
  *
- * @param {Object} params
- * @param {string} params.script
- * @param {Function} params.request  src/api/request.js
- * @param {string} [params.hostVersion]
- * @param {Object} [params.logger]
- * @param {{load?:number, callSync?:number, call?:number}|null} [params.timeouts] 仅供测试注入更短超时
- * @returns {{ok: boolean, plugin?: Object, meta?: Object, errors: string[]}}
+ * @param {{script: string, request: (url: string, options: object) => Promise<unknown>, hostVersion?: string, logger?: {log?: (msg: string) => void, warn?: (msg: string) => void, error?: (msg: string) => void}|null, timeouts?: {load?: number, callSync?: number, call?: number}|null}} params
+ * @returns {{ok: boolean, plugin?: RuntimePlugin, meta?: {id: string, name: string, nameEn: string, origins: string[], policies: Record<string, unknown>, version: string}, errors: string[]}}
  */
 function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = null, timeouts = null }) {
   const loadT = Math.max(50, Number(timeouts && timeouts.load) || LOAD_TIMEOUT_MS);
@@ -114,11 +142,13 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
   }
 
   const mod = { exports: {} };
+  /** @type {ReturnType<typeof createHostApi>|null} */
   let activeHost = null;
   const requireHost = () => {
     if (!activeHost) throw new Error('音源尚未就绪');
     return activeHost;
   };
+  /** @type {import('./hostBridge').HostApi} */
   const hostFacade = Object.freeze({
     get: (url, options) => requireHost().get(url, options),
     post: (url, body, options) => requireHost().post(url, body, options),
@@ -134,6 +164,7 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
   };
   sandbox.exports = mod.exports;
 
+  /** @type {import('vm').Context} */
   let context;
   try {
     context = vm.createContext(sandbox, {
@@ -142,7 +173,7 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
     });
     vm.runInContext(`"use strict";\n${script}`, context, { timeout: loadT });
   } catch (e) {
-    return { ok: false, errors: [`脚本执行失败：${(e && e.message) || e}`] };
+    return { ok: false, errors: [`脚本执行失败：${e instanceof Error ? e.message : e}`] };
   }
 
   /** @type {any} */
@@ -152,7 +183,7 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
   }
   const checked = validateManifest(exported, { hostVersion });
   if (!checked.ok) return { ok: false, errors: checked.errors };
-  const meta = checked.meta;
+  const meta = /** @type {{id: string, name: string, nameEn: string, origins: string[], policies: Record<string, unknown>, version: string}} */ (checked.meta);
   const pluginId = `user:${meta.id}`;
 
   activeHost = createHostApi({
@@ -173,7 +204,7 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
       { timeout: loadT },
     );
   } catch (e) {
-    return { ok: false, errors: [`沙箱初始化失败：${(e && e.message) || e}`] };
+    return { ok: false, errors: [`沙箱初始化失败：${e instanceof Error ? e.message : e}`] };
   }
   sandbox.__us.fn = exported;
   sandbox.console = createSafeConsole(meta.id, logger);
@@ -192,11 +223,12 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
         timeout: callSyncT,
       });
     } catch (e) {
-      throw new Error(`用户音源 ${name} 执行失败: ${(e && e.message) || e}`);
+      throw new Error(`用户音源 ${name} 执行失败: ${e instanceof Error ? e.message : e}`);
     }
     return raceTimeout(ret, callT);
   }
 
+  /** @type {RuntimePlugin} */
   const plugin = {
     id: pluginId,
     name: meta.name,

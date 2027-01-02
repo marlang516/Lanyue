@@ -54,14 +54,91 @@ const { sanitizeFilename } = require('./naming');
 // 传输失败的判据与码表家在 src/shared/netClass.js（P12 补码用；与主文件同源）。
 const { transportCode } = require('../../shared/netClass');
 
+/**
+ * @typedef {Object} SongTaskEntry
+ * @property {string|number} [id]
+ * @property {string} [source]
+ * @property {string} [title]
+ * @property {string} [artist]
+ * @property {string} [album]
+ * @property {string} [quality]
+ * @property {number} [duration]
+ * @property {string} [taskId]
+ * @property {string} [status]
+ * @property {string|null} [savePath]
+ * @property {string|null} [saveDir]
+ * @property {string} [cover]
+ * @property {number} [progress]
+ * @property {unknown} [error]
+ * @property {string|null} [errorCode]
+ * @property {string} [skipReason]
+ * @property {string} [skipRule]
+ * @property {string} [demoteReason]
+ * @property {boolean} [forceRedownload]
+ * @property {boolean} [_processing]
+ * @property {boolean} [_cancelRequested]
+ * @property {{source?: string, id: string}|null} [_altSource]
+ */
+
+/**
+ * @typedef {Object} PolicyResult
+ * @property {string} action
+ * @property {string} [reason]
+ * @property {string} [ruleId]
+ * @property {string} [quality]
+ */
+
+/**
+ * @typedef {Object} UrlInfo
+ * @property {string} [url]
+ * @property {string} [ext]
+ * @property {string} [referer]
+ * @property {boolean} [fatal]
+ * @property {string} [error]
+ * @property {string} [code]
+ * @property {{source: string, id: string|number}} [matchedSong]
+ * @property {string} [matchedFrom]
+ */
+
+/**
+ * @typedef {Object} TaskError
+ * @property {boolean} [cancelled]
+ * @property {boolean} [diskShortage]
+ * @property {string} message
+ */
+
+/**
+ * @typedef {Object} TaskContext
+ * @property {SongTaskEntry} song
+ * @property {UrlInfo|null} urlInfo
+ * @property {Error|TaskError|null} lastError
+ * @property {boolean} isFatal
+ * @property {string} cancelToken
+ * @property {number} maxAttempts
+ */
+
+/**
+ * @typedef {Object} TaskPaths
+ * @property {string} ext
+ * @property {string} savePath
+ * @property {{dir: string, applied: boolean, reason: string}} dirPlan
+ */
+
 /** 阶段继续（无信号）——与「终止」区分开，避免用 undefined 表达两种语义。 */
 const CONTINUE = null;
 /** 终止整条流水线并返回业务值（P3 skip 的返回值要透传给调用方）。 */
-/** @returns {{action: 'finish', value: any}} */
+/**
+ * @template T
+ * @param {T} [value]
+ * @returns {{action: 'finish', value?: T}}
+ */
 function finish(value) {
   return { action: 'finish', value };
 }
-/** 退出 attempt 循环，进入 P12 失败终态。 */
+/**
+ * 退出 attempt 循环，进入 P12 失败终态。
+ * @returns {{action: 'break'}}
+ */
 function breakLoop() {
   return { action: 'break' };
 }
@@ -75,26 +152,26 @@ function cancelledError() {
  * 创建单曲任务流水线（每个引擎一份）。
  *
  * @param {Object} deps
- * @param {() => Object[]} deps.getQueue 队列**活数组引用**（只读，用于判断「已被移出队列」）
- * @param {(song: Object, to: string, reason?: string) => void} deps.transition 状态迁移唯一出口
+ * @param {() => SongTaskEntry[]} deps.getQueue 队列**活数组引用**（只读，用于判断「已被移出队列」）
+ * @param {(song: SongTaskEntry, to: string, reason?: string) => void} deps.transition 状态迁移唯一出口
  * @param {(immediate?: boolean) => void} deps.notify 队列变更出口（推送 → 落盘）
- * @param {Object} deps.events 事件实例（makeOnProgress / forget / emitError）
- * @param {{ downloadDone: Function }} deps.notification 桌面通知端口
+ * @param {{makeOnProgress: (song: SongTaskEntry, token: string) => (...args: unknown[]) => void, forget: (taskId: string|undefined) => void, emitError: (id: string|number|undefined, payload: {id: string|number|undefined, title: string|undefined, artist: string|undefined, error: string, fatal: boolean}) => void}} deps.events 事件实例（makeOnProgress / forget / emitError）
+ * @param {{ downloadDone: (song: SongTaskEntry, savePath: string) => void }} deps.notification 桌面通知端口
  * @param {(key: string) => any} deps.readPrefs 读偏好（注入 prefs.get，便于单测）
  * @param {() => number} deps.getMaxAttempts 逐曲快照最大尝试次数（1..5，含首次）
- * @param {(song: Object) => Promise<Object>} deps.evaluatePolicy 质量策略求值
- * @param {(song: Object, quality: string) => Promise<Object>} deps.getDownloadUrlSmart 智能取流
- * @param {(id: string, source: string, title: string, artist: string) => Promise<{lrc: string}>} deps.getLyrics
+ * @param {(song: SongTaskEntry) => Promise<PolicyResult>} deps.evaluatePolicy 质量策略求值
+ * @param {(song: SongTaskEntry, quality: string) => Promise<UrlInfo>} deps.getDownloadUrlSmart 智能取流
+ * @param {(id: string|number|undefined, source: string|undefined, title: string|undefined, artist: string|undefined) => Promise<{lrc: string}>} deps.getLyrics
  * @param {(dir: string) => boolean} [deps.isSaveDirAllowed] 落盘目录沙箱校验（缺省不限制）
  * @param {() => string} [deps.getDefaultDownloadDir] 默认下载目录（prefs 未设时）
  * @param {() => (string|null)} deps.userDataDir 用户数据目录（惰性）
- * @param {Object} deps.history 下载历史模块
- * @param {Object} deps.fsa 异步文件工具（statOrNull）
- * @param {Function} deps.downloadFileWithRetry 传输入口（含重定向/断点续传）
- * @param {Function} deps.embedId3Tags 标签嵌入（内部只对 mp3 生效）
+ * @param {{add: (entry: Record<string, unknown>) => void}} deps.history 下载历史模块
+ * @param {{statOrNull: (p: string) => Promise<{size: number}|null>, exists: (p: string) => Promise<boolean>}} deps.fsa 异步文件工具（statOrNull）
+ * @param {(url: string|undefined, savePath: string, onProgress: (...args: unknown[]) => void, extraHeaders: Record<string, string>, opts: {speedLimit: number, token: string}) => Promise<void>} deps.downloadFileWithRetry 传输入口（含重定向/断点续传）
+ * @param {(savePath: string, meta: {title: string|undefined, artist: string|undefined, album: string, coverUrl: string|undefined, lrc: string}) => Promise<void>} deps.embedId3Tags 标签嵌入（内部只对 mp3 生效）
  * @param {() => Promise<void>} deps.waitRetryBackoff 500ms 重试退避（定时器归 scheduler）
- * @param {Object} deps.logger 日志器
- * @returns {{ processOneSong: (song: Object) => Promise<void|Object> }} 任务流水线实例
+ * @param {{log: (...args: unknown[]) => void, warn: (...args: unknown[]) => void}} deps.logger 日志器
+ * @returns {{ processOneSong: (song: SongTaskEntry) => Promise<void|{skipped: boolean, reason: string, ruleId: string}> }} 任务流水线实例
  */
 function createSongTask({
   getQueue,
@@ -133,7 +210,7 @@ function createSongTask({
    * `_processing` 标记协程全程在途（含 403 重试退避窗口，此时 status 是 pending），
    * 调度器据此跳过，杜绝同一首歌两个协程并发写同一目标文件（审计 H1）。
    *
-   * @param {Object} song 队列条目
+   * @param {SongTaskEntry} song 队列条目
    * @returns {Promise<void|{skipped: boolean, reason: string, ruleId: string}>}
    */
   async function processOneSong(song) {
@@ -148,7 +225,7 @@ function createSongTask({
   /**
    * attempt 循环（原 331–336 / 557–575 的骨架）。
    *
-   * @param {Object} ctx 单曲上下文
+   * @param {TaskContext} ctx 单曲上下文
    */
   async function runSongTask(ctx) {
     const { song, maxAttempts } = ctx;
@@ -175,8 +252,9 @@ function createSongTask({
    * 一轮 attempt 的顺序流水线（P2 → P10）。
    * 返回 `null` 表示继续下一轮（只可能来自 P11 重试），否则是终止信号。
    *
-   * @param {Object} ctx 单曲上下文
+   * @param {TaskContext} ctx 单曲上下文
    * @param {number} attempt 第几次尝试（1-based）
+   * @returns {Promise<null|{action: 'break'}|{action: 'finish', value?: {skipped: boolean, reason: string, ruleId: string}}>}
    */
   async function runAttempt(ctx, attempt) {
     startAttempt(ctx, attempt); // P2
@@ -198,9 +276,8 @@ function createSongTask({
   /**
    * 逐曲快照：`maxAttempts` 在协程启动时取一次 —— 下载中途改设置不回溯影响在途任务。
    *
-   * @param {Object} song 队列条目
-   * @returns {{song: Object, urlInfo: Object|null, lastError: Error|null, isFatal: boolean,
-   *   cancelToken: string, maxAttempts: number}} 单曲上下文（字段与原局部变量一一对应）
+   * @param {SongTaskEntry} song 队列条目
+   * @returns {TaskContext} 单曲上下文（字段与原局部变量一一对应）
    */
   function initContext(song) {
     const cancelToken = String(song.taskId || song.id);
@@ -223,6 +300,10 @@ function createSongTask({
    * 它的不变量）。此处不推 queue-updated：退避→重试这一跳对 UI 不可见，
    * 与旧行为一致（旧实现同样是静默地从 pending 直接写 done）。
    */
+  /**
+   * @param {TaskContext} ctx
+   * @param {number} attempt
+   */
   function startAttempt(ctx, attempt) {
     const { song } = ctx;
     if (song.status !== 'downloading') {
@@ -236,7 +317,8 @@ function createSongTask({
    * skip 复用 status 'done'（QUEUE_STATUSES 是封闭集合，sanitizeRestoredTask 会校验）；
    * skipReason 让 UI 能说「被策略跳过」而不是「已下载」。
    *
-   * @returns {Promise<null|{action: 'finish', value: {skipped: boolean, reason: string, ruleId: string}}>}
+   * @param {TaskContext} ctx
+   * @returns {Promise<null|{action: 'finish', value?: {skipped: boolean, reason: string, ruleId: string}}>}
    */
   async function applyPolicyPhase(ctx) {
     const { song } = ctx;
@@ -249,7 +331,7 @@ function createSongTask({
       song.skipRule = policy.ruleId;
       logger.log(`[processOneSong] policy skip (${policy.ruleId}): ${policy.reason}`);
       notify(true);
-      return finish({ skipped: true, reason: policy.reason, ruleId: policy.ruleId });
+      return finish({ skipped: true, reason: /** @type {string} */ (policy.reason), ruleId: /** @type {string} */ (policy.ruleId) });
     }
     if (policy.action === 'demote') {
       logger.log(`[processOneSong] policy demote: ${song.quality} -> ${policy.quality} (${policy.reason})`);
@@ -263,6 +345,9 @@ function createSongTask({
   /**
    * 检查点 1：取流是一跳网络往返，期间用户完全可能已经取消或移除。
    * fatal（VIP/Auth/Audio 流缺失）直接退出，不进重试循环（修复 B7）。
+   */
+  /**
+   * @param {TaskContext} ctx
    */
   async function resolveStream(ctx) {
     const { song } = ctx;
@@ -296,11 +381,13 @@ function createSongTask({
   /**
    * 命名模板渲染 + saveDir 兜底 + 路径模板规划 + 落盘前沙箱复核。
    *
-   * @returns {Promise<{ext: string, savePath: string, dirPlan: Object}>}
+   * @param {TaskContext} ctx
+   * @returns {Promise<TaskPaths>}
    *   `dirPlan` 对象原样传给 P6 —— savePath / mkdir / statfs 三处必须同源。
    */
   async function preparePaths(ctx) {
-    const { song, urlInfo } = ctx;
+    const { song } = ctx;
+    const urlInfo = /** @type {UrlInfo} */ (ctx.urlInfo);
     const ext = (urlInfo.ext || 'mp3').replace(/[^a-zA-Z0-9]/g, '').substring(0, 10) || 'mp3';
     // 命名模板：从 preferences 读取，支持 {title} {artist} {album} {source} {id}
     const namingTemplate = readPrefs('namingTemplate') || DEFAULT_TEMPLATE;
@@ -356,6 +443,11 @@ function createSongTask({
    * C1: 渲染层可整包传入 song.saveDir —— 未经用户批准的目录（XSS 场景）
    * 一律回落到 prefs/默认目录，防任意路径写文件（queue.json 也会持久化它）。
    */
+  /**
+   * @param {TaskContext} ctx
+   * @param {SongTaskEntry} song
+   * @returns {string}
+   */
   function resolveSaveDir(ctx, song) {
     let songSaveDir = song.saveDir || null;
     if (songSaveDir && typeof isSaveDirAllowed === 'function' && !isSaveDirAllowed(songSaveDir)) {
@@ -372,6 +464,10 @@ function createSongTask({
    * 磁盘快满时提前给出人话错误（否则写出半截文件才 ENOSPC）。
    * statfs 不可用/出错一律放行，绝不因预检本身挡下载。
    */
+  /**
+   * @param {TaskContext} ctx
+   * @param {{dir: string}} dirPlan
+   */
   async function checkDiskSpace(ctx, dirPlan) {
     const { song } = ctx;
     if (typeof fs.promises.statfs === 'function') {
@@ -380,13 +476,13 @@ function createSongTask({
           diskSpace.availFromStatfs(await fs.promises.statfs(dirPlan.dir)), song.quality);
         if (!verdict.ok) {
           throw Object.assign(
-            new Error(diskSpace.diskShortageMessage(
-              { availBytes: verdict.availBytes, neededBytes: diskSpace.estimateSongBytes(song.quality) }, song.quality)),
+            new Error(/** @type {string} */ (diskSpace.diskShortageMessage(
+              { availBytes: verdict.availBytes, neededBytes: diskSpace.estimateSongBytes(song.quality) }, song.quality))),
             { diskShortage: true });
         }
       } catch (e) {
-        if (e.diskShortage) throw e;
-        logger.warn('[processOneSong] statfs 失败，跳过容量预检:', e.message);
+        if (e && typeof e === 'object' && 'diskShortage' in e && e.diskShortage) throw e;
+        logger.warn('[processOneSong] statfs 失败，跳过容量预检:', e instanceof Error ? e.message : e);
       }
     }
   }
@@ -399,8 +495,14 @@ function createSongTask({
    * 进度节流（120ms + 100% 必发）、速度采样与 emitProgress 守卫全部在 events.js：
    * 每次传输尝试生成一份独立的节流时钟，song.progress 仍逐 chunk 更新。
    */
+  /**
+   * @param {TaskContext} ctx
+   * @param {TaskPaths} paths
+   */
   async function transferFile(ctx, paths) {
-    const { song, urlInfo, cancelToken } = ctx;
+    const { song, cancelToken } = ctx;
+    const urlInfo = /** @type {UrlInfo} */ (ctx.urlInfo);
+    /** @type {Record<string, string>} */
     const extraHeaders = urlInfo.referer ? { 'Referer': urlInfo.referer } : {};
     // 读取限速设置（KB/s → bytes/s）
     const speedLimitKB = readPrefs('speedLimit') || 0;
@@ -422,6 +524,9 @@ function createSongTask({
    * 为什么不删已落盘的文件：文件此刻已经是**完整**的（传输层刚 rename 过），
    * 用户移除队列项的语义是「别再下了」，不是「把已下好的删掉」。
    */
+  /**
+   * @param {TaskContext} ctx
+   */
   async function handlePostTransferAbort(ctx) {
     const { song } = ctx;
     if (!shouldAbort(song)) return CONTINUE;
@@ -441,8 +546,13 @@ function createSongTask({
 
   // ── P9 歌词 / ID3 / LRC（原 493–517）────────────────────────
   /** 歌词（换源成功时优先用匹配源的 id 同源拿，更准）、ID3 标签、sidecar .lrc。 */
+  /**
+   * @param {TaskContext} ctx
+   * @param {TaskPaths} paths
+   */
   async function finalizeLyrics(ctx, paths) {
-    const { song, urlInfo } = ctx;
+    const { song } = ctx;
+    const urlInfo = /** @type {UrlInfo} */ (ctx.urlInfo);
     let lrc = '';
     try {
       const lyricId = urlInfo.matchedSong ? urlInfo.matchedSong.id : song.id;
@@ -471,6 +581,10 @@ function createSongTask({
 
   // ── P10 成功终态（原 519–556）───────────────────────────────
   /** done + savePath + 通知门禁 + history.add(done)。 */
+  /**
+   * @param {TaskContext} ctx
+   * @param {TaskPaths} paths
+   */
   async function finishSuccess(ctx, paths) {
     const { song } = ctx;
     transition(song, 'done', '下载成功');
@@ -483,20 +597,30 @@ function createSongTask({
     await addDoneHistory(ctx, paths.ext, paths.savePath);
   }
 
-  /** 下载完成通知（默认开启；门禁留在引擎，Port 只管弹）。 */
+  /**
+   * 下载完成通知（默认开启；门禁留在引擎，Port 只管弹）。
+   * @param {SongTaskEntry} song
+   * @param {string} savePath
+   */
   function showDownloadDoneNotification(song, savePath) {
     if (readPrefs('notifications') !== false) {
       try {
         notification.downloadDone(song, savePath);
       } catch (e) {
-        logger.warn('[NotifyPort] 显示失败:', e.message);
+        logger.warn('[NotifyPort] 显示失败:', e instanceof Error ? e.message : e);
       }
     }
   }
 
-  /** 写入下载历史（换源成功时记实际取流源，便于排查与统计）。 */
+  /**
+   * 写入下载历史（换源成功时记实际取流源，便于排查与统计）。
+   * @param {TaskContext} ctx
+   * @param {string} ext
+   * @param {string} savePath
+   */
   async function addDoneHistory(ctx, ext, savePath) {
-    const { song, urlInfo } = ctx;
+    const { song } = ctx;
+    const urlInfo = /** @type {UrlInfo} */ (ctx.urlInfo);
     try {
       const stat = await fsa.statOrNull(savePath);
       history.add({
@@ -515,7 +639,7 @@ function createSongTask({
         finishedAt: Date.now(),
       });
     } catch (e) {
-      logger.warn('[history.add] 写历史失败:', e.message);
+      logger.warn('[history.add] 写历史失败:', e instanceof Error ? e.message : e);
     }
   }
 
@@ -523,13 +647,16 @@ function createSongTask({
   /**
    * 只对 403/404/410 重试（CDN URL 签名过期，重拿 URL 再下），其他错误直接放弃。
    *
+   * @param {TaskContext} ctx
+   * @param {unknown} e
+   * @param {number} attempt
    * @returns {Promise<boolean>} true = 已置 pending 并等待退避，继续下一轮；
    *   false = 不可重试 / 重试用尽，交给 P12
    */
   async function handleAttemptFailure(ctx, e, attempt) {
     const { song, maxAttempts } = ctx;
-    ctx.lastError = e;
-    const msg = e.message || String(e);
+    ctx.lastError = e instanceof Error ? e : new Error(String(e));
+    const msg = (e instanceof Error ? e.message : '') || String(e);
     const isRetriable = /HTTP\s*(403|404|410)/i.test(msg);
     logger.warn(`下载失败 (尝试 ${attempt}/${maxAttempts}):`, msg);
 
@@ -551,14 +678,18 @@ function createSongTask({
    * 体量超过 40 行的部分按原代码块原样拆成两个子步骤（不新增语义）：
    * `addErrorHistory` / `emitFailureError`。
    */
+  /**
+   * @param {TaskContext} ctx
+   */
   async function finalizeFailure(ctx) {
     if (!ctx.lastError) return;
+    const lastError = /** @type {TaskError} */ (ctx.lastError);
     const { song } = ctx;
-    transition(song, 'error', ctx.lastError.cancelled ? '用户取消' : '下载失败');
-    song.error = ctx.lastError.message;
+    transition(song, 'error', lastError.cancelled ? '用户取消' : '下载失败');
+    song.error = lastError.message;
     song._cancelRequested = false;
     events.forget(song.taskId);
-    if (ctx.lastError.cancelled) {
+    if (lastError.cancelled) {
       // 用户主动取消：不写失败历史、不发 download-error toast
       // 终态立即落盘（不能依赖调度器 .finally —— 微任务时序下 waitFor
       // 观察到终态时可能尚未落盘；且防抖窗口内崩溃会丢取消终态）
@@ -567,7 +698,7 @@ function createSongTask({
     }
     // 传输层失败（断网/超时）在这里补上码；取流层已写好的码更准，不被覆盖。
     if (!song.errorCode) {
-      const netCode = transportCode(ctx.lastError);
+      const netCode = transportCode(lastError);
       if (netCode) song.errorCode = netCode;
     }
     // 检查点 3：终态落笔前。取消/移除发生在取流或传输之后时，旧代码只在循环
@@ -584,7 +715,10 @@ function createSongTask({
     notify(true);
   }
 
-  /** 写历史：失败（P12 原 607–630）。 */
+  /**
+   * 写历史：失败（P12 原 607–630）。
+   * @param {TaskContext} ctx
+   */
   async function addErrorHistory(ctx) {
     const { song } = ctx;
     try {
@@ -600,7 +734,7 @@ function createSongTask({
         size: 0,
         duration: song.duration || 0,
         status: 'error',
-        error: ctx.lastError.message,
+        error: /** @type {TaskError} */ (ctx.lastError).message,
         // 取流侧的分类码一起落盘，历史行的 🆘 才不必退回关键词去猜。
         // 无码留 undefined（JSON 直接丢键，不写空串伪码）；history.add 是
         // {...existing, ...entry} 合并写，所以"这次没码"会覆盖"上次的码"。
@@ -608,18 +742,21 @@ function createSongTask({
         finishedAt: Date.now(),
       });
     } catch (e) {
-      logger.warn('[history.add] 写历史失败:', e.message);
+      logger.warn('[history.add] 写历史失败:', e instanceof Error ? e.message : e);
     }
   }
 
-  /** 修复 B7：通知前端标记 fatal，前端可弹更友好的 toast（如"该歌曲需要 VIP"）。 */
+  /**
+   * 修复 B7：通知前端标记 fatal，前端可弹更友好的 toast（如"该歌曲需要 VIP"）。
+   * @param {TaskContext} ctx
+   */
   function emitFailureError(ctx) {
     const { song } = ctx;
     events.emitError(song.taskId || song.id, {
       id: song.taskId || song.id,
       title: song.title,
       artist: song.artist,
-      error: ctx.lastError.message,
+      error: /** @type {TaskError} */ (ctx.lastError).message,
       fatal: ctx.isFatal,
     });
   }
@@ -628,6 +765,10 @@ function createSongTask({
   /**
    * 任务是否已不该继续：用户取消，或已被移出队列（移除/清空/批量操作）。
    * 「什么时候该停」只有这一个事实来源，日志、返回、终态分支用同一条判据。
+   */
+  /**
+   * @param {SongTaskEntry} song
+   * @returns {boolean}
    */
   function shouldAbort(song) {
     return !!(song && song._cancelRequested) || !getQueue().includes(song);

@@ -14,6 +14,26 @@
  *   不要再从本模块 import 平台模块 —— 那会让"平台清单"重新长出第二份。
  */
 
+/// <reference path="../types/qq-music-api.d.ts" />
+
+/**
+ * @typedef {import('./recommendations').RecommendationGateway & {
+ *   search: (platformId: string, keyword: string, page?: number) => Promise<unknown[]>,
+ *   searchRaw: (platformId: string, keyword: string, page?: number) => Promise<unknown>,
+ *   searchAlbum: (platformId: string, keyword: string, page?: number) => Promise<{albums: unknown[], total: number}>,
+ *   searchAlbumRaw: (platformId: string, keyword: string, page?: number) => Promise<unknown>,
+ *   getUrl: (platformId: string, id: string, quality?: string) => Promise<import('../shared/dto').TrackResult>,
+ *   getLyrics: (platformId: string, id: string) => Promise<{lrc: string}>,
+ *   getLyricsByTitle: (platformId: string, title: string, artist: string|undefined) => Promise<{lrc: string}>,
+ *   getSongDetail: (platformId: string, id: string) => Promise<unknown>,
+ *   verifyCookie: (platformId: string, cookie: string) => Promise<{valid?: boolean, freshMusickey?: string, cookieRefreshed?: boolean}>
+ * }} ApiGateway
+ */
+
+/**
+ * @typedef {{get: (platform: string) => string|undefined|null}} CookieStoreLike
+ */
+
 const { defaultRegistry, loadPlatformPlugins } = require('./pluginRegistry');
 const { createPlatformGateway } = require('./gateway');
 const { planAggregateSearch, clipAggregateSongs, aggregateHasMore, singleSourceHasMore } = require('./services/aggregateSearch');
@@ -33,33 +53,38 @@ loadPlatformPlugins(_registry);
 logger.log(`[API] 平台加载完成，共 ${_registry.size} 个: ${_registry.getIds().join(', ')}`);
 
 // ── Cookie 存储 ───────────────────────────────────────────
+/** @type {CookieStoreLike|null|undefined} */
 let cookieStore = null;
 
 // ── 平台网关（v3 阶段 2：平台调用的唯一出口）─────────────────
 // 所有对平台的调用都应经 gateway，而不是 registry.get(id).method()。
 // gateway 负责：能力检查、cookie 注入、统一 safeRun、空值退化约定。
-const gateway = createPlatformGateway({
+const gateway = /** @type {ApiGateway} */ (/** @type {unknown} */ (createPlatformGateway({
   registry: _registry,
   getCookie: (platform) => getCookie(platform),
-});
+})));
 // 推荐域同样注入 gateway，消灭它原先的平台直连 + 手写分派
 recommendations.setGateway(gateway);
 
 // ── 用户音源插件（导入脚本 → 沙箱校验 → 与内置源同构注册）──────
 // 启动时由主进程调用 initUserSources 加载并注册已启用音源；
 // 未初始化时（如单测直接 require api）零副作用，内置 8 源行为不变。
+/**
+ * @param {{userDataDir: string, hostVersion?: string}} deps
+ */
 function initUserSources({ userDataDir, hostVersion }) {
   const sourcePlugins = require('./sourcePlugins');
   return sourcePlugins.initSourcePlugins({
     userDataDir,
-    registry: _registry,
+    registry: /** @type {import('./sourcePlugins/manager').PluginRegistryLike} */ (/** @type {unknown} */ (_registry)),
     request,
     hostVersion: hostVersion || '0.0.0',
     logger,
-    searchFn: (platformId, keyword, page) => gateway.search(platformId, keyword, page),
+    searchFn: (/** @type {string} */ platformId, /** @type {string} */ keyword, /** @type {number} */ page) => gateway.search(platformId, keyword, page),
   });
 }
 
+/** @param {CookieStoreLike|null|undefined} store */
 function setCookieStore(store) {
   cookieStore = store;
   if (store) {
@@ -68,12 +93,17 @@ function setCookieStore(store) {
   }
   recommendations.setCookieReader(getCookie);
 }
+/**
+ * @param {string} platform
+ * @returns {string}
+ */
 function getCookie(platform) {
   if (!cookieStore) return '';
   return cookieStore.get(platform) || '';
 }
 
 // ─── QQ 音乐 Cookie 全局状态管理 ──────────────────────────
+/** @param {string} cookie */
 function _pushQQCookieToLib(cookie) {
   const qqMusic = require('qq-music-api');
   if (cookie) {
@@ -82,6 +112,10 @@ function _pushQQCookieToLib(cookie) {
     qqMusic.setCookie('');
   }
 }
+/**
+ * @param {string} platform
+ * @param {string|undefined} cookie
+ */
 function updateCookie(platform, cookie) {
   if (platform !== 'qq') return;
   _pushQQCookieToLib(cookie || '');
@@ -91,6 +125,12 @@ function updateCookie(platform, cookie) {
 // opts.loggedIn: string[] 已登录平台 id（跨源合并的择优排序用；
 //   由 IPC handler 从 cookieStore 取出传入——api 层不直接读登录态，
 //   与 aggregate-cross-source 的权威来源约定一致）
+/**
+ * @param {unknown} keyword
+ * @param {string} source
+ * @param {number} [page]
+ * @param {{loggedIn?: string[]}} [opts]
+ */
 async function searchMusic(keyword, source, page = 1, opts) {
   if (!keyword || typeof keyword !== 'string' || !keyword.trim()) {
     return { songs: [], source: source || 'all', error: '搜索关键词不能为空' };
@@ -106,14 +146,15 @@ async function searchMusic(keyword, source, page = 1, opts) {
     const plan = planAggregateSearch(allPlugins, page);
     const active = plan.slots.filter((s) => s.limit > 0);
     const results = await gateway.fanOut(
-      active.map((s) => s.id),
+      active.map((s) => /** @type {string} */ (s.id)),
       (id) => gateway.searchRaw(id, keyword, plan.page),
     );
+    /** @type {string[]} */
     const failed = [];
     const groups = results.map((r, i) => {
       const slot = active[i];
       if (!r.ok) {
-        failed.push(slot.id);
+        failed.push(/** @type {string} */ (slot.id));
         return { source: slot.id, songs: [], limit: slot.limit };
       }
       return {
@@ -122,7 +163,7 @@ async function searchMusic(keyword, source, page = 1, opts) {
         limit: slot.limit,
       };
     });
-    const merged = crossSourceAggregate.aggregateAcrossSources(groups);
+    const merged = crossSourceAggregate.aggregateAcrossSources(/** @type {Array<{source?: string, songs?: import('../utils/crossSourceAggregate').AggSong[]}>} */ (groups));
     crossSourceAggregate.markVariants(merged.songs);
     const songs = crossSourceAggregate.orderMergedResults(
       merged.songs,
@@ -146,6 +187,11 @@ async function searchMusic(keyword, source, page = 1, opts) {
 }
 
 // ─── 专辑搜索（插件架构版）─────────────────────────────────
+/**
+ * @param {unknown} keyword
+ * @param {string} [source]
+ * @param {number} [page]
+ */
 async function searchAlbum(keyword, source = 'qq', page = 1) {
   if (!keyword || typeof keyword !== 'string' || !keyword.trim()) {
     return { albums: [], total: 0 };
@@ -158,15 +204,18 @@ async function searchAlbum(keyword, source = 'qq', page = 1) {
   // all: 并行搜索所有支持专辑的平台（能力由 registry 推导）
   const ids = gateway.platformsWith('album');
   const results = await gateway.fanOut(ids, (id) => gateway.searchAlbumRaw(id, keyword, page));
+  /** @type {string[]} */
   const failed = [];
+  /** @type {Array<{mid?: unknown, source?: string, publishTime?: string}>} */
   const allAlbums = [];
   const seen = new Set();
   for (const r of results) {
-    if (!r.ok || !r.value || !Array.isArray(r.value.albums)) {
+    const value = /** @type {{albums?: Array<{mid?: unknown, source?: string, publishTime?: string}>}|undefined} */ (r.value);
+    if (!r.ok || !value || !Array.isArray(value.albums)) {
       if (r && r.platform) failed.push(r.platform);
       continue;
     }
-    for (const a of r.value.albums) {
+    for (const a of value.albums) {
       const mid = a && a.mid != null ? String(a.mid).trim() : '';
       if (mid) {
         const source = (a && a.source) || r.platform || '';
@@ -187,6 +236,11 @@ async function searchAlbum(keyword, source = 'qq', page = 1) {
 }
 
 // ─── 下载 URL 聚合（插件架构版）────────────────────────────
+/**
+ * @param {string} id
+ * @param {string} source
+ * @param {string} [quality]
+ */
 async function getDownloadUrl(id, source, quality) {
   return gateway.getUrl(source, id, quality);
 }
@@ -203,14 +257,14 @@ const { crossSourceEnabled } = require('./services/fallbackPolicy');
 const request = require('./request');
 const { probeHeaders } = require('../shared/playReferer.mjs');
 
-const resolveTrack = createResolveTrackService({
+const resolveTrack = /** @type {{resolve: (song: import('../shared/dto').Song, quality?: string, options?: import('./services/resolveTrackService').ResolveOptions) => Promise<import('../shared/dto').TrackResult>}} */ (createResolveTrackService({
   getUrl: (id, source, quality) => gateway.getUrl(source, id, quality),
   searchFn: (platformId, keyword, page) => gateway.search(platformId, keyword, page),
   hasCookie: (platformId) => !!getCookie(platformId),
-  findCandidates: findMatchedCandidates,
+  findCandidates: /** @type {import('./services/resolveTrackService').ResolveDeps['findCandidates']} */ (/** @type {unknown} */ (findMatchedCandidates)),
   // 同平台 LX 音源兜底（音源插件页启用 LX 源后才生效；懒 require 避免模块初始化耦合）
   resolveLxUrl: (song, quality) => require('./sourcePlugins/lxProviders').resolveLxUrl(song, quality),
-  sourceHealth,
+  sourceHealth: /** @type {import('./services/resolveTrackService').ResolveDeps['sourceHealth']} */ (/** @type {unknown} */ (sourceHealth)),
   // 候选直链预检：HEAD 被拒自动退化为 Range GET（见 request.testAudioLink）。
   // 第二参是取流结果。不带 Referer 时部分 CDN 回 200 且类型是 text，预检会把能播的
   // 候选当成死链丢掉。403 仍按不定证据接受，这里只补头。
@@ -239,7 +293,9 @@ const resolveTrack = createResolveTrackService({
       // 否则既播不出来，还可能把后面真正能播的同曲（如 FLAC）挡掉。
       if (isUndecodablePath(f.filePath)) continue;
       const hit = crossSourceAggregate.isCrossSourceSameSong(song, {
-        title: f.title, artist: f.artist, duration: Number(f.durationMs),
+        title: /** @type {string|undefined} */ (f.title),
+        artist: /** @type {string|undefined} */ (f.artist),
+        duration: Number(f.durationMs),
       });
       if (hit) {
         const ext = (/\.(\w{2,4})$/.exec(String(f.filePath)) || [])[1];
@@ -248,28 +304,29 @@ const resolveTrack = createResolveTrackService({
     }
     return null;
   },
-});
+}));
 
 /**
  * 智能取流：本源 → （总开关开启且）失败可换源 → 跨源匹配候选逐个试。
  * 兼容 facade：签名与返回形状与重构前完全一致（零回归）。
  *
- * @param {object} song 完整歌曲对象：{ id, source, title, artist, duration, _altSource? }
- * @param {string} quality
- * @param {object} [options] 单次调用的行为覆盖（不改全局设置）
- * @param {boolean} [options.allowToggleSource] 覆盖跨源换源总开关。
- *        缺省 ⇒ 读全局 prefs（现有行为，零回归）。
- * @param {(event: {type: string, from: string, to: string}) => void} [options.onToggleSource]
- *        换源回调：只在真正发生切换时调用。
- * @param {boolean} [options.isRefresh] 跳过 `_altSource` 记忆，强制重新解析。
- * @param {string} [options.avoidSource] 这次跳过的平台 id（播放条一键换源）。
- * @returns {Promise<Object>} 成功形如 {url, ext, ...}，失败形如 {error, code, ...}
+/**
+ * 智能取流说明（行为由 resolveTrackService 决定，参数与返回值见 ResolveOptions / TrackResult）。
+ * @returns {Promise<import('../shared/dto').TrackResult>} 成功形如 {url, ext, ...}，失败形如 {error, code, ...}
+ */
+/**
+ * @param {import('../shared/dto').Song} song
+ * @param {string|undefined} quality
+ * @param {import('./services/resolveTrackService').ResolveOptions} [options]
  */
 async function getDownloadUrlSmart(song, quality, options) {
   return resolveTrack.resolve(song, quality, options);
 }
 
 // 源健康度快照（设置页探针展示用）
+/**
+ * @param {string[]} sources
+ */
 function getSourceHealthMap(sources) {
   return sourceHealth.getHealthMap(sources);
 }
@@ -280,12 +337,22 @@ function getSourceHealthMap(sources) {
 // 一起打进换源排序的窗口 —— 弱网下这一下就把所有源降到末尾：用户为了诊断点的
 // 按钮，反而把所有源都降权了。现在探测只用于展示（healthMap 的 probe 字段），
 // 排序仍只看真实下载的表现。
+/**
+ * @param {string} source
+ * @param {unknown} ok
+ */
 function recordProbeResult(source, ok) {
   sourceHealth.recordProbeResult(source, !!ok);
 }
 
 
 // ── 歌词聚合（插件架构版）─────────────────────────────────
+/**
+ * @param {string} id
+ * @param {string} source
+ * @param {string} [title]
+ * @param {string} [artist]
+ */
 async function getLyrics(id, source, title, artist) {
   // 优先按来源获取
   const primary = await gateway.getLyrics(source, id);
@@ -293,7 +360,7 @@ async function getLyrics(id, source, title, artist) {
 
   // fallback 1：用 title/artist 去网易云搜（netease 是实现该兜底的首选源）
   if (title) {
-    const results = await gateway.search('netease', `${title} ${artist}`, 1);
+    const results = /** @type {Array<{id: string}>} */ (await gateway.search('netease', `${title} ${artist}`, 1));
     if (results.length > 0) {
       const r = await gateway.getLyrics('netease', results[0].id);
       if (r.lrc) return r;
@@ -323,6 +390,9 @@ const { parseMusicLink, detectShortLink } = require('../utils/linkParser');
  * 走现有专辑/歌单曲目流程（getAlbumSongs / getPlaylistSongs）。
  * 平台短链（163cn.tv / b23.tv）无法本地解析，返回 shortLink 标记。
  */
+/**
+ * @param {string} text
+ */
 async function getSongByLink(text) {
   const link = parseMusicLink(text);
   if (!link) {
@@ -345,6 +415,10 @@ async function getSongByLink(text) {
 }
 
 // ─── Cookie 验证聚合（插件架构版）──────────────────────────
+/**
+ * @param {string} platform
+ * @param {string} cookie
+ */
 async function verifyCookie(platform, cookie) {
   return gateway.verifyCookie(platform, cookie);
 }

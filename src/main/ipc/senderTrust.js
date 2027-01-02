@@ -36,7 +36,7 @@ const { CHANNELS } = require('../../shared/ipcContract');
  * @property {number} [id]
  * @property {() => boolean} [isDestroyed]
  * @property {FrameLike} [mainFrame]
- * @property {(event: string, cb: () => void) => void} [once]
+ * @property {Function} [once]
  */
 
 /** @type {Map<number, {surface: 'main'|'secondary'}>} webContents.id → 能力面 */

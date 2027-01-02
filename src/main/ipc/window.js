@@ -28,8 +28,19 @@ const prefs = require('../../utils/prefs');
 // 主进程即 UI 线程：文件 IO 必须异步
 const fsa = require('../../utils/fsAsync');
 
+/**
+ * @typedef {Object} WindowPort
+ * @property {typeof import('electron').BrowserWindow} [BrowserWindow]
+ * @property {typeof import('electron').dialog} [dialog]
+ * @property {typeof import('electron').shell} [shell]
+ * @property {typeof import('electron').app} [app]
+ * @property {typeof import('electron').screen} [screen]
+ */
+
 // 端口注入：由外部（main/index.js）提供 electron 能力，未注入时回退到直取 electron
+/** @type {WindowPort} */
 let _port = {};
+/** @param {WindowPort|null|undefined} port */
 function setWindowPort(port) { _port = port || {}; }
 
 function _BrowserWindow() {
@@ -69,6 +80,10 @@ function appRoot() {
   return path.resolve(__dirname, '../..');
 }
 
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function rendererPagePath(name) {
   return path.join(appRoot(), 'dist', 'renderer', name);
 }
@@ -77,7 +92,11 @@ function secondaryPreloadPath() {
   return path.join(appRoot(), 'dist', 'preload', 'preload-secondary.js');
 }
 
-/** 页面加载失败时留下可排查的日志，避免静默白窗 */
+/**
+ * 页面加载失败时留下可排查的日志，避免静默白窗
+ * @param {import('electron').BrowserWindow|null} win
+ * @param {string} label
+ */
 function watchPageLoad(win, label) {
   if (!win || !win.webContents || typeof win.webContents.on !== 'function') return;
   win.webContents.on('did-fail-load', (_event, code, desc, url) => {
@@ -85,11 +104,13 @@ function watchPageLoad(win, label) {
   });
 }
 
+/** @type {import('electron').BrowserWindow|null} */
 let miniPlayerWin = null;
+/** @type {import('electron').BrowserWindow|null} */
 let desktopLyricWin = null;
 /** @type {'lyric' | 'stage'} */
 let desktopLyricMode = 'lyric';
-/** 桌面歌词条当前版式：决定窗口高度（也就是正文命中区域） */
+/** @type {'single'|'double'|'scroll'} 桌面歌词条当前版式：决定窗口高度（也就是正文命中区域） */
 let desktopLyricLayout = 'scroll';
 
 function _screen() {
@@ -101,7 +122,15 @@ function _screen() {
   return null;
 }
 
-/** @param {{ getPrimaryDisplay?: () => { workArea?: object, bounds?: object } } | null | undefined} screen */
+/**
+ * @typedef {Object} WorkAreaLike
+ * @property {number|undefined} [width]
+ * @property {number|undefined} [height]
+ * @property {number|undefined} [x]
+ * @property {number|undefined} [y]
+ */
+
+/** @param {{ getPrimaryDisplay?: () => { workArea?: WorkAreaLike, bounds?: WorkAreaLike } } | null | undefined} screen */
 function desktopWorkArea(screen) {
   let area = null;
   try {
@@ -112,9 +141,9 @@ function desktopWorkArea(screen) {
   } catch (_e) {
     area = null;
   }
-  const width = area && Number(area.width);
-  const height = area && Number(area.height);
-  if (width > 0 && height > 0) {
+  const width = area ? Number(area.width) : 0;
+  const height = area ? Number(area.height) : 0;
+  if (area && width > 0 && height > 0) {
     return { x: Number(area.x) || 0, y: Number(area.y) || 0, width, height };
   }
   return { x: 0, y: 0, width: 1280, height: 720 };
@@ -125,9 +154,9 @@ function desktopWorkArea(screen) {
  * @param {{ x?: number, y?: number, width?: number, height?: number } | null | undefined} workArea
  */
 function desktopStageSpec(workArea) {
-  const width = workArea && Number(workArea.width);
-  const height = workArea && Number(workArea.height);
-  const bounds = width > 0 && height > 0
+  const width = workArea ? Number(workArea.width) : 0;
+  const height = workArea ? Number(workArea.height) : 0;
+  const bounds = workArea && width > 0 && height > 0
     ? { x: Number(workArea.x) || 0, y: Number(workArea.y) || 0, width, height }
     : { x: 0, y: 0, width: 1280, height: 720 };
   return {
@@ -151,9 +180,10 @@ function desktopStageSpec(workArea) {
 /**
  * 把已经存在的桌面歌词窗收成歌词条，或铺成穿透的舞台。
  * 舞台模式只 showInactive，不 focus、不 show。
- * @param {object} win
+ * @param {import('electron').BrowserWindow|null} win
  * @param {'lyric' | 'stage'} mode
  * @param {{ x?: number, y?: number, width?: number, height?: number } | null | undefined} workArea
+ * @returns {object|null}
  */
 function presentDesktopLyric(win, mode, workArea) {
   if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return null;
@@ -198,13 +228,19 @@ function notifyDesktopStageClosed() {
 }
 
 // ── 桌面歌词窗口（舞台投射是这扇窗的另一种摆法，不是第二扇窗） ──
+/**
+ * @param {string} [mode]
+ * @returns {import('electron').BrowserWindow}
+ */
 function createDesktopLyric(mode) {
   const stage = mode === 'stage';
   desktopLyricMode = stage ? 'stage' : 'lyric';
   // 记住的是上次的版式：开窗时先按它定高度，避免首帧先长后短
   try {
     const savedLayout = prefs.get('desktopLyricLayout');
-    if (typeof savedLayout === 'string' && isDesktopLyricLayout(savedLayout)) desktopLyricLayout = savedLayout;
+    if (typeof savedLayout === 'string' && isDesktopLyricLayout(savedLayout)) {
+      desktopLyricLayout = /** @type {'single'|'double'|'scroll'} */ (savedLayout);
+    }
   } catch (_e) { /* 偏好未初始化时沿用默认版式 */ }
   const area = desktopWorkArea(_screen());
   if (desktopLyricWin && typeof desktopLyricWin.isDestroyed === 'function' && !desktopLyricWin.isDestroyed()) {
@@ -213,6 +249,7 @@ function createDesktopLyric(mode) {
     return desktopLyricWin;
   }
   const lyricSize = desktopLyricSize(desktopLyricLayout);
+  /** @type {import('electron').BrowserWindowConstructorOptions} */
   const options = {
     width: lyricSize.width, height: lyricSize.height,
     frame: false,
@@ -282,10 +319,14 @@ function closeDesktopLyric() {
  * 桌面歌词条按版式调整窗口高度：窗口边界就是正文命中区域，
  * 单行/双行不必留着滚动版式的空区。舞台投桌面保持整屏规格，不参与。
  */
+/**
+ * @param {unknown} layout
+ * @returns {boolean}
+ */
 function applyDesktopLyricLayout(layout) {
   if (!isDesktopLyricLayout(layout)) return false;
   const changed = layout !== desktopLyricLayout;
-  desktopLyricLayout = layout;
+  desktopLyricLayout = /** @type {'single'|'double'|'scroll'} */ (layout);
   if (!changed || desktopLyricMode !== 'lyric') return false;
   const win = desktopLyricWin;
   if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
@@ -295,7 +336,10 @@ function applyDesktopLyricLayout(layout) {
   return true;
 }
 
-/** 向桌面歌词窗口推送状态（主窗口渲染层经 desktop-lyric-update 转发） */
+/**
+ * 向桌面歌词窗口推送状态（主窗口渲染层经 desktop-lyric-update 转发）
+ * @param {{lyricLayout?: unknown}|null|undefined} data
+ */
 function syncDesktopLyric(data) {
   if (data && typeof data === 'object') applyDesktopLyricLayout(data.lyricLayout);
   if (desktopLyricWin && !desktopLyricWin.isDestroyed()) {
@@ -345,13 +389,19 @@ function createMiniPlayer() {
   miniPlayerWin.on('closed', () => { miniPlayerWin = null; });
 }
 
-/** 向迷你播放器推送当前播放状态 */
+/**
+ * 向迷你播放器推送当前播放状态
+ * @param {unknown} data
+ */
 function syncMiniPlayer(data) {
   if (miniPlayerWin && !miniPlayerWin.isDestroyed()) {
     miniPlayerWin.webContents.send('mini-player-update', data);
   }
 }
 
+/**
+ * @param {{port?: WindowPort}} [opts]
+ */
 function register(opts = {}) {
   const _p = opts.port || {};
   if (_p.BrowserWindow) _port.BrowserWindow = _p.BrowserWindow;
@@ -456,7 +506,8 @@ function register(opts = {}) {
 
   // 选择下载目录
   handle('select-dir', async () => {
-    const result = await _dialog().showOpenDialog(getMainWindow(), {
+    const parentWin = /** @type {import('electron').BrowserWindow} */ (/** @type {unknown} */ (getMainWindow()));
+    const result = await _dialog().showOpenDialog(parentWin, {
       properties: ['openDirectory'],
     });
     if (result.canceled || !result.filePaths?.length) return null;
@@ -472,6 +523,7 @@ function register(opts = {}) {
   });
 
   // 打开目录 / 外部链接（渲染层经 musicAPI invoke 调用，需 handle）
+  /** @param {unknown} folder */
   const openFolderImpl = async (folder) => {
     if (!folder || typeof folder !== 'string') return { ok: false };
     // H11: 拒绝带协议前缀的伪路径（file:/http:/javascript:），仅放行
@@ -496,10 +548,11 @@ function register(opts = {}) {
         _shell().showItemInFolder(resolved);
       }
     } catch (e) {
-      logger.warn('[window] open-folder 失败:', e.message);
+      logger.warn('[window] open-folder 失败:', e instanceof Error ? e.message : e);
     }
     return { ok: true };
   };
+  /** @param {unknown} url */
   const openExternalImpl = (url) => {
     if (typeof url === 'string' && /^https?:\/\//.test(url)) {
       _shell().openExternal(url);
@@ -535,6 +588,7 @@ function register(opts = {}) {
       return { ok: false, error: '无法确认操作' };
     }
     const verb = action === 'shutdown' ? '关机' : '睡眠';
+    /** @type {import('electron').MessageBoxOptions} */
     const opts = {
       type: 'warning',
       buttons: ['取消', verb],
@@ -544,6 +598,7 @@ function register(opts = {}) {
       title: '揽乐',
       message: `确定要${verb}吗？`,
     };
+    /** @type {import('electron').BrowserWindow|null} */
     let parent = null;
     try {
       const BW = _BrowserWindow();
@@ -551,11 +606,12 @@ function register(opts = {}) {
         parent = BW.fromWebContents(event.sender) || null;
       }
     } catch (_) { parent = null; }
+    /** @type {import('electron').MessageBoxReturnValue|undefined} */
     let choice;
     try {
       choice = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
     } catch (e) {
-      logger.warn('[system-power] 确认框失败:', e && e.message);
+      logger.warn('[system-power] 确认框失败:', e instanceof Error ? e.message : e);
       return { ok: false, error: '无法确认操作' };
     }
     if (!choice || choice.response !== 1) return { ok: false, error: '已取消' };

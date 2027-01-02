@@ -62,7 +62,7 @@ function normalizeDisabledPlatforms(raw) {
  * 主循环自会跳过它们，这里不做二次裁判（保持纯过滤职责）。
  * @param {Array<{source?:string}>} candidates
  * @param {Set<string>} disabled
- * @returns {Array}
+ * @returns {Array<{source?:string}>}
  */
 function filterDisabledCandidates(candidates, disabled) {
   if (!Array.isArray(candidates) || !disabled || disabled.size === 0) return candidates;

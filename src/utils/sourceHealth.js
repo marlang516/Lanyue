@@ -29,6 +29,11 @@ const WINDOW = 20;
 const _records = new Map();   // source → [bool]（尾部为最新）真实下载取流
 const _probes = new Map();    // source → [bool] 主动探测（只展示，不排序）
 
+/**
+ * @param {Map<string, boolean[]>} map
+ * @param {string} source
+ * @param {unknown} ok
+ */
 function _push(map, source, ok) {
   if (!source) return;
   let arr = map.get(source);
@@ -37,16 +42,28 @@ function _push(map, source, ok) {
   if (arr.length > WINDOW) arr.shift();
 }
 
-/** 真实下载取流结果：参与换源排序 */
+/**
+ * 真实下载取流结果：参与换源排序
+ * @param {string} source
+ * @param {unknown} ok
+ */
 function recordResult(source, ok) {
   _push(_records, source, ok);
 }
 
-/** 主动探测结果：只用于设置页展示，**不**参与换源排序（见文件头第 2 点） */
+/**
+ * 主动探测结果：只用于设置页展示，**不**参与换源排序（见文件头第 2 点）
+ * @param {string} source
+ * @param {unknown} ok
+ */
 function recordProbeResult(source, ok) {
   _push(_probes, source, ok);
 }
 
+/**
+ * @param {string} source
+ * @returns {number}
+ */
 function getHealthScore(source) {
   const arr = _records.get(source);
   if (!arr || !arr.length) return 1; // 无数据视为健康：避免冷启动误杀
@@ -55,6 +72,10 @@ function getHealthScore(source) {
   return (ok + 1) / (arr.length + 2);
 }
 
+/**
+ * @param {string} source
+ * @returns {number}
+ */
 function getSampleCount(source) {
   const arr = _records.get(source);
   return arr ? arr.length : 0;
@@ -63,8 +84,10 @@ function getSampleCount(source) {
 /**
  * 健康信息快照（IPC 用）
  * @param {string[]} sources 要报告的源列表
+ * @returns {Record<string, {score: number|null, samples: number, probe: {score: number, samples: number}|null}>}
  */
 function getHealthMap(sources) {
+  /** @type {Record<string, {score: number|null, samples: number, probe: {score: number, samples: number}|null}>} */
   const out = {};
   for (const s of sources || []) {
     const n = getSampleCount(s);
@@ -84,10 +107,11 @@ function getHealthMap(sources) {
 /**
  * 按源健康度降序稳定重排（同源内部保持原顺序——原序已是匹配分排序）
  * 只看真实下载样本：探测结果不参与，否则「点一次实测」会重排整个候选表。
- * @param {Array} items 含 source 字段的对象（候选歌曲）
+ * @param {Array<{source: string}>} items 含 source 字段的对象（候选歌曲）
+ * @returns {Array<{source: string}>}
  */
 function rankByHealth(items) {
-  const scoreOf = it => getHealthScore(it.source);
+  const scoreOf = (/** @type {{source: string}} */ it) => getHealthScore(it.source);
   return items
     .map((it, i) => ({ it, i }))
     .sort((a, b) => (scoreOf(b.it) - scoreOf(a.it)) || (a.i - b.i))

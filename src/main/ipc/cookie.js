@@ -79,7 +79,7 @@ function register() {
   // 打开登录子窗口
   handle('open-login-window', async (_, platform) => {
     try {
-      const result = await openLoginWindow(platform, getMainWindow());
+      const result = await openLoginWindow(platform, /** @type {import('electron').BrowserWindow} */ (/** @type {unknown} */ (getMainWindow())));
       if (result.success && result.cookie) {
         if (!cookieStore.set(platform, result.cookie)) {
           return { ...publicLoginResult(result), saved: false, error: SECRET_STORAGE_UNAVAILABLE };

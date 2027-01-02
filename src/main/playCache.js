@@ -23,11 +23,14 @@ const logger = require('../utils/logger');
 const fsa = require('../utils/fsAsync');
 const { fileUrlFromPath } = require('../shared/fileUrl.mjs');
 
+/** @type {Map<string, {filePath: string, expireAt: number}>} */
 const PLAY_CACHE = new Map();     // url -> { filePath, expireAt }
+/** @type {Map<string, Promise<{fileUrl?: string, error?: string, cached?: boolean}>>} */
 const _inflightPlays = new Map(); // url -> Promise：同 URL 并发去重，防双流写同一缓存文件
 const PLAY_CACHE_TTL = 30 * 60 * 1000;
 const PLAY_CACHE_MAX = 50;
 const PLAY_CACHE_GC_INTERVAL = 10 * 60 * 1000;
+/** @type {string|null} */
 let playCacheDir = null;          // 懒初始化
 
 /**
@@ -45,12 +48,15 @@ async function getPlayCacheDir(userDataPath) {
   return playCacheDir;
 }
 
-/** 删除文件并吞掉错误（缓存清理属于尽力而为，失败不该影响播放） */
+/**
+ * 删除文件并吞掉错误（缓存清理属于尽力而为，失败不该影响播放）
+ * @param {string} p
+ */
 async function safeUnlink(p) {
   try {
     await fsa.removeQuiet(p);
   } catch (e) {
-    logger.warn('删除文件失败:', p, e.message);
+    logger.warn('删除文件失败:', p, e instanceof Error ? e.message : e);
   }
 }
 
@@ -125,11 +131,12 @@ async function cleanupStaleFiles(userDataPath) {
   const dir = await getPlayCacheDir(userDataPath);
   const now = Date.now();
 
+  /** @type {import('fs').Dirent[]} */
   let entries;
   try {
     entries = await fsa.fsp.readdir(dir, { withFileTypes: true });
   } catch (e) {
-    logger.warn('扫描 play_cache 失败:', e.message);
+    logger.warn('扫描 play_cache 失败:', e instanceof Error ? e.message : e);
     return;
   }
 
@@ -142,6 +149,10 @@ async function cleanupStaleFiles(userDataPath) {
   }
 }
 
+/**
+ * @param {string} url
+ * @returns {string}
+ */
 function makeKey(url) {
   return 'play_' + crypto.createHash('md5').update(url).digest('hex') + '.mp3';
 }
@@ -153,16 +164,23 @@ function makeKey(url) {
  * 内网 IP 判定），并用 pinned lookup 把连接固定到已校验的 IP（防 DNS rebinding：
  * 校验时解析 A 记录、连接时再解析出内网地址的攻击面闭合）
  */
+/**
+ * @param {string} targetUrl
+ * @param {string} referer
+ * @param {string} filePath
+ * @param {number} [maxRedirects]
+ * @returns {Promise<{ok?: boolean, error?: string}>}
+ */
 async function proxyDownloadOnce(targetUrl, referer, filePath, maxRedirects = 5) {
   // playCache 位于 src/main/，urlGuard 位于 src/utils/ —— 编译后同样保持
   // dist/main -> dist/utils 的相对关系（'./urlGuard' 会 Module not found）
   const { assertPublicHttpUrl, makePinnedLookup } = require('../utils/urlGuard');
   const check = await assertPublicHttpUrl(targetUrl);
   if (!check.ok) return { error: `URL 校验失败: ${check.reason}` };
-  const u = check.url;
+  const u = /** @type {URL} */ (check.url);
   const lib = u.protocol === 'https:' ? require('https') : require('http');
 
-  return new Promise((resolve) => {
+  return new Promise((/** @type {(r: {ok?: boolean, error?: string} | Promise<{ok?: boolean, error?: string}>) => void} */ resolve) => {
     if (maxRedirects <= 0) return resolve({ error: 'too many redirects' });
     const req = lib.get({
       hostname: u.hostname,
@@ -173,10 +191,11 @@ async function proxyDownloadOnce(targetUrl, referer, filePath, maxRedirects = 5)
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
         'Referer': referer || '',
       },
-      lookup: makePinnedLookup(check.ips), // 固定连接 IP，闭合 rebinding
+      lookup: makePinnedLookup(/** @type {string[]} */ (check.ips)), // 固定连接 IP，闭合 rebinding
       servername: u.hostname,             // TLS SNI 用域名
     }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
         const next = new URL(res.headers.location, targetUrl).toString();
         // 修复 B22：跨域重定向时清空 referer（同站则保留）
@@ -188,10 +207,10 @@ async function proxyDownloadOnce(targetUrl, referer, filePath, maxRedirects = 5)
         } catch (_e) { /* URL 解析失败保持原 referer */ }
         return resolve(proxyDownloadOnce(next, nextReferer, filePath, maxRedirects - 1));
       }
-      if (res.statusCode !== 200) {
+      if (status !== 200) {
         // Minor: 不消费的响应体会挂住 socket，drain 掉再返回
         res.resume();
-        return resolve({ error: 'HTTP ' + res.statusCode });
+        return resolve({ error: 'HTTP ' + status });
       }
       // Minor: 播放缓存加体积上限（200MB），防止恶意/异常超长响应撑爆磁盘
       const MAX_BYTES = 200 * 1024 * 1024;
@@ -201,6 +220,7 @@ async function proxyDownloadOnce(targetUrl, referer, filePath, maxRedirects = 5)
         return resolve({ error: '文件过大' });
       }
       let settled = false;
+      /** @param {{ok?: boolean, error?: string}} r */
       const finish = (r) => { if (!settled) { settled = true; resolve(r); } };
       const file = fs.createWriteStream(filePath);
       let received = 0;
@@ -271,6 +291,7 @@ async function proxyPlay(url, referer, userDataPath) {
 async function getCacheSize(userDataPath) {
   const dir = await getPlayCacheDir(userDataPath);
 
+  /** @type {import('fs').Dirent[]} */
   let entries;
   try {
     entries = await fsa.fsp.readdir(dir, { withFileTypes: true });
@@ -295,6 +316,7 @@ async function getCacheSize(userDataPath) {
 async function clearAllCache(userDataPath) {
   const dir = await getPlayCacheDir(userDataPath);
 
+  /** @type {import('fs').Dirent[]} */
   let entries;
   try {
     entries = await fsa.fsp.readdir(dir, { withFileTypes: true });
@@ -307,7 +329,11 @@ async function clearAllCache(userDataPath) {
   PLAY_CACHE.clear();
 }
 
-/** 纯计算，同步即可 */
+/**
+ * 纯计算，同步即可
+ * @param {number} bytes
+ * @returns {string}
+ */
 function formatCacheSize(bytes) {
   if (!bytes) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
