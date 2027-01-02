@@ -30,7 +30,7 @@ const BETA_PREF_KEY = 'betaUpdatesEnabled';
 /**
  * 版本号是否带预发布段（X.Y.Z-beta.N / X.Y.Z-rc.N / 任意 semver prerelease）。
  * 只做形态判定，不比较大小；不引入 semver 直接依赖（它只是 electron-updater 的传递依赖）。
- * @param {string} version
+ * @param {string|null|undefined} version
  * @returns {boolean}
  */
 function isPrereleaseVersion(version) {
@@ -60,7 +60,7 @@ function resolveUpdateChannel(opts) {
 /**
  * 把通道状态落到 autoUpdater 实例上（同步属性赋值，无网络动作）。
  *
- * @param {object} autoUpdater electron-updater 的 autoUpdater（测试可传记录型假对象）
+ * @param {{ allowPrerelease?: boolean, allowDowngrade?: boolean }} autoUpdater electron-updater 的 autoUpdater（测试可传记录型假对象）
  * @param {{ betaOptIn?: boolean, currentVersion?: string }} [opts]
  */
 function applyUpdateChannel(autoUpdater, opts) {

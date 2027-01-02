@@ -10,7 +10,7 @@
 /**
  * 获取平台列表（供渲染层下拉）。
  * @param {{ api: { getPlatforms: Function } }} deps  getPlatforms 等价 api.registry.toClientPayload()
- * @returns {Promise<Array>} 直接返回平台清单数组；失败返回 []
+ * @returns {Promise<unknown[]>} 直接返回平台清单数组；失败返回 []
  */
 async function getPlatforms({ api }) {
   try {
@@ -36,14 +36,14 @@ async function getSourceHealth({ api, sources }) {
 /**
  * 记录探针结果。
  * @param {{ api: { recordProbeResult: Function }, source: string, ok: boolean }} deps
- * @returns {Promise<{ok, error}>}
+ * @returns {Promise<{ok: boolean, error: string|null}>}
  */
 async function recordProbeResult({ api, source, ok }) {
   try {
     await api.recordProbeResult(source, !!ok);
     return { ok: true, error: null };
   } catch (e) {
-    return { ok: false, error: e.message || '记录探针结果失败' };
+    return { ok: false, error: (e instanceof Error && e.message) || '记录探针结果失败' };
   }
 }
 

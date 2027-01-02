@@ -58,6 +58,7 @@ const _approved = new Set();
  */
 const MAX_APPROVED_DIRS = 64;
 
+/** @param {string} p @returns {string|null} */
 function approve(p) {
   const r = normalize(p);
   if (!r) return r;
@@ -72,7 +73,11 @@ function approve(p) {
   return r;
 }
 
-/** p 等于某批准目录或其子目录（词法快筛 + 真实路径复核） */
+/**
+ * p 等于某批准目录或其子目录（词法快筛 + 真实路径复核）
+ * @param {string} p
+ * @returns {boolean}
+ */
 function isApprovedDir(p) {
   const r = normalize(p);
   if (!r) return false;

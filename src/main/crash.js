@@ -42,7 +42,7 @@ function initCrashReporter(app, logger) {
     app.setPath('crashDumps', dumpsDir);
   } catch (e) {
     // 目录不可写（只读盘、权限受限）时退回 Electron 默认转储目录
-    warn('[crash] 转储目录设置失败，使用默认目录:', e && e.message ? e.message : e);
+    warn('[crash] 转储目录设置失败，使用默认目录:', e instanceof Error ? e.message : e);
     dumpsDir = '';
   }
 
@@ -56,7 +56,7 @@ function initCrashReporter(app, logger) {
       compress: true,
     });
   } catch (e) {
-    warn('[crash] crashReporter 启动失败（仅本地观测缺失，不影响启动）:', e && e.message ? e.message : e);
+    warn('[crash] crashReporter 启动失败（仅本地观测缺失，不影响启动）:', e instanceof Error ? e.message : e);
     return dumpsDir;
   }
 

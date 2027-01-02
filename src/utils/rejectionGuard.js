@@ -44,12 +44,12 @@ function classifyRejection(reason) {
 
 /**
  * 注册 unhandledRejection 归口
- * @param {{proc?: object, logger?: object}} [opts] proc 默认 process（便于测试注入假对象）
+ * @param {{proc?: { on?: Function }, logger?: { warn: Function, error: Function }}} [opts] proc 默认 process（便于测试注入假对象）
  * @returns {boolean} 是否注册成功
  */
 function installRejectionGuard({ proc = process, logger = defaultLogger } = {}) {
   if (!proc || typeof proc.on !== 'function') return false;
-  proc.on('unhandledRejection', (reason) => {
+  proc.on('unhandledRejection', (/** @type {unknown} */ reason) => {
     // 整个处理器包起来：记录通道自己抛错会升级成 uncaughtException，等于没兜住
     try {
       const r = classifyRejection(reason);

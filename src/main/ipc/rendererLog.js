@@ -24,6 +24,7 @@ function formatRendererError(report) {
 
 /**
  * 注册 renderer-error 通道。logger 可注入（测试用），默认取主进程 logger。
+ * @param {{ logger?: { error: (message: string) => void } }} [deps]
  */
 function register(deps = {}) {
   const logger = deps.logger || require('../../utils/logger');

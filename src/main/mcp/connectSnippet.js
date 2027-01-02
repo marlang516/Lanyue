@@ -19,6 +19,7 @@ const CLIENT_TEMPLATES = [
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
+/** @param {{ port: number|string, token?: string|null, serverName?: string }} opts */
 function buildConnectSnippet({ port, token, serverName = 'lanyue' }) {
   const p = Number(port);
   if (!Number.isInteger(p) || p < 1 || p > 65535) return { error: '端口不合法' };

@@ -57,7 +57,7 @@ function checkForUpdatesWithRetry() {
   return withRetry(() => autoUpdater.checkForUpdates(), {
     delays: CHECK_DELAYS,
     onAttempt: (err, attempt, total) => {
-      logger.warn(`[Updater] 检查更新失败（${attempt}/${total}）: ${err.message}`);
+      logger.warn(`[Updater] 检查更新失败（${attempt}/${total}）: ${err instanceof Error ? err.message : String(err)}`);
     },
   });
 }
@@ -377,7 +377,7 @@ handle('download-update', async () => {
       await withRetry(() => autoUpdater.downloadUpdate(), {
         delays: DOWNLOAD_DELAYS,
         onAttempt: (err, attempt, total) => {
-          logger.warn(`[Updater] 下载更新失败（${attempt}/${total}）: ${err.message}`);
+          logger.warn(`[Updater] 下载更新失败（${attempt}/${total}）: ${err instanceof Error ? err.message : String(err)}`);
         },
       });
     } catch (err) {

@@ -93,8 +93,8 @@ const PLATFORMS_DIR = resolvePlatformsDir();
  * @property {{origins:string[], originSuffixes?:string[]}} hosts
  * @property {string} [playReferer] 在线播放经流代理时带上的来源页
  * @property {Array<{sec:string, titleKey:string, kind:string, expand?:string, showSource?:boolean}>} [homeSections] 发现页分区（顺序即展示顺序）
- * @property {Array<{type:string, re:RegExp, extract?:Function}>} [linkPatterns]
- * @property {Object} policies
+ * @property {Array<{type:string, re:RegExp, extract:Function}>} [linkPatterns]
+ * @property {{order?:number, [key:string]:unknown}} policies
  * @property {Function} search
  * @property {Function} getUrl
  * // 以下能力位由方法是否存在推导（见 CAPABILITY_METHODS），故全部可选
@@ -115,6 +115,7 @@ const PLATFORMS_DIR = resolvePlatformsDir();
  * @property {Function} [getRadioStations]
  * @property {Function} [getHotSingers]
  * @property {Function} [getRanking]
+ * @property {Function} [getPlaylistDetail]
  * // decorate() 用 defineProperty 挂上的派生字段，不可枚举但存在
  * @property {Object} [_caps]
  * @property {Object} [_policies]
@@ -131,12 +132,13 @@ function validate(plugin, source) {
   if (!plugin || typeof plugin !== 'object') {
     throw new Error(`[PluginRegistry] ${where}: 平台模块必须导出一个对象`);
   }
-  for (const field of ['id', 'name']) {
-    if (typeof plugin[field] !== 'string' || !plugin[field].trim()) {
+  for (const field of /** @type {const} */ (['id', 'name'])) {
+    const value = plugin[field];
+    if (typeof value !== 'string' || !value.trim()) {
       throw new Error(`[PluginRegistry] ${where}: manifest 缺少 ${field}`);
     }
   }
-  for (const field of ['search', 'getUrl']) {
+  for (const field of /** @type {const} */ (['search', 'getUrl'])) {
     if (typeof plugin[field] !== 'function') {
       throw new Error(`[PluginRegistry] ${where}: 缺少必需实现方法 ${field}()`);
     }
@@ -192,9 +194,10 @@ function validate(plugin, source) {
  * @param {PlatformManifest} plugin
  */
 function decorate(plugin) {
+  /** @type {Record<string, boolean>} */
   const caps = {};
   for (const [key, method] of Object.entries(CAPABILITY_METHODS)) {
-    caps[key] = typeof plugin[method] === 'function';
+    caps[key] = typeof /** @type {Record<string, unknown>} */ (plugin)[method] === 'function';
   }
   Object.defineProperty(plugin, '_caps', {
     value: Object.freeze(caps), enumerable: false, configurable: true, writable: false,
@@ -211,6 +214,7 @@ function decorate(plugin) {
 class PluginRegistry {
   constructor() {
     this._plugins = new Map(); // id → plugin
+    /** @type {string[]} */
     this._loadOrder = [];     // 加载顺序
   }
 
@@ -333,7 +337,7 @@ class PluginRegistry {
   /**
    * 汇总所有平台的链接识别模式，供 utils/linkParser 使用
    * ⚠️ extract 必须一并带出 —— parseMusicLink 靠它从匹配结果里取 id
-   * @returns {Array<{platform:string, type:string, re:RegExp, extract?:Function}>}
+   * @returns {Array<{platform:string, type:string, re:RegExp, extract:Function}>}
    */
   getLinkPatterns() {
     const out = [];
@@ -408,7 +412,7 @@ function loadPlatformPlugins(registry = defaultRegistry) {
   try {
     files = fs.readdirSync(PLATFORMS_DIR).filter(f => f.endsWith('.js') && f !== 'index.js');
   } catch (e) {
-    throw new Error(`[PluginRegistry] 无法读取平台目录 ${PLATFORMS_DIR}: ${e.message}`);
+    throw new Error(`[PluginRegistry] 无法读取平台目录 ${PLATFORMS_DIR}: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   const manifests = [];

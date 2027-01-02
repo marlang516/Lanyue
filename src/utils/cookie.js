@@ -48,6 +48,7 @@ function hasCookieField(cookie, name) {
  */
 function hasCookieValue(cookie, name, value) {
   if (!cookie || !name) return false;
+  /** @param {string} s */
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // name 与 value 都要转义：value 里一个 `.*` 就会把「有没有这个值」变成宽松匹配（m-24）。
   const re = new RegExp('(?:^|;\\s*)' + escapeRe(name) + '=' + escapeRe(value) + '(?:;|$)');

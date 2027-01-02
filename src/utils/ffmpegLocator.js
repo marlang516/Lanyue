@@ -18,6 +18,7 @@ const { spawn } = require('child_process');
 //   undefined → 尚未探测
 //   string    → 已确认可用的命令（永久缓存）
 //   null      → 确认找不到，30s 后允许重试（用户可能刚装好 ffmpeg，不该等到重启）
+/** @type {string|null|undefined} */
 let _ffmpegCache;
 let _ffmpegMissAt = 0;
 const FFMPEG_MISS_TTL = 30 * 1000;
@@ -38,6 +39,7 @@ const FFMPEG_CANDIDATES = [
 function _probeFfmpeg(cmd) {
   return new Promise((resolve) => {
     let settled = false;
+    /** @param {boolean} v */
     const done = (v) => { if (!settled) { settled = true; resolve(v); } };
 
     let proc;

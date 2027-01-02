@@ -137,6 +137,7 @@ const LX_CATALOG = Object.freeze(RAW_CATALOG.map((entry) => Object.freeze({
   urls: Object.freeze(buildMirrorUrls(entry.repo, entry.branch, entry.path)),
 })));
 
+/** @param {string} id */
 function getCatalogEntry(id) {
   return LX_CATALOG.find((e) => e.id === id) || null;
 }

@@ -31,6 +31,7 @@ const { isTlsFailure, isTransportFailure, messageOf } = require('../shared/netCl
  * （"Please check update first" 之类）给个下载页按钮是把人往错方向支。
  * 注意这里 TLS 也算：证书被拦时"稍后再试"没用，但"手动下最新版本"依然是一条走得通的路。
  */
+/** @param {unknown} err @returns {boolean} */
 function isNetworkFailure(err) {
   return isTlsFailure(err) || isTransportFailure(err);
 }
@@ -40,6 +41,7 @@ function isNetworkFailure(err) {
  * 有按钮还写着「或到 GitHub Releases 页面手动下载」，等于让用户去猜哪条路可行；
  * 没按钮（开发环境 / yml 解析不出来）却提按钮，就是假话——与 mirrorTried 同一条纪律。
  */
+/** @param {{ manualAvailable?: boolean }} opts @returns {string} */
 function manualDownloadHint(opts) {
   return opts.manualAvailable
     ? '，或点下方「打开下载页」按钮手动下载最新版本'

@@ -93,7 +93,7 @@ function installPermissionGuards(session, logger) {
       callback(allowed);
     } catch (e) {
       // callback 抛错（窗口已销毁等）不能让未捕获异常打断主进程
-      warn('[permission] 回调失败:', e && e.message ? e.message : e);
+      warn('[permission] 回调失败:', e instanceof Error ? e.message : e);
       try { callback(false); } catch (_e2) { /* 窗口已销毁，无处可回调 */ }
     }
   });

@@ -31,13 +31,14 @@ const { defaultRegistry, loadPlatformPlugins } = require('../api/pluginRegistry'
 // （netease → qq → bilibili → kugou），与原硬编码 PATTERNS 的顺序一致。
 //
 // ⚠️ 惰性求值：单测会直接 require 本模块，此时平台可能尚未注册。
+/** @type {Array<{platform: string, type: string, re: RegExp, extract: Function}>|null} */
 let _patterns = null;
 function getPatterns() {
-  if (!_patterns) {
-    loadPlatformPlugins();
-    _patterns = defaultRegistry.getLinkPatterns();
-  }
-  return _patterns;
+  if (_patterns) return _patterns;
+  loadPlatformPlugins();
+  const patterns = defaultRegistry.getLinkPatterns();
+  _patterns = patterns;
+  return patterns;
 }
 
 // ── 短链域名（无法本地解析，需要提示）──
@@ -46,7 +47,7 @@ const SHORT_LINK_HOSTS = ['163cn.tv', 'b23.tv', 'url.cn', 't.cn'];
 /**
  * 从任意文本中解析音乐平台链接
  * @param {string} text 用户输入（可能是纯 URL、分享文案、或普通关键词）
- * @returns {{platform, type, id}|null} type: song|album|playlist；null=不是链接
+ * @returns {{platform: string, type: string, id: string}|null} type: song|album|playlist；null=不是链接
  */
 function parseMusicLink(text) {
   if (!text || typeof text !== 'string') return null;
