@@ -299,11 +299,12 @@ test('只读现有播放槽的 analyser，不另开捕获', async () => {
   const { createAudibleSlots } = await import('../src/renderer/app/core/wire.ts');
   const atmosphere = read('src/renderer/app/core/spectrumAtmosphere.js');
   const player = read('src/renderer/app/stores/player.ts');
+  const output = read('src/renderer/app/stores/player/audioOutput.ts');
   const layer = read('src/renderer/app/components/player/SpectrumAtmosphereLayer.vue');
   assert.doesNotMatch(atmosphere, /createAnalyser|createMediaElementSource|AudioContext|WASAPI|getDisplayMedia|loopback|computeBars/);
-  assert.doesNotMatch(player, /createAnalyser|WASAPI|getDisplayMedia|loopback/);
+  assert.doesNotMatch(player + output, /createAnalyser|WASAPI|getDisplayMedia|loopback/);
   assert.doesNotMatch(layer, /createAnalyser|WASAPI|getDisplayMedia|loopback/);
-  assert.match(player, /copyFrequency/);
+  assert.match(player + output, /copyFrequency/);
   assert.match(layer, /copySoundingFrequency/);
 
   let analysers = 0;

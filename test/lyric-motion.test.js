@@ -854,7 +854,8 @@ test('全屏光带、播放舞台和桌面歌词接在同一套守卫上', () =>
   // FR-C2 后脚本外置：页面 + 外置脚本合并审阅
   const desk = fs.readFileSync(path.join(ROOT, 'src/renderer/desktop-lyric.html'), 'utf8')
     + '\n' + fs.readFileSync(path.join(ROOT, 'src/renderer/desktop-lyric.js'), 'utf8');
-  const player = fs.readFileSync(path.join(ROOT, 'src/renderer/app/stores/player.ts'), 'utf8');
+  const player = fs.readFileSync(path.join(ROOT, 'src/renderer/app/stores/player.ts'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(ROOT, 'src/renderer/app/stores/player/output.ts'), 'utf8');
   const outputSync = fs.readFileSync(path.join(ROOT, 'src/renderer/app/core/outputSync.ts'), 'utf8');
   const motion = fs.readFileSync(path.join(ROOT, 'src/renderer/app/core/lyricMotion.js'), 'utf8');
   assert.match(PANE, /stepLyricPerformance/);
