@@ -436,6 +436,7 @@ module.exports = {
     ],
     originSuffixes: ['.douyinvod.com', '.douyinpic.com'],
   },
+  playReferer: 'https://music.douyin.com/',
   linkPatterns: [],
   // aggregateLimit = PAGE_SIZE。小于搜索页大小会把已经取回的歌丢掉。
   policies: { order: 80, fallbackSource: true, probeable: true, aggregateLimit: PAGE_SIZE },

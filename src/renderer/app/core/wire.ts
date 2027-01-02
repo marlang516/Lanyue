@@ -77,6 +77,8 @@ export interface PlayableResolverDeps {
   localFileUrl?: (filePath: string) => string;
   /** 失败文案翻译；缺省走 playerSourceBadge 的取词（语言包优先，中文表兜底） */
   translate?: (key: string) => string;
+  /** 平台 id → 播放来源页；由 get-platforms 下发（manifest 声明） */
+  playReferer?: (source: string) => string;
 }
 
 /** 智能取流的回包（只取用得到的字段） */
@@ -97,18 +99,6 @@ interface ProxyPlayResult {
   fileUrl?: string;
   error?: string;
 }
-
-/** 与旧播放器同一份来源页，在线歌代理时带上。 */
-const PLAY_REFERERS: Record<string, string> = Object.freeze({
-  bilibili: 'https://www.bilibili.com/',
-  qq: 'https://y.qq.com/',
-  netease: 'https://music.163.com/',
-  kugou: 'https://www.kugou.com/',
-  kuwo: 'https://www.kuwo.cn/',
-  migu: 'https://music.migu.cn/',
-  soda: 'https://music.douyin.com/',
-  fivesing: 'https://5sing.kugou.com/',
-});
 
 /**
  * 播放的普通取流（非一键换源）：关闭自动跨源换源。
@@ -132,6 +122,7 @@ export function createPlayableResolver({
   invoke,
   localFileUrl = fileUrlFromPath,
   translate,
+  playReferer = () => '',
 }: PlayableResolverDeps): (
   song: PlayableSong | null | undefined,
   quality: string,
@@ -173,7 +164,7 @@ export function createPlayableResolver({
         return { fileUrl: result.url, source: 'local', degradedLocal: true };
       }
       const playSource = result.source || ownSource || '';
-      const rawProxied = await invoke('proxyPlay', result.url, PLAY_REFERERS[playSource] || '', {
+      const rawProxied = await invoke('proxyPlay', result.url, playReferer(playSource) || '', {
         id: String(result.id != null ? result.id : (song && song.id)),
         source: playSource,
         quality,

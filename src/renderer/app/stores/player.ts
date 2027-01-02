@@ -31,6 +31,7 @@ import {
   normalizeCrossfadeMs,
 } from '../core/crossfade';
 import { createAudibleSlots, createPlayableResolver } from '../core/wire';
+import { platformPlayReferer } from '../core/format';
 import { createElementOwnership } from '../core/elementOwnership';
 import { createColdSwitch } from '../core/coldSwitch';
 import { createCrossfadeHold } from '../core/crossfadeHold';
@@ -324,6 +325,7 @@ interface PlayableHit {
 
 const resolvePlayable = createPlayableResolver({
   invoke: (method, ...args) => (call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args),
+  playReferer: platformPlayReferer,
 }) as (song: Song, quality: string, options?: { allowToggleSource?: boolean; avoidSource?: string } | null) => Promise<PlayableHit>;
 
 function parkElement(el: HTMLAudioElement | null): void {

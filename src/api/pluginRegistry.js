@@ -91,6 +91,8 @@ const PLATFORMS_DIR = resolvePlatformsDir();
  * @property {string} [icon]
  * @property {{bg:string,fg:string,border:string}} [badge]
  * @property {{origins:string[], originSuffixes?:string[]}} hosts
+ * @property {string} [playReferer] 在线播放经流代理时带上的来源页
+ * @property {Array<{sec:string, titleKey:string, kind:string, expand?:string, showSource?:boolean}>} [homeSections] 发现页分区（顺序即展示顺序）
  * @property {Array<{type:string, re:RegExp, extract?:Function}>} [linkPatterns]
  * @property {Object} policies
  * @property {Function} search
@@ -156,6 +158,22 @@ function validate(plugin, source) {
     for (const s of plugin.hosts.originSuffixes) {
       if (typeof s !== 'string' || !/^\.[a-z0-9.-]+$/i.test(s) || s.includes('@')) {
         throw new Error(`[PluginRegistry] ${where}: hosts.originSuffixes 含非法项（须为 .域名片段）: ${String(s).slice(0, 60)}`);
+      }
+    }
+  }
+  if (plugin.playReferer !== undefined && typeof plugin.playReferer !== 'string') {
+    throw new Error(`[PluginRegistry] ${where}: playReferer 必须是字符串`);
+  }
+  if (plugin.homeSections !== undefined) {
+    if (!Array.isArray(plugin.homeSections)) {
+      throw new Error(`[PluginRegistry] ${where}: homeSections 必须是数组`);
+    }
+    for (const sec of plugin.homeSections) {
+      if (!sec || typeof sec.sec !== 'string' || typeof sec.titleKey !== 'string' || typeof sec.kind !== 'string') {
+        throw new Error(`[PluginRegistry] ${where}: homeSections 条目必须含 sec/titleKey/kind`);
+      }
+      if (sec.expand !== undefined && sec.expand !== 'playlist' && sec.expand !== 'singer') {
+        throw new Error(`[PluginRegistry] ${where}: homeSections.expand 只能是 playlist / singer: ${String(sec.expand)}`);
       }
     }
   }
@@ -356,6 +374,8 @@ class PluginRegistry {
       badge: plugin.badge || null,
       capabilities: plugin._caps,
       policies: plugin._policies,
+      playReferer: plugin.playReferer || '',
+      homeSections: plugin.homeSections || [],
     }));
   }
 

@@ -130,7 +130,12 @@ function constTable(sources) {
   return consts;
 }
 
-const SOURCES = APP_FILES.map((rel) => ({
+/** 发现页分区的标题键声明在平台 manifest 里，渲染层按 titleKey 现取。 */
+const PLATFORM_FILES = fs.readdirSync(path.join(ROOT, 'src', 'api', 'platforms'))
+  .filter((name) => name.endsWith('.js') && name !== 'index.js')
+  .map((name) => `src/api/platforms/${name}`);
+
+const SOURCES = [...APP_FILES, ...PLATFORM_FILES].map((rel) => ({
   rel,
   src: stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8')),
 }));

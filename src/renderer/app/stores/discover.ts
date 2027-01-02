@@ -1,8 +1,8 @@
 /**
  * stores/discover.ts —— 发现页数据
  *
- * 分区注册表是「界面结构」，放在渲染层（与旧层一致）：平台/榜单名称是
- * 展示配置，不是业务数据源；平台显示名仍取 getPlatforms 的返回值。
+ * 平台清单与发现页分区都来自 getPlatforms（manifest 声明），渲染层不再
+ * 手抄平台 id 或分区表；新增平台只改 manifest。
  */
 import { reactive, computed } from 'vue';
 import type { ComputedRef } from 'vue';
@@ -28,50 +28,6 @@ import type {
   PlatformInfo,
   SourceHealthMap,
 } from './types';
-
-export const DISCOVER_SECTIONS: readonly DiscoverPlatformGroup[] = Object.freeze([
-  {
-    plat: 'netease',
-    sections: [
-      { sec: 'netease.tops', titleKey: 'home.subtab.tops', kind: 'list' as const },
-      { sec: 'netease.hot', titleKey: 'home.subtab.hot', kind: 'list' as const },
-      { sec: 'netease.new', titleKey: 'home.subtab.new', kind: 'list' as const },
-      { sec: 'netease.original', titleKey: 'home.subtab.original', kind: 'list' as const },
-      { sec: 'netease.playlists', titleKey: 'home.subtab.playlists', kind: 'list' as const, expand: 'playlist' as const },
-    ],
-  },
-  {
-    plat: 'qq',
-    sections: [
-      { sec: 'qq.recommend', titleKey: 'home.section.recommend', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.official', titleKey: 'home.section.official', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.classic', titleKey: 'home.section.classic', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.love', titleKey: 'home.section.love', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.ktv', titleKey: 'home.section.ktv', kind: 'list' as const, expand: 'playlist' as const },
-      { sec: 'qq.top', titleKey: 'home.subtab.hot', kind: 'list' as const },
-      { sec: 'qq.new', titleKey: 'home.section.mainlandNew', kind: 'list' as const },
-      // 热门电台只有台站列表，没有把一台电台收成歌曲的现成接口。
-      // 留下这个分区会回到卡片网格，所以发现页不放它。
-      { sec: 'qq.singers', titleKey: 'home.section.hotSingers', kind: 'list' as const, expand: 'singer' as const },
-    ],
-  },
-  {
-    plat: 'bilibili',
-    sections: [
-      { sec: 'bilibili.ranking', titleKey: 'home.section.musicRanking', kind: 'list' as const, showSource: true },
-    ],
-  },
-  {
-    plat: 'kugou',
-    sections: [
-      { sec: 'kugou.tops', titleKey: 'home.subtab.tops', kind: 'list' as const },
-      { sec: 'kugou.hot', titleKey: 'home.section.netHot', kind: 'list' as const },
-      { sec: 'kugou.short', titleKey: 'home.section.shortVideoHot', kind: 'list' as const },
-      { sec: 'kugou.top500', titleKey: 'home.section.top500', kind: 'list' as const },
-      { sec: 'kugou.playlists', titleKey: 'home.subtab.playlists', kind: 'list' as const, expand: 'playlist' as const },
-    ],
-  },
-]);
 
 /**
  * 分区标题按当前语言求值。
@@ -109,31 +65,34 @@ export const discover = reactive<DiscoverState>({
   sourceHealth: null,
 });
 
+/** 发现页分组：平台顺序跟 getPlatforms（policies.order），只留有分区的平台。 */
+function platformGroups(): readonly DiscoverPlatformGroup[] {
+  return discover.platforms
+    .filter((p) => p && typeof p.id === 'string' && p.id.trim())
+    .map((p) => ({
+      plat: p.id.trim(),
+      sections: Array.isArray(p.homeSections) ? p.homeSections : [],
+    }))
+    .filter((g) => g.sections.length > 0);
+}
+
 /**
  * 发现页平台条：只放有榜单或歌单分区的音源。
  * 酷我 / 咪咕 / 5sing / 汽水只有搜索，不出现在这里；搜索和播放仍走各自页面。
- * 注册表已到时再滤掉未注册的 id，顺序跟 DISCOVER_SECTIONS。
  */
-export const discoverPlatformIds: ComputedRef<readonly string[]> = computed(() => {
-  const charts = DISCOVER_SECTIONS.map((p) => p.plat);
-  const live = discover.platforms
-    .map((p) => (p && typeof p.id === 'string' ? p.id.trim() : ''))
-    .filter((id) => id.length > 0);
-  if (!live.length) return charts;
-  const known = new Set(live);
-  return charts.filter((id) => known.has(id));
-});
+export const discoverPlatformIds: ComputedRef<readonly string[]> = computed(() =>
+  platformGroups().map((p) => p.plat));
 
 /** 已注册、但发现页没有榜的平台。 */
 export const sourcesWithoutCharts: ComputedRef<readonly string[]> = computed(() => {
   const live = discover.platforms
     .map((p) => (p && typeof p.id === 'string' ? p.id.trim() : ''))
     .filter((id) => id.length > 0);
-  return chartlessPlatformIds(live, DISCOVER_SECTIONS.map((p) => p.plat));
+  return chartlessPlatformIds(live, discoverPlatformIds.value);
 });
 
 export function platformSections(plat: string): readonly DiscoverSection[] {
-  return resolveTitles((DISCOVER_SECTIONS.find((p) => p.plat === plat) || { sections: [] }).sections);
+  return resolveTitles(platformGroups().find((p) => p.plat === plat)?.sections || []);
 }
 
 export function sectionState(sec: string): DiscoverSectionState {
@@ -213,7 +172,7 @@ function errMessage(e: unknown): string {
 }
 
 function sectionExpand(sec: string): DiscoverSectionExpand | '' {
-  const meta = DISCOVER_SECTIONS
+  const meta = platformGroups()
     .flatMap((p) => p.sections)
     .find((s) => s.sec === sec);
   return meta?.expand || '';

@@ -93,16 +93,27 @@ function platformLabel(id: string): string {
  */
 const liveNames: Record<string, string> = {};
 
+/** get-platforms 下发的 playReferer（manifest 声明），按平台 id 存。 */
+const liveReferers: Record<string, string> = {};
+
 export function rememberPlatformNames(
-  list: readonly { id?: unknown; name?: unknown }[] | null | undefined,
+  list: readonly { id?: unknown; name?: unknown; playReferer?: unknown }[] | null | undefined,
 ): void {
   if (!Array.isArray(list)) return;
   for (const item of list) {
     const id = String((item && item.id) || '').trim().toLowerCase();
     const name = String((item && item.name) || '').trim();
-    if (!id || !name || platformLabel(id)) continue;
-    liveNames[id] = name;
+    const referer = String((item && item.playReferer) || '').trim();
+    if (!id) continue;
+    if (name && !platformLabel(id)) liveNames[id] = name;
+    if (referer) liveReferers[id] = referer;
   }
+}
+
+/** 播放代理用的来源页；未下发的平台返回空串（与旧表一致的兜底语义）。 */
+export function platformPlayReferer(source: unknown): string {
+  const k = String(source || '').toLowerCase();
+  return liveReferers[k] || '';
 }
 
 export function platformName(source: unknown): string {
