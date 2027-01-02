@@ -150,6 +150,36 @@ function runPostbuild(options = {}) {
 }
 
 /**
+ * 把入口模块连同它 import 的相对模块摊平成一段普通脚本：
+ * 去掉 export 关键字与 import 语句，被 import 的模块排在前面。
+ * 桌面页里微尘与频谱共用 frameLoop / num / canvas2d，摊平后各自装进自己的
+ * IIFE，互不串味，也不让 file:// 去加载模块。
+ * @param {string} entry 入口模块绝对路径
+ * @param {Set<string>} [seen] 已摊平过的模块，避免同一份塞两遍
+ * @returns {string}
+ */
+function flattenModule(entry, seen) {
+  const visited = seen || new Set();
+  if (visited.has(entry)) return '';
+  visited.add(entry);
+  const raw = fs.readFileSync(entry, 'utf8');
+  const importRe = /^import\s+[^;]*?from\s+['"](\.[^'"]+)['"];?\s*$/gm;
+  /** @type {string[]} */
+  const deps = [];
+  let m;
+  while ((m = importRe.exec(raw))) {
+    deps.push(path.resolve(path.dirname(entry), m[1]));
+  }
+  const body = raw
+    .replace(importRe, '')
+    .replace(/^export\s+\{[^}]*\}\s+from\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(/^export\s+/gm, '');
+  const parts = deps.map((dep) => flattenModule(dep, visited));
+  parts.push(body);
+  return parts.filter(Boolean).join('\n');
+}
+
+/**
  * 桌面歌词页不走 Vite。把封面微尘收成一段普通脚本塞进同一页，
  * 不另开窗口，也不让 file:// 去加载模块。
  * @param {string} html
@@ -161,7 +191,7 @@ function injectCoverDustRuntime(html, srcRoot) {
   if (!html.includes(marker)) return html;
   const dustFrom = path.join(srcRoot, 'renderer', 'app', 'core', 'coverParticles.js');
   if (!fs.existsSync(dustFrom)) return html;
-  const body = fs.readFileSync(dustFrom, 'utf8').replace(/^export /gm, '');
+  const body = flattenModule(dustFrom);
   const runtime = [
     '(function () {',
     body,
@@ -186,7 +216,7 @@ function injectSpectrumAtmosphereRuntime(html, srcRoot) {
   if (!html.includes(marker)) return html;
   const from = path.join(srcRoot, 'renderer', 'app', 'core', 'spectrumAtmosphere.js');
   if (!fs.existsSync(from)) return html;
-  const body = fs.readFileSync(from, 'utf8').replace(/^export /gm, '');
+  const body = flattenModule(from);
   const runtime = [
     '(function () {',
     body,
@@ -201,6 +231,7 @@ function injectSpectrumAtmosphereRuntime(html, srcRoot) {
 }
 
 module.exports = {
+  flattenModule,
   planMainRuntimeCopies,
   runPostbuild,
   injectCoverDustRuntime,

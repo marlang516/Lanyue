@@ -32,6 +32,7 @@
  * 只在这个词自己的时长里均分。没有逐字时间时，把这一句的时长均分给
  * 拆开的字。标点贴在前一个字上。
  */
+import { clamp01 } from './num.js';
 
 /** 与 tokens.css 的 --dur-2（.32s）对齐；改一边必须改另一边。 */
 export const LYRIC_HANDOFF_MS = 320;
@@ -547,16 +548,6 @@ export const SWEEP_FAST_SEC = 0.18;
 
 /** 长于等于这时长的音，光带扫过后停在字上并继续变亮。 */
 export const SWEEP_HELD_SEC = 0.7;
-
-/**
- * @param {number} n
- * @returns {number}
- */
-function clamp01(n) {
-  if (n <= 0) return 0;
-  if (n >= 1) return 1;
-  return n;
-}
 
 /**
  * 一个字在这一秒的光带。提前量里就开始扫，时间戳到达时这个字已经亮住。

@@ -11,6 +11,15 @@
  * 偏好键 coverParticles。默认关。
  */
 
+import { clamp01, deltaSeconds } from './num.js';
+import {
+  asOverlaySurface,
+  createFrameLoop,
+  hiddenOverlayPlan,
+  shouldPaintCheapFrame,
+} from './frameLoop.js';
+import { backingContext, clearBacking } from './canvas2d.js';
+
 /** @type {string} */
 export const COVER_PARTICLES_PREF_KEY = 'coverParticles';
 
@@ -58,26 +67,6 @@ const CHEAP_COUNT = 9;
  */
 
 /**
- * @param {number} value
- * @returns {number}
- */
-function clamp01(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n >= 1) return 1;
-  return n;
-}
-
-/**
- * @param {unknown} surface
- * @returns {CoverDustSurface}
- */
-function asSurface(surface) {
-  if (surface === 'desktop' || surface === 'fullscreen') return surface;
-  return 'main';
-}
-
-/**
  * @param {{
  *   enabled?: boolean,
  *   projecting?: boolean,
@@ -88,20 +77,11 @@ function asSurface(surface) {
  */
 export function coverDustPlan(opts) {
   const o = opts || {};
-  const surface = asSurface(o.surface);
+  const surface = asOverlaySurface(o.surface);
   const enabled = !!o.enabled;
   const projecting = !!o.projecting;
   /** @type {CoverDustPlan} */
-  const hidden = {
-    visible: false,
-    tier: 'off',
-    count: 0,
-    frameMs: 0,
-    blocksPointer: false,
-    obstructsLyrics: false,
-    animate: false,
-    surface,
-  };
+  const hidden = hiddenOverlayPlan(surface);
   if (!enabled) return hidden;
   if (surface === 'desktop') {
     if (!projecting) return hidden;
@@ -196,7 +176,7 @@ export function createCoverDust(count, seed) {
 export function stepCoverDust(field, nowMs, rhythm, dtMs, animate) {
   if (!field || !Array.isArray(field.motes)) return field;
   if (animate === false) return field;
-  const dt = Math.max(0, Math.min(Number(dtMs) || 0, 400)) / 1000;
+  const dt = deltaSeconds(dtMs);
   if (!(dt > 0)) return field;
   const pulse = clamp01(rhythm);
   const lift = 0.012 * (0.55 + pulse * 0.9);
@@ -296,14 +276,7 @@ export function paintCoverDust(ctx, field, width, height, rhythm) {
  * @returns {boolean}
  */
 export function shouldPaintCoverDust(lastPaintMs, nowMs, plan) {
-  if (!plan || !plan.visible) return false;
-  if (plan.tier !== 'cheap') return true;
-  const frame = plan.frameMs > 0 ? plan.frameMs : CHEAP_FRAME_MS;
-  const now = Number(nowMs);
-  const last = Number(lastPaintMs);
-  if (!Number.isFinite(now)) return false;
-  if (!Number.isFinite(last) || last < 0) return true;
-  return now - last >= frame;
+  return shouldPaintCheapFrame(lastPaintMs, nowMs, plan, CHEAP_FRAME_MS);
 }
 
 /**
@@ -361,30 +334,12 @@ export function foldDesktopLyricFrame(state, data) {
  * @param {number} rhythm
  */
 function paintNode(canvas, field, rhythm) {
-  if (!canvas || typeof canvas.getContext !== 'function') return;
+  if (!canvas) return;
   const cssW = canvas.clientWidth || 0;
   const cssH = canvas.clientHeight || 0;
-  if (cssW < 2 || cssH < 2) return;
-  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-  const w = Math.floor(cssW * dpr);
-  const h = Math.floor(cssH * dpr);
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  const ctx = backingContext(canvas, cssW, cssH);
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   paintCoverDust(ctx, field, cssW, cssH, rhythm);
-}
-
-/**
- * @param {HTMLCanvasElement | null | undefined} canvas
- */
-function clearNode(canvas) {
-  if (!canvas || typeof canvas.getContext !== 'function') return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width || 0, canvas.height || 0);
 }
 
 /**
@@ -399,39 +354,24 @@ function clearNode(canvas) {
  * @returns {{ apply: (data: { stage?: boolean, coverParticles?: boolean, playing?: boolean, currentTime?: number } | null | undefined) => CoverDustPlan, destroy: () => void }}
  */
 export function mountDesktopCoverDust(canvas, host) {
-  /** @type {(cb: (now: number) => void) => number} */
-  const requestFrame = host && host.requestFrame
-    ? host.requestFrame
-    : (cb) => requestAnimationFrame(cb);
-  /** @type {(id: number) => void} */
-  const cancelFrame = host && host.cancelFrame
-    ? host.cancelFrame
-    : (id) => cancelAnimationFrame(id);
-  /** @type {(cb: () => void, ms: number) => number} */
-  const later = host && host.timeout
-    ? host.timeout
-    : (cb, ms) => window.setTimeout(cb, ms);
-  /** @type {(id: number) => void} */
-  const clearLater = host && host.clearTimer
-    ? host.clearTimer
-    : (id) => window.clearTimeout(id);
-
   let field = createCoverDust(0, 1);
   let plan = coverDustPlan({ enabled: false, projecting: false, surface: 'desktop' });
   let playing = false;
   let seconds = 0;
   let anchorMs = 0;
   let last = -1;
-  let raf = 0;
-  let timer = 0;
-  let alive = true;
 
-  function stop() {
-    if (raf) cancelFrame(raf);
-    raf = 0;
-    if (timer) clearLater(timer);
-    timer = 0;
-  }
+  const loop = createFrameLoop(host, (now) => {
+    if (!plan.visible) return null;
+    if (shouldPaintCoverDust(last, now, plan)) {
+      const dt = last < 0 ? plan.frameMs : now - last;
+      last = now;
+      const rhythm = rhythmAt(now);
+      stepCoverDust(field, now, rhythm, dt, plan.animate);
+      paintNode(canvas, field, rhythm);
+    }
+    return plan.tier === 'cheap' ? plan.frameMs : 0;
+  });
 
   /**
    * @param {number} now
@@ -440,29 +380,6 @@ export function mountDesktopCoverDust(canvas, host) {
   function rhythmAt(now) {
     const elapsed = playing ? Math.max(0, now - anchorMs) / 1000 : 0;
     return coverRhythm({ playing, seconds: seconds + elapsed });
-  }
-
-  /**
-   * @param {number} now
-   */
-  function frame(now) {
-    raf = 0;
-    if (!alive || !plan.visible) return;
-    if (shouldPaintCoverDust(last, now, plan)) {
-      const dt = last < 0 ? plan.frameMs : now - last;
-      last = now;
-      const rhythm = rhythmAt(now);
-      stepCoverDust(field, now, rhythm, dt, plan.animate);
-      paintNode(canvas, field, rhythm);
-    }
-    if (plan.tier === 'cheap') {
-      timer = later(() => {
-        timer = 0;
-        if (alive) raf = requestFrame(frame);
-      }, plan.frameMs);
-      return;
-    }
-    raf = requestFrame(frame);
   }
 
   /**
@@ -482,20 +399,15 @@ export function mountDesktopCoverDust(canvas, host) {
       canvas.setAttribute('data-cover-dust', plan.visible ? plan.tier : 'off');
     }
     if (!plan.visible) {
-      stop();
+      loop.stop();
       field = createCoverDust(0, 1);
-      clearNode(canvas);
+      clearBacking(canvas);
       return plan;
     }
     if (field.motes.length !== plan.count) field = createCoverDust(plan.count, 11);
-    if (!raf && !timer) raf = requestFrame(frame);
+    loop.start();
     return plan;
   }
 
-  function destroy() {
-    alive = false;
-    stop();
-  }
-
-  return { apply, destroy };
+  return { apply, destroy: () => loop.dispose() };
 }
