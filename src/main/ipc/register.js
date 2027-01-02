@@ -72,7 +72,7 @@ function handle(channel, fn) {
     const r = normalizeArgs(channel, raw);
     if (!r.ok) {
       logger.warn(`[ipc] ${r.error}`);
-      return _envelope(fail('INVALID_ARGS', r.error));
+      return _envelope(fail('INVALID_ARGS', r.error || '参数非法'));
     }
     try {
       return _envelope(normalizeIpcFailure(await fn(event, ...(r.args || []))));
