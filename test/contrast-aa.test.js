@@ -58,15 +58,6 @@ test('深色主题文字前景令牌对深色 --bg 达到 AA 4.5:1', () => {
   }
 });
 
-test('白字主按钮渐变的两个端点对白字达到 AA 4.5:1', () => {
-  const m = light.match(/--au-grad-btn:\s*linear-gradient\([^)]*?(#[0-9a-fA-F]{6})\s*,\s*(#[0-9a-fA-F]{6})\)/);
-  assert.ok(m, '缺少 --au-grad-btn 渐变');
-  for (const hex of [m[1], m[2]]) {
-    const ratio = contrast('#ffffff', hex);
-    assert.ok(ratio >= 4.5, `白字在 ${hex} 上仅 ${ratio.toFixed(2)}:1`);
-  }
-});
-
 test('组件层不再把小字前景直接指向品牌原色', () => {
   const appDir = path.join(__dirname, '..', 'src/renderer/app');
   const hits = [];

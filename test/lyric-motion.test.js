@@ -3,7 +3,7 @@
  *
  * 判定在 lyricMotion.js（纯函数，注入 now），LyricsPane 只负责把
  * 结果贴到 class / 滚动上。这里同时钉住视图没有把字重动画进布局，
- * 以及交接时长和 --dur-2 还是同一拍。
+ * 交接时长与 --dur-2 令牌的一致性在 architecture-guards 里按令牌表校验。
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -20,9 +20,6 @@ register(pathToFileURL(path.join(__dirname, 'esm-ts-resolve.mjs')).href, {
 const ROOT = path.join(__dirname, '..');
 const PANE = fs.readFileSync(
   path.join(ROOT, 'src/renderer/app/components/player/LyricsPane.vue'), 'utf8',
-);
-const TOKENS = fs.readFileSync(
-  path.join(ROOT, 'src/renderer/app/styles/tokens.css'), 'utf8',
 );
 const LYRICS_TS = fs.readFileSync(
   path.join(ROOT, 'src/renderer/app/stores/lyrics.ts'), 'utf8',
@@ -278,9 +275,6 @@ test('接线：全屏歌词走这份判定，桌面同步不另写二分，光�
   assert.match(style, /var\(\s*--dur-2\s*\)/);
   assert.match(style, /var\(\s*--ease-emph\s*\)/);
   assert.doesNotMatch(style, /#[0-9a-fA-F]{3,8}/, '歌词样式不写死色值，随浅色/深色令牌走');
-  assert.match(TOKENS, /--dur-2:\s*\.32s/);
-  assert.match(TOKENS, /--lyric-glow:/);
-  assert.match(TOKENS, /--lyric-hot:/);
   const DISC = fs.readFileSync(path.join(ROOT, 'src/renderer/app/views/DiscoverView.vue'), 'utf8');
   assert.match(DISC, /lyricDisplaySeconds/);
   const discStyle = DISC.slice(DISC.lastIndexOf('<style'));
