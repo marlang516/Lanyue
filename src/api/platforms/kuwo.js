@@ -196,6 +196,7 @@ module.exports = {
       'https://img4.kuwo.cn',
     ],
   },
+  playReferer: 'https://www.kuwo.cn/',
   linkPatterns: [],
   policies: { order: 50, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },
 

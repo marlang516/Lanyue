@@ -239,6 +239,8 @@ test('UI：toClientPayload() 剔除函数、保留展示与能力字段', () => 
     assert.strictEqual(typeof item.nameEn, 'string');
     assert.strictEqual(typeof item.badge, 'object');
     assert.strictEqual(typeof item.capabilities, 'object');
+    assert.strictEqual(typeof item.playReferer, 'string');
+    assert.ok(Array.isArray(item.homeSections), `${item.id}: payload.homeSections 应为数组`);
     // 策略是规范化后的结果（含默认值补齐），渲染层可直接消费
     for (const k of ['order', 'fallbackSource', 'probeable', 'aggregateLimit']) {
       assert.ok(k in item.policies, `${item.id}: payload.policies 缺 ${k}`);

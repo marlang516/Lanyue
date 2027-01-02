@@ -620,6 +620,14 @@ module.exports = {
     origins: ['https://www.kugou.com'],
     originSuffixes: ['.kugou.com'],
   },
+  playReferer: 'https://www.kugou.com/',
+  homeSections: [
+    { sec: 'kugou.tops', titleKey: 'home.subtab.tops', kind: 'list' },
+    { sec: 'kugou.hot', titleKey: 'home.section.netHot', kind: 'list' },
+    { sec: 'kugou.short', titleKey: 'home.section.shortVideoHot', kind: 'list' },
+    { sec: 'kugou.top500', titleKey: 'home.section.top500', kind: 'list' },
+    { sec: 'kugou.playlists', titleKey: 'home.subtab.playlists', kind: 'list', expand: 'playlist' },
+  ],
   linkPatterns: [
     // 单曲：mixsong/12345.html（数字即 id）
     { type: 'song', re: /kugou\.com\/mixsong\/(\d{4,15})\.html/, extract: m => m[1] },

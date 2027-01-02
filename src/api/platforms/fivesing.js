@@ -261,6 +261,7 @@ module.exports = {
       'https://5sing.kugou.com',
     ],
   },
+  playReferer: 'https://5sing.kugou.com/',
   linkPatterns: [],
   policies: { order: 70, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },
 
