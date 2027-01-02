@@ -16,13 +16,57 @@
       "lineMin": 85,
       "measuredLine": 91.18
     },
-    "src/renderer/app/stores/settings.ts": {
-      "lineMin": 38,
-      "measuredLine": 43.73
-    },
     "src/renderer/app/core/outputSync.ts": {
       "lineMin": 78,
       "measuredLine": 84.96
+    },
+    "src/renderer/app/stores/settings/accounts.ts": {
+      "lineMin": 20,
+      "measuredLine": 24.68
+    },
+    "src/renderer/app/stores/settings/backup.ts": {
+      "lineMin": 22,
+      "measuredLine": 27.42
+    },
+    "src/renderer/app/stores/settings/index.ts": {
+      "lineMin": 95,
+      "measuredLine": 100.0
+    },
+    "src/renderer/app/stores/settings/lifecycle.ts": {
+      "lineMin": 45,
+      "measuredLine": 50.7
+    },
+    "src/renderer/app/stores/settings/mcp.ts": {
+      "lineMin": 45,
+      "measuredLine": 51.69
+    },
+    "src/renderer/app/stores/settings/prefs.ts": {
+      "lineMin": 55,
+      "measuredLine": 63.16
+    },
+    "src/renderer/app/stores/settings/scrobble.ts": {
+      "lineMin": 12,
+      "measuredLine": 18.01
+    },
+    "src/renderer/app/stores/settings/sources.ts": {
+      "lineMin": 16,
+      "measuredLine": 21.21
+    },
+    "src/renderer/app/stores/settings/state.ts": {
+      "lineMin": 95,
+      "measuredLine": 100.0
+    },
+    "src/renderer/app/stores/settings/templates.ts": {
+      "lineMin": 28,
+      "measuredLine": 33.33
+    },
+    "src/renderer/app/stores/settings/updater.ts": {
+      "lineMin": 32,
+      "measuredLine": 38.37
+    },
+    "src/renderer/app/stores/settings/webdav.ts": {
+      "lineMin": 12,
+      "measuredLine": 16.49
     }
   },
   "minMeasuredFiles": 200,
