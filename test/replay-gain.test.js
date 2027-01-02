@@ -321,7 +321,7 @@ test('本地扫描：没有 ReplayGain 标签的文件不写入这四个字段',
 
 // ── 接线钉 ──────────────────────────────────────────────
 
-test('接线钉：设置页有模式选择、播放条有 RG 徽标、prefs 两侧白名单与 i18n 齐全', () => {
+test('接线钉：设置页有模式选择、播放条有 RG 徽标、prefs 两侧白名单与 i18n 齐全', async () => {
   const settingsView = read('../src/renderer/app/views/SettingsView.vue');
   const playerStore = read('../src/renderer/app/stores/player.ts');
   const playerBar = read('../src/renderer/app/components/player/PlayerBar.vue');
@@ -338,10 +338,10 @@ test('接线钉：设置页有模式选择、播放条有 RG 徽标、prefs 两�
   assert.match(playerStore, /setPref\(REPLAY_GAIN_PREF_KEY/);
   assert.match(playerStore, /audibleSlots\.applyReplayGain\(/);
 
-  const allowed = prefsMain.slice(0, prefsMain.indexOf('const READABLE_PREF_KEYS'));
-  const readable = prefsMain.slice(prefsMain.indexOf('const READABLE_PREF_KEYS'));
-  assert.match(allowed, /'replayGainMode'/);
-  assert.match(readable, /'replayGainMode'/);
+  const { WRITABLE_PREF_KEYS, READABLE_PREF_KEYS } = await import('../src/shared/prefSchema.mjs');
+  assert.ok(WRITABLE_PREF_KEYS.has('replayGainMode'));
+  assert.ok(READABLE_PREF_KEYS.has('replayGainMode'));
+  assert.match(prefsMain, /prefSchema\.mjs/, '白名单必须从唯一 schema 派生');
 
   for (const k of [
     'settings.playback.replayGain',

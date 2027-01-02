@@ -246,7 +246,7 @@ test('生产播放器经 wire 接管取流和预热，不绕开它', () => {
   assert.equal(writes.length, 1, '音量写手仍然只有一处');
 });
 
-test('设置页保留单源交接且不露出交叉死档位，crossfadeMs 偏好键仍在白名单', () => {
+test('设置页保留单源交接且不露出交叉死档位，crossfadeMs 偏好键仍在白名单', async () => {
   const view = read('../src/renderer/app/views/SettingsView.vue');
   // 2026-12-24 D5A：交叉档位不在 UI 展示（点了不生效），单源交接独立保留
   assert.doesNotMatch(view, /settings\.playback\.crossfade'/);
@@ -255,7 +255,7 @@ test('设置页保留单源交接且不露出交叉死档位，crossfadeMs 偏�
   assert.match(view, /settings\.playback\.handoff'/);
   assert.match(view, /changeHandoff/);
   assert.equal(HANDOFF_PREF_KEY, 'singleSourceHandoff');
-  const prefs = read('../src/main/ipc/prefs.js');
-  assert.match(prefs, /'singleSourceHandoff'/);
-  assert.match(prefs, /'crossfadeMs'/);
+  const { WRITABLE_PREF_KEYS } = await import('../src/shared/prefSchema.mjs');
+  assert.ok(WRITABLE_PREF_KEYS.has('singleSourceHandoff'));
+  assert.ok(WRITABLE_PREF_KEYS.has('crossfadeMs'));
 });

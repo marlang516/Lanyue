@@ -294,8 +294,9 @@ test('依赖方向不会形成环：实现在 utils，approvedDirs 只做 re-exp
   const requires = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
   // 下沉后 approvedDirs 自己不再碰 path / fs，判据全部来自 utils 侧；
   // 它是 main → utils 这条单向边，utils 不回头引用 main，因此不成环。
-  assert.deepStrictEqual(requires, ['../utils/realpathContain'],
-    'approvedDirs 只应 re-export utils 的同源判据；一旦再 require 项目内其他模块，就要复核是否成环');
+  // prefSchema.mjs 是零依赖纯数据叶模块（dir 键清单的唯一来源），不构成环。
+  assert.deepStrictEqual(requires, ['../utils/realpathContain', '../shared/prefSchema.mjs'],
+    'approvedDirs 只应 require utils 的同源判据与零依赖的 prefs schema；其它模块须复核是否成环');
   assert.match(src, /module\.exports = \{[\s\S]*isInsideReal[\s\S]*realpathDeep[\s\S]*normalize/,
     '对外导出名不变（8 个导出里包含这五个判据）');
 });

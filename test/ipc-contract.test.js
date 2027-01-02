@@ -101,24 +101,25 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   应用内 AI 助手 3（tools/plan/tool-call）、AI 关联 4（get-song-story / get-taste-profile /
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
-  assert.strictEqual(MAIN_INVOKE.size, 112); // 2026-12-31：+5 source-plugins-* +2 catalog-* +1 set-proxy-search
+  assert.strictEqual(MAIN_INVOKE.size, 111); // 2027-01-02：删死通道 get-download-url（-1）
   assert.strictEqual(MAIN_SEND.size, 18); // 2027-01-01：+renderer-error（渲染层全局错误上报）
   assert.strictEqual(MAIN_RECEIVE.size, 25); // 2026-12-31：+desktop-lyric-font-step（转发桌面歌词窗字号档位）
   assert.strictEqual(SEC_SEND.size, 9); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 117); // 2027-01-01：+reportRendererError（renderer-error）
+  assert.strictEqual(Object.keys(METHODS).length, 116); // 2027-01-02：删死通道 get-download-url（-1）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {
-  for (const ch of ['flush-prefs', 'flush-history', 'library-scan-progress']) {
+  for (const ch of ['flush-prefs', 'flush-history', 'library-scan-progress', 'get-download-url']) {
     assert.ok(!CHANNELS[ch], `僵尸通道 ${ch} 应已删除`);
   }
-  for (const m of ['windowToggleFullscreen', 'closeDesktopLyric']) {
+  for (const m of ['windowToggleFullscreen', 'closeDesktopLyric', 'getDownloadUrl']) {
     assert.ok(!METHODS[m], `死 METHODS 键 ${m} 应已删除`);
   }
   const fsp = require('node:fs');
   const read = (p) => fsp.readFileSync(require('node:path').join(__dirname, '..', 'src', 'main', p), 'utf8');
   assert.doesNotMatch(read('ipc/prefs.js'), /handle\('flush-prefs'/);
+  assert.doesNotMatch(read('ipc/download/stream.js'), /handle\('get-download-url'/);
   assert.doesNotMatch(read('ipc/history.js'), /handle\('flush-history'/);
   assert.doesNotMatch(read('ipc/library/scan.js'), /library-scan-progress/,
     '无人订阅的进度推送应连发送点一起删，而不是只删契约');
@@ -212,9 +213,6 @@ test('normalizeArgs: 位置参数钳制与默认值', () => {
   assert.deepStrictEqual(
     normalizeArgs('search-music', []),
     { ok: true, args: [undefined, undefined, 1] });
-  assert.deepStrictEqual(
-    normalizeArgs('get-download-url', [123, 'qq', 'bogus']),
-    { ok: true, args: [123, 'qq', 'standard'] });
 });
 
 test('normalizeArgs: 对象/数组形态归一（旧 shim 的替代）', () => {

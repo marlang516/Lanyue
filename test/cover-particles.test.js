@@ -261,12 +261,12 @@ test('光点跟着响度轻轻浮动，歌词带上更淡，也不做频谱', as
 
   const player = read('src/renderer/app/stores/player.ts');
   const settings = read('src/renderer/app/views/SettingsView.vue');
-  const prefs = read('src/main/ipc/prefs.js');
+  const prefs = read('src/shared/prefSchema.mjs');
   assert.match(player, /coverParticles:\s*false/);
   assert.match(player, /COVER_PARTICLES_PREF_KEY/);
   assert.match(settings, /settings\.playback\.coverDust/);
   assert.match(settings, /changeCoverParticles\(false\)/);
   assert.match(settings, /changeCoverParticles\(true\)/);
-  assert.match(prefs, /'coverParticles'/);
+  assert.match(prefs, /coverParticles:/);
   assert.match(src, /'coverParticles'/);
 });
