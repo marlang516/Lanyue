@@ -49,8 +49,7 @@ function stripComments(line) {
 
 function platformIdsIn(rel) {
   const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/<!--[\s\S]*?-->/g, '');
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const found = new Set();
   for (const raw of text.split(/\r?\n/)) {
     const line = stripComments(raw);
