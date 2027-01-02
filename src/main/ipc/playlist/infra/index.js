@@ -12,11 +12,11 @@ const defaultTrash = require('./trash');
 
 /**
  * @param {Object} [deps]
- * @param {Object} [deps.prefs]    prefs 适配器（loadUserPlaylists/saveUserPlaylists/getTrash/saveTrash）
- * @param {Object} [deps.api]      API 适配器（getPlatformPlaylistSongs）
- * @param {Object} [deps.cookie]   Cookie 适配器（getLoggedInSources）
- * @param {Object} [deps.trash]    回收站适配器（trashRemove/trashRestore/purgeExpired/trashView/trashPurge）
- * @returns {{prefs, api, cookie, trash}}
+ * @param {typeof defaultPrefs} [deps.prefs]    prefs 适配器（loadUserPlaylists/saveUserPlaylists/getTrash/saveTrash）
+ * @param {typeof defaultApi} [deps.api]      API 适配器（getPlatformPlaylistSongs）
+ * @param {typeof defaultCookie} [deps.cookie]   Cookie 适配器（getLoggedInSources）
+ * @param {typeof defaultTrash} [deps.trash]    回收站适配器（trashRemove/trashRestore/purgeExpired/trashView/trashPurge）
+ * @returns {{prefs: typeof defaultPrefs, api: typeof defaultApi, cookie: typeof defaultCookie, trash: typeof defaultTrash}}
  */
 function createInfra(deps = {}) {
   const {

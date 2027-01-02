@@ -10,11 +10,14 @@ const { importAudioFiles } = require('../importAudioFiles');
 const importedLibrary = require('../../utils/importedLibrary');
 const logger = require('../../utils/logger');
 
+/**
+ * @param {{openFiles?: {drain: () => string[]}|null, readAudioMetadata?: (p: string) => Promise<Record<string, unknown>>}} [deps]
+ */
 function register(deps = {}) {
   const openFiles = deps.openFiles || null;
   const readAudioMetadata = typeof deps.readAudioMetadata === 'function'
     ? deps.readAudioMetadata
-    : (p) => require('../../utils/localLibrary').readAudioMetadata(p);
+    : (/** @type {string} */ p) => require('../../utils/localLibrary').readAudioMetadata(p);
 
   handle('drain-opened-files', async () => ({
     paths: openFiles && typeof openFiles.drain === 'function' ? openFiles.drain() : [],
@@ -27,7 +30,7 @@ function register(deps = {}) {
         await importedLibrary.add(result.songs);
       } catch (e) {
         // 曲库落盘失败不影响本次入队/播放，下次导入仍会重试
-        logger.warn('[import-audio-files] 写入导入曲库失败:', e && e.message ? e.message : e);
+        logger.warn('[import-audio-files] 写入导入曲库失败:', e instanceof Error ? e.message : e);
       }
     }
     return result;

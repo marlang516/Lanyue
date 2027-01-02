@@ -13,6 +13,7 @@ const logger = require('../utils/logger');
 const LOGGER_PREFIX = '[thumbar]';
 
 /** 32×32 白色图形 + 透明底，2x 密度。 */
+/** @type {Record<string, string>} */
 const ICONS = {
   prev: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAqElEQVR4nGP4//8/w0DiAbV81AEjxgEC////X0+OA5BBA5mWO/z///891Ay6OgDk6340M+jmAJCv7//HBHRxQAMWi+niAIP///+fx2M5TR2Az9c0dYDC////9xNpOdUdUICUvejqAAESfU1VBwSQ4evh5YABj4JBkQgHTTZExgNWECHjAS2KiQ0NujiAYaCrYxge0AYJemiQ3SSjFia7UUoXPOqAUQcAACSV6csWdkr3AAAAAElFTkSuQmCC',
   play: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAjUlEQVR4nO2WQQ2AQAwEkYAEJCABCUhAAhJwgAQkIAEJSEACEoY04d48gEwIN0nfN8n22hZAYZb6eBb4pMAElKZAsAG1KZDobYFgvhvJXYFgBxpTIDHYAsECVKZAiqQ1BRKjLRCsVzPjbQHOSLrfCqgRaE2ofkN1EGmjWF1G6jrWDhL1JNOP0scrC2SBA2hVmVF1BGcSAAAAAElFTkSuQmCC',
@@ -22,13 +23,28 @@ const ICONS = {
 
 const ICON_SCALE_FACTOR = 2;
 
+/**
+ * @typedef {Object} ThumbarWindow
+ * @property {() => boolean} [isDestroyed]
+ * @property {{send: (channel: string) => void}} webContents
+ * @property {(buttons: Array<{tooltip: string, icon: unknown, flags: string[], click: () => void}>) => boolean} setThumbarButtons
+ */
+
+/** @type {() => ThumbarWindow|null} */
 let _getMainWindow = () => null;
+/** @type {{createFromBuffer: (buf: Buffer, opts?: {scaleFactor?: number}) => unknown}|null} */
 let _nativeImage = null;
+/** @type {string} */
 let _platform = process.platform;
+/** @type {boolean|null} */
 let _lastPlaying = null;
+/** @type {Map<string, unknown>|null} */
 let _iconCache = null;
 
-/** 按钮布局（纯数据，可单测）：顺序即缩略图下方从左到右。 */
+/**
+ * 按钮布局（纯数据，可单测）：顺序即缩略图下方从左到右。
+ * @param {boolean} isPlaying
+ */
 function buildButtonActions(isPlaying) {
   return [
     { action: 'prev', channel: 'tray-prev', icon: 'prev', tooltip: '上一首' },
@@ -42,15 +58,20 @@ function buildButtonActions(isPlaying) {
   ];
 }
 
+/**
+ * @param {string} name
+ * @returns {unknown}
+ */
 function iconFor(name) {
   if (!_iconCache) _iconCache = new Map();
   if (_iconCache.has(name)) return _iconCache.get(name);
   const buf = Buffer.from(ICONS[name], 'base64');
-  const img = _nativeImage.createFromBuffer(buf, { scaleFactor: ICON_SCALE_FACTOR });
+  const img = /** @type {{createFromBuffer: (buf: Buffer, opts?: {scaleFactor?: number}) => unknown}} */ (_nativeImage).createFromBuffer(buf, { scaleFactor: ICON_SCALE_FACTOR });
   _iconCache.set(name, img);
   return img;
 }
 
+/** @param {{getMainWindow?: () => ThumbarWindow|null, nativeImage?: {createFromBuffer: (buf: Buffer, opts?: {scaleFactor?: number}) => unknown}, platform?: string}} deps */
 function init(deps = {}) {
   if (typeof deps.getMainWindow === 'function') _getMainWindow = deps.getMainWindow;
   if (deps.nativeImage) _nativeImage = deps.nativeImage;
@@ -62,6 +83,7 @@ function init(deps = {}) {
 /**
  * 按播放态刷新缩略图按钮；只在 Windows 且状态变化时重建。
  * @returns {boolean} 本次是否实际调用了 setThumbarButtons
+ * @param {{isPlaying?: boolean}} [playState]
  */
 function update(playState = {}) {
   if (_platform !== 'win32' || !_nativeImage) return false;
@@ -86,7 +108,7 @@ function update(playState = {}) {
     return ok !== false;
   } catch (e) {
     // 某些 Windows 版本（无任务栏/服务会话）会抛错：只影响缩略图按钮，不阻断播放
-    try { logger.warn(`${LOGGER_PREFIX} 缩略图按钮设置失败:`, e && e.message ? e.message : e); } catch (_e) { /* 仅日志 */ }
+    try { logger.warn(`${LOGGER_PREFIX} 缩略图按钮设置失败:`, e instanceof Error ? e.message : e); } catch (_e) { /* 仅日志 */ }
     return false;
   }
 }

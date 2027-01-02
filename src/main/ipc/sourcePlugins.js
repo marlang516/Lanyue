@@ -28,8 +28,8 @@ function register() {
     try {
       return _mgr().list();
     } catch (e) {
-      logger.warn('[source-plugins] list 失败:', (e && e.message) || e);
-      return { builtin: [], user: [], error: (e && e.message) || '读取音源列表失败' };
+      logger.warn('[source-plugins] list 失败:', (e instanceof Error && e.message) || e);
+      return { builtin: [], user: [], error: (e instanceof Error && e.message) || '读取音源列表失败' };
     }
   });
 
@@ -53,8 +53,8 @@ function register() {
       const script = fs.readFileSync(filePath, 'utf8');
       return { ok: true, name: require('path').basename(filePath), script };
     } catch (e) {
-      logger.warn('[source-plugins] 选择文件失败:', (e && e.message) || e);
-      return { ok: false, error: (e && e.message) || '读取文件失败' };
+      logger.warn('[source-plugins] 选择文件失败:', (e instanceof Error && e.message) || e);
+      return { ok: false, error: (e instanceof Error && e.message) || '读取文件失败' };
     }
   });
 
@@ -62,7 +62,7 @@ function register() {
     try {
       return _mgr().install(String(script || ''));
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '导入失败'] };
+      return { success: false, errors: [(e instanceof Error && e.message) || '导入失败'] };
     }
   });
 
@@ -70,7 +70,7 @@ function register() {
     try {
       return _mgr().remove(String(id || ''));
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '删除失败'] };
+      return { success: false, errors: [(e instanceof Error && e.message) || '删除失败'] };
     }
   });
 
@@ -78,7 +78,7 @@ function register() {
     try {
       return _mgr().setEnabled(String(id || ''), enabled === true);
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '切换失败'] };
+      return { success: false, errors: [(e instanceof Error && e.message) || '切换失败'] };
     }
   });
 
@@ -86,7 +86,7 @@ function register() {
     try {
       return _mgr().setProxySearchEnabled(enabled === true);
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '切换失败'] };
+      return { success: false, errors: [(e instanceof Error && e.message) || '切换失败'] };
     }
   });
 
@@ -94,7 +94,7 @@ function register() {
     try {
       return _mgr().catalogList();
     } catch (e) {
-      logger.warn('[source-plugins] 读取音源目录失败:', (e && e.message) || e);
+      logger.warn('[source-plugins] 读取音源目录失败:', (e instanceof Error && e.message) || e);
       return [];
     }
   });
@@ -104,7 +104,7 @@ function register() {
     try {
       return await _mgr().installFromCatalog(String(id || ''));
     } catch (e) {
-      return { success: false, errors: [(e && e.message) || '安装失败'] };
+      return { success: false, errors: [(e instanceof Error && e.message) || '安装失败'] };
     }
   });
 }

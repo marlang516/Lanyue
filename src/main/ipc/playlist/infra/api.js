@@ -7,12 +7,19 @@
 
 const { SOURCE_FETCH_LIMIT } = require('../../../../utils/crossSourceAggregate');
 
-/** 平台 id 归一（QQ 歌单有时带 mid 前缀，这里只做去空白与小写） */
+/**
+ * 平台 id 归一（QQ 歌单有时带 mid 前缀，这里只做去空白与小写）
+ * @param {unknown} s
+ */
 function platformIdOf(s) {
   return String(s || '').trim();
 }
 
-/** 拉取平台歌单曲目（3-B 聚合用） */
+/**
+ * 拉取平台歌单曲目（3-B 聚合用）
+ * @param {string} source
+ * @param {string} playlistId
+ */
 async function getPlatformPlaylistSongs(source, playlistId) {
   const { getPlaylistSongs } = require('../../../../api');
   const r = await getPlaylistSongs(platformIdOf(source), playlistId, SOURCE_FETCH_LIMIT);

@@ -10,7 +10,50 @@
  *   - 日志文案不变。
  */
 
-function registerAllIpcHandlers(deps = {}) {
+/**
+ * @typedef {Object} IpcDeps
+ * @property {import('electron').App} app
+ * @property {import('electron').Dialog} dialog
+ * @property {import('electron').Shell} shell
+ * @property {typeof import('electron').BrowserWindow} BrowserWindow
+ * @property {{register: Function}} ipcWindow
+ * @property {{register: Function}} ipcSearch
+ * @property {{register: Function}} ipcDownload
+ * @property {{register: Function}} ipcCookie
+ * @property {{register: Function}} ipcLibrary
+ * @property {{register: Function}} ipcPrefs
+ * @property {{register: Function}} ipcCheckLocal
+ * @property {{register: Function}} ipcHistory
+ * @property {{register: Function}} ipcPlaylist
+ * @property {{register: Function}} ipcDownloadTemplates
+ * @property {{register: Function, runCloudSyncNow: (opts: {signal?: AbortSignal, report?: (update: {done?: number, total?: number}) => void}) => Promise<{success?: boolean, error?: string}|null|undefined>}} ipcCloudSync
+ * @property {{register: Function, startIfEnabled: () => Promise<unknown>}} ipcMcp
+ * @property {{register: Function}} ipcHeartbeat
+ * @property {{drain: () => string[]}|null} openFiles
+ * @property {{
+ *   getQueue: () => unknown[],
+ *   persistQueue: () => unknown,
+ *   processQueue: () => unknown,
+ *   requestCancel: (taskId: string) => unknown,
+ *   setPaused: (paused: boolean) => unknown,
+ *   isPaused: () => boolean
+ * }} downloadQueueEngine
+ * @property {{setDir: (dir: unknown) => void}} libraryWatcher
+ * @property {unknown} downloadProgressPort
+ * @property {(data: unknown) => void} persistPlayQueue
+ * @property {() => unknown} loadPersistedPlayQueue
+ * @property {{log: (msg: string) => void, warn: (msg: string, err?: unknown) => void, error: (msg: string, err?: unknown) => void}} logger
+ * @property {{get: (key: string) => unknown}} prefs
+ * @property {{updateTrayMenu: (playState: unknown) => void}} trayMod
+ * @property {{updateGlobalShortcutsEnabled: (enabled: boolean) => void}} globalShortcuts
+ * @property {{update: (playState: {isPlaying?: boolean}) => boolean}} taskbarControls
+ * @property {(channel: string, handler: (event: unknown, ...args: never[]) => unknown) => void} ipcHandle
+ * @property {(channel: string, handler: (event: unknown, ...args: never[]) => unknown) => void} ipcOn
+ * @property {Function} initContext
+ * @property {() => unknown} mainWindowGetter
+ */
+
+function registerAllIpcHandlers(deps = /** @type {IpcDeps} */ ({})) {
   const {
     app, dialog, shell, BrowserWindow,
     ipcWindow, ipcSearch, ipcDownload, ipcCookie, ipcLibrary, ipcPrefs, ipcCheckLocal,
@@ -38,6 +81,7 @@ function registerAllIpcHandlers(deps = {}) {
   // 本地曲库目录监听（watcher 由 main/index.js 创建并注入）：
   // 变动防抖后推送 local-library-changed，渲染层重走增量扫描。
   try { libraryWatcher.setDir(prefs.get('localDirPath')); } catch (_e) { /* 无历史目录则不监听 */ }
+  /** @param {unknown} dir */
   const setLibraryWatchDir = (dir) => { if (libraryWatcher) libraryWatcher.setDir(dir); };
 
   ipcWindow.register({ port: { BrowserWindow, dialog, shell, app } });
@@ -46,26 +90,28 @@ function registerAllIpcHandlers(deps = {}) {
   const searchInfra = createSearchInfra();
   ipcSearch.register({ domain: searchDomain, infra: searchInfra });
   // 统一后台任务：job-start / job-cancel + job-progress / job-finished 推送
+  /** @type {Record<string, (ctx: {signal: AbortSignal, report: (update: {done?: number, total?: number}) => void}) => Promise<unknown>>} */
+  const jobRunners = {
+    'probe-sources': ({ signal, report }) => searchDomain.probeSources({
+      api: searchInfra.api,
+      logger,
+      signal,
+      report,
+    }),
+    'cloud-sync': async ({ signal, report }) => {
+      const result = await ipcCloudSync.runCloudSyncNow({ signal, report });
+      if (signal && signal.aborted) {
+        const err = new Error('任务已取消');
+        err.name = 'AbortError';
+        throw err;
+      }
+      if (result && result.success) return result;
+      throw new Error((result && result.error) || '同步失败');
+    },
+  };
   const jobManager = require('./jobs').register({
     logger,
-    runners: {
-      'probe-sources': ({ signal, report }) => searchDomain.probeSources({
-        api: searchInfra.api,
-        logger,
-        signal,
-        report,
-      }),
-      'cloud-sync': async ({ signal, report }) => {
-        const result = await ipcCloudSync.runCloudSyncNow({ signal, report });
-        if (signal && signal.aborted) {
-          const err = new Error('任务已取消');
-          err.name = 'AbortError';
-          throw err;
-        }
-        if (result && result.success) return result;
-        throw new Error((result && result.error) || '同步失败');
-      },
-    },
+    runners: jobRunners,
   });
   // M1.1-C：队列域能力在装配层一次性读取，handler 内不再 require context。
   // 引用全部是「延迟求值闭包」：此时引擎已创建，但队列内容仍按调用时取。
@@ -74,8 +120,8 @@ function registerAllIpcHandlers(deps = {}) {
       getQueue: () => downloadQueueEngine.getQueue(),
       persistQueue: () => downloadQueueEngine.persistQueue(),
       processQueue: () => downloadQueueEngine.processQueue(),
-      requestCancel: (taskId) => downloadQueueEngine.requestCancel(taskId),
-      setPaused: (v) => downloadQueueEngine.setPaused(v),
+      requestCancel: (/** @type {string} */ taskId) => downloadQueueEngine.requestCancel(taskId),
+      setPaused: (/** @type {boolean} */ v) => downloadQueueEngine.setPaused(v),
       isPaused: () => downloadQueueEngine.isPaused(),
       progress: downloadProgressPort,
     },
@@ -87,7 +133,7 @@ function registerAllIpcHandlers(deps = {}) {
   ipcPlaylist.register({ domain: playlistDomain, infra: playlistInfra });
   ipcCookie.register();
   // 曲库域：目录监听与投递通道显式注入（M2-T5 起不再经 context 中转）
-  const libraryJobs = ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
+  const libraryJobs = /** @type {{runners?: Record<string, (ctx: unknown) => Promise<unknown>>}|null|undefined} */ (ipcLibrary.register({ port: { shell }, setLibraryWatchDir }));
   for (const [kind, run] of Object.entries((libraryJobs && libraryJobs.runners) || {})) {
     jobManager.register(kind, run);
   }
@@ -109,6 +155,7 @@ function registerAllIpcHandlers(deps = {}) {
     getUserDataDir: () => app.getPath('userData'),
     // P0-1：非回环明文 http 同步的原生授权。渲染层无法伪造/自动接受 OS 对话框；
     // 默认焦点在「取消」，Esc/回车都不会误放行。批准结果由 cloudSync 写入主进程独占登记表。
+    /** @param {{origin: string}} opts */
     confirmInsecureHttp: async ({ origin }) => {
       const res = await dialog.showMessageBox({
         type: 'warning',
@@ -137,6 +184,7 @@ function registerAllIpcHandlers(deps = {}) {
       const sessionMarker = require('../sessionMarker');
       const userData = app.getPath('userData');
       const summary = sessionMarker.readSummary(fsSync, pathMod.join(userData, 'session-state.json'));
+      /** @type {{total: number, dumps: Array<{name: string, size: number, mtime: string|null}>}} */
       let dumps = { total: 0, dumps: [] };
       try {
         dumps = sessionMarker.listCrashDumps(fsSync, pathMod.join(userData, 'CrashDumps'));

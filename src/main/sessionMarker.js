@@ -55,11 +55,19 @@ function emptyState() {
   };
 }
 
+/**
+ * @param {unknown} v
+ * @returns {number}
+ */
 function asCount(v) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
 }
 
+/**
+ * @param {unknown} v
+ * @returns {string|null}
+ */
 function asIso(v) {
   if (typeof v !== 'string' || !v) return null;
   const t = Date.parse(v);
@@ -67,6 +75,10 @@ function asIso(v) {
 }
 
 /** 把任意脏值收敛成合法状态（缺字段补默认，非法值归零） */
+/**
+ * @param {unknown} raw
+ * @returns {SessionState}
+ */
 function sanitizeState(raw) {
   const base = emptyState();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
@@ -97,7 +109,12 @@ function readState(fsPort, filePath) {
   }
 }
 
-/** 尽力写入（先写 tmp 再 rename，避免半个 JSON）；失败静默 */
+/**
+ * 尽力写入（先写 tmp 再 rename，避免半个 JSON）；失败静默
+ * @param {{writeFileSync: Function, renameSync?: Function}} fsPort
+ * @param {string} filePath
+ * @param {SessionState} state
+ */
 function writeState(fsPort, filePath, state) {
   const tmp = `${filePath}.tmp`;
   try {
@@ -173,13 +190,17 @@ function readSummary(fsPort, filePath) {
  * @param {{readdirSync: Function, statSync: Function}} fsPort
  * @param {string} dumpsDir
  * @param {number} [limit]
- * @returns {{total:number, dumps:Array<{name:string,size:number,mtime:string}>}}
+ * @returns {{total:number, dumps:Array<{name:string,size:number,mtime:string|null}>}}
  */
 function listCrashDumps(fsPort, dumpsDir, limit = MAX_DUMPS_IN_SUMMARY) {
   // Crashpad 不把 .dmp 放在顶层：实际结构是 CrashDumps/reports/<uuid>.dmp，
   // 顶层只有 metadata / settings.dat / attachments。因此必须递归（限深 3 层）。
   /** @type {string[]} */
   const files = [];
+  /**
+   * @param {string} dir
+   * @param {number} depth
+   */
   const walk = (dir, depth) => {
     if (depth > 3) return;
     let entries = [];
@@ -197,6 +218,7 @@ function listCrashDumps(fsPort, dumpsDir, limit = MAX_DUMPS_IN_SUMMARY) {
   };
   walk(dumpsDir, 0);
 
+  /** @type {Array<{name:string,size:number,mtime:string|null}>} */
   const items = [];
   for (const abs of files) {
     try {

@@ -26,6 +26,25 @@ const { fail, ERROR_CODES } = require('../shared/errors');
  */
 
 /**
+ * @typedef {Object} Job
+ * @property {string} jobId
+ * @property {string} kind
+ * @property {string} status
+ * @property {number} done
+ * @property {number} total
+ * @property {unknown} error
+ * @property {AbortController} controller
+ */
+
+/**
+ * @typedef {{ done?: number, total?: number }} JobReport
+ */
+
+/**
+ * @typedef {(ctx: { params: unknown, signal: AbortSignal, report: (update?: JobReport) => void }) => Promise<unknown>} JobRunner
+ */
+
+/**
  * @param {Object} [opts]
  * @param {(payload: Record<string, any>) => void} [opts.emitProgress]
  * @param {(payload: Record<string, any>) => void} [opts.emitFinished]
@@ -34,14 +53,18 @@ const { fail, ERROR_CODES } = require('../shared/errors');
  * @returns {JobManager}
  */
 function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
-  /** @type {Map<string, (ctx: any) => Promise<any>>} */
+  /** @type {Map<string, JobRunner>} */
   const runners = new Map();
-  /** @type {Map<string, any>} */
+  /** @type {Map<string, Job>} */
   const jobs = new Map();
   const progress = typeof emitProgress === 'function' ? emitProgress : () => {};
   const finished = typeof emitFinished === 'function' ? emitFinished : () => {};
   const makeId = typeof newId === 'function' ? newId : () => randomUUID();
 
+  /**
+   * @param {string} kind
+   * @param {JobRunner} run
+   */
   function register(kind, run) {
     if (!kind || typeof run !== 'function') {
       throw new Error('jobs.register(kind, run) 参数非法');
@@ -49,6 +72,10 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
     runners.set(kind, run);
   }
 
+  /**
+   * @param {Job} job
+   * @returns {Record<string, unknown>}
+   */
   function snapshot(job) {
     return {
       jobId: job.jobId,
@@ -60,6 +87,11 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
     };
   }
 
+  /**
+   * @param {Job} job
+   * @param {string} status
+   * @param {{error?: unknown, result?: unknown}} [extra]
+   */
   function settle(job, status, extra = {}) {
     if (job.status !== 'running') return;
     job.status = status;
@@ -70,6 +102,10 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
     finished(payload);
   }
 
+  /**
+   * @param {string} kind
+   * @param {Record<string, unknown>} [params]
+   */
   function start(kind, params = {}) {
     const run = runners.get(kind);
     if (!run) return fail(ERROR_CODES.INTERNAL_ERROR, `未知任务类型: ${kind}`);
@@ -87,6 +123,7 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
     };
     jobs.set(jobId, job);
 
+    /** @param {JobReport} [update] */
     const report = (update) => {
       if (job.status !== 'running') return;
       const next = update || {};
@@ -112,11 +149,12 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
           });
           return;
         }
+        const err = /** @type {{stack?: string, message?: string}} */ (e);
         if (logger && typeof logger.error === 'function') {
-          logger.error(`[jobs] ${kind} 任务失败:`, (e && e.stack) || e);
+          logger.error(`[jobs] ${kind} 任务失败:`, (err && err.stack) || e);
         }
         settle(job, 'error', {
-          error: fail(ERROR_CODES.INTERNAL_ERROR, (e && e.message) || '任务执行失败'),
+          error: fail(ERROR_CODES.INTERNAL_ERROR, (err && err.message) || '任务执行失败'),
         });
       }
     })();
@@ -124,6 +162,7 @@ function createJobManager({ emitProgress, emitFinished, logger, newId } = {}) {
     return { jobId, kind };
   }
 
+  /** @param {string} jobId */
   function cancel(jobId) {
     const job = jobs.get(jobId);
     if (!job) return fail(ERROR_CODES.INTERNAL_ERROR, '任务不存在或已结束');

@@ -12,7 +12,10 @@ function loadUserPlaylists() {
   return prefs.get('userPlaylists') || [];
 }
 
-/** 持久化用户歌单列表 */
+/**
+ * 持久化用户歌单列表
+ * @param {unknown[]} playlists
+ */
 function saveUserPlaylists(playlists) {
   prefs.set('userPlaylists', playlists);
 }
@@ -22,7 +25,10 @@ function getTrash() {
   return prefs.get('playlistTrash') || [];
 }
 
-/** 持久化回收站 */
+/**
+ * 持久化回收站
+ * @param {unknown[]} trash
+ */
 function saveTrash(trash) {
   prefs.set('playlistTrash', trash);
 }

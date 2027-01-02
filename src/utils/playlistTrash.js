@@ -24,6 +24,14 @@ const MAX_TRASH = 200;
 /** 天数换算基准（trashView 的 daysLeft 用） */
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * @typedef {{id?: string, playlist: {id?: string}, deletedAt: number}} TrashItem
+ */
+
+/**
+ * @param {unknown} x
+ * @returns {TrashItem[]}
+ */
 function _arr(x) {
   return Array.isArray(x) ? x : [];
 }
@@ -32,6 +40,12 @@ function _arr(x) {
  * 删除 = 挪进回收站。
  * 找不到 id ⇒ removed=null 且原样退回两个数组（调用方据此报"歌单不存在"）。
  * 返回全新数组，入参零突变。
+ */
+/**
+ * @param {TrashItem[]} playlists
+ * @param {TrashItem[]} trash
+ * @param {string} id
+ * @param {number} now
  */
 function trashRemove(playlists, trash, id, now) {
   const list = _arr(playlists);
@@ -52,6 +66,11 @@ function trashRemove(playlists, trash, id, now) {
  *   - id 已在列表（比如云同步又把它带回来了）⇒ 只清回收站条目，restored=null、inPlaylist=true；
  *   - 回收站里也没有 ⇒ restored=null、inPlaylist=false，调用方走原新建逻辑。
  */
+/**
+ * @param {TrashItem[]} playlists
+ * @param {TrashItem[]} trash
+ * @param {TrashItem} playlist
+ */
 function trashRestore(playlists, trash, playlist) {
   const list = _arr(playlists);
   const tr = _arr(trash);
@@ -71,9 +90,15 @@ function trashRestore(playlists, trash, playlist) {
  * 启动时清掉过期条目。deletedAt 不是数字的脏条目按"最老"处理一并清 ——
  * 这种条目恢复出去也是来路不明的半成品。
  */
+/**
+ * @param {TrashItem[]} trash
+ * @param {number} now
+ */
 function purgeExpired(trash, now) {
   const tr = _arr(trash);
+  /** @type {TrashItem[]} */
   const kept = [];
+  /** @type {TrashItem[]} */
   const purged = [];
   for (const e of tr) {
     const ok = e && e.playlist
@@ -90,6 +115,10 @@ function purgeExpired(trash, now) {
  * playlist 保持原样嵌套（不摊平）：恢复走 save-user-playlist 时传的就是这份原货，
  * 掺进 daysLeft 之类的视图字段会把它污染进 userPlaylists。
  */
+/**
+ * @param {TrashItem[]} trash
+ * @param {number} now
+ */
 function trashView(trash, now) {
   return _arr(trash)
     .filter(e => e && e.playlist && typeof e.deletedAt === 'number')
@@ -103,6 +132,10 @@ function trashView(trash, now) {
 }
 
 /** 从回收站彻底删除（渲染层对已进站 id 再调一次 delete-user-playlist 即触发） */
+/**
+ * @param {TrashItem[]} trash
+ * @param {string} id
+ */
 function trashPurge(trash, id) {
   const tr = _arr(trash);
   const idx = tr.findIndex(e => e && e.playlist && e.playlist.id === id);

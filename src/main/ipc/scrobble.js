@@ -16,6 +16,7 @@ const logger = require('../../utils/logger');
 const { createScrobbleService } = require('../scrobble/service');
 const pkg = require('../../../package.json');
 
+/** @type {ReturnType<typeof createScrobbleService>|null} */
 let _service = null;
 
 function getService() {
@@ -25,11 +26,15 @@ function getService() {
   return _service;
 }
 
-/** 测试替换服务实例（不传则恢复默认惰性创建） */
+/**
+ * 测试替换服务实例（不传则恢复默认惰性创建）
+ * @param {ReturnType<typeof createScrobbleService>|null} [service]
+ */
 function setService(service) {
   _service = service || null;
 }
 
+/** @type {ReturnType<typeof setInterval>|null} */
 let _flushTimer = null;
 
 function startQueueFlusher() {

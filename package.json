@@ -43,6 +43,7 @@
     "typecheck:strict-batch5": "tsc -p tsconfig.strict-batch5.json --noEmit",
     "typecheck:strict-batch6": "tsc -p tsconfig.strict-batch6.json --noEmit",
     "typecheck:strict-batch7": "tsc -p tsconfig.strict-batch7.json --noEmit",
+    "typecheck:strict-batch8": "tsc -p tsconfig.strict-batch8.json --noEmit",
     "soak": "node scripts/soak-player.cjs",
     "soak:smoke": "node scripts/soak-player.cjs --mode smoke",
     "soak:nightly": "node scripts/soak-player.cjs --mode nightly",

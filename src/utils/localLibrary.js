@@ -9,18 +9,28 @@ const { throwIfAborted } = require('./abort');
 
 // music-metadata 把 ReplayGain 标签统一解成 { dB, ratio }（增益看 dB，峰值看 ratio）。
 // 解析失败时字段可能缺失 / 非法，一律当没有标签。
+/**
+ * @param {unknown} v
+ * @returns {number|null}
+ */
 function replayGainDbOf(v) {
   if (!v || typeof v !== 'object') return null;
-  if (typeof v.dB === 'number' && Number.isFinite(v.dB)) return v.dB;
-  if (typeof v.ratio === 'number' && Number.isFinite(v.ratio) && v.ratio > 0) {
-    return 20 * Math.log10(v.ratio);
+  const g = /** @type {{dB?: unknown, ratio?: unknown}} */ (v);
+  if (typeof g.dB === 'number' && Number.isFinite(g.dB)) return g.dB;
+  if (typeof g.ratio === 'number' && Number.isFinite(g.ratio) && g.ratio > 0) {
+    return 20 * Math.log10(g.ratio);
   }
   return null;
 }
 
+/**
+ * @param {unknown} v
+ * @returns {number|null}
+ */
 function replayGainPeakOf(v) {
   if (!v || typeof v !== 'object') return null;
-  if (typeof v.ratio === 'number' && Number.isFinite(v.ratio) && v.ratio > 0) return v.ratio;
+  const g = /** @type {{ratio?: unknown}} */ (v);
+  if (typeof g.ratio === 'number' && Number.isFinite(g.ratio) && g.ratio > 0) return g.ratio;
   return null;
 }
 
@@ -41,10 +51,12 @@ const META_CACHE_MAX = 2000;
  */
 async function scanDirectory(dirPath, onProgress, opts = {}) {
   const signal = opts && opts.signal;
+  /** @type {string[]} */
   const results = [];
   let scanned = 0;
   const seenReal = new Set();
 
+  /** @param {string} dir */
   async function walk(dir) {
     throwIfAborted(signal);
     let real;
@@ -103,13 +115,15 @@ async function scanDirectory(dirPath, onProgress, opts = {}) {
  *   4. 嵌入歌词（USLT / Vorbis LYRICS / MP4 ©lyr）合并返回 embeddedLyrics 字段
  *   5. 时长：music-metadata 真实解码时长，失败才走 estimateDuration
  */
+/** @param {string} filePath */
 async function readAudioMetadata(filePath) {
   let stat;
   try {
     stat = await fsp.stat(filePath);
   } catch (e) {
-    logger.warn('[readAudioMetadata] stat failed:', e.message);
-    return { title: '', artist: '', album: '', year: '', genre: '', coverBase64: null, embeddedLyrics: '', realDurationMs: null, bitrate: 0, size: 0, source: '', error: e.message };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[readAudioMetadata] stat failed:', message);
+    return { title: '', artist: '', album: '', year: '', genre: '', coverBase64: null, embeddedLyrics: '', realDurationMs: null, bitrate: 0, size: 0, source: '', error: message };
   }
   // 缓存命中且文件未变更：直接返回，避免重复解码
   const key = `${filePath}::${stat.mtimeMs}::${stat.size}`;
@@ -124,6 +138,10 @@ async function readAudioMetadata(filePath) {
   return meta;
 }
 
+/**
+ * @param {string} filePath
+ * @param {import('fs').Stats} stat
+ */
 async function _decodeAudioMetadata(filePath, stat) {
   const ext = path.extname(filePath).toLowerCase();
   const fileName = path.basename(filePath, ext);
@@ -310,12 +328,14 @@ async function writeAudioMetadata(filePath, { title, artist, album, year, genre 
       return { success: ok };
     }
   } catch (e) {
-    return { success: false, error: e.message };
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
 /**
  * 写入封面图片
+ * @param {string} filePath
+ * @param {string} imageBase64
  */
 async function writeAudioCover(filePath, imageBase64) {
   try {
@@ -346,7 +366,7 @@ async function writeAudioCover(filePath, imageBase64) {
       }
     }
   } catch (e) {
-    return { success: false, error: e.message };
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -361,6 +381,9 @@ async function writeAudioCover(filePath, imageBase64) {
  *   "周杰伦 - 晴天 - 伴奏"          → { artist: "周杰伦",  title: "晴天 - 伴奏" }
  *   "Taylor_Swift - Blank_Space"   → { artist: "Taylor_Swift", title: "Blank_Space" }
  *   "纯数字命名.mp3"                → { artist: "", title: "纯数字命名" }
+ */
+/**
+ * @param {string} name
  */
 function parseFilename(name) {
   // 优先匹配 " - "（带空格的连字符，最常见）
@@ -378,9 +401,13 @@ function parseFilename(name) {
 
 /**
  * 粗略估算音频时长（毫秒）
+ * @param {string} filePath
+ * @param {string} ext
+ * @param {number} fileSize
  */
 function estimateDuration(filePath, ext, fileSize) {
   // 简单按比特率估算
+  /** @type {Record<string, number>} */
   const bitrateMap = {
     '.mp3': 192000,   // 192kbps avg
     '.flac': 800000,  // ~800kbps avg
@@ -397,6 +424,9 @@ function estimateDuration(filePath, ext, fileSize) {
   return Math.round((fileSize * 8) / bitrate * 1000);
 }
 
+/**
+ * @param {Buffer} buffer
+ */
 function guessMime(buffer) {
   if (!buffer || buffer.length < 4) return 'image/jpeg';
   // JPEG: FF D8 FF
@@ -471,6 +501,9 @@ async function _findFolderCover(audioPath, baseName) {
  * 给主进程 IPC `read-local-lrc` 调用：sidecar 不存在时兜底
  * - 纯文本歌词（无时间标签）直接返回
  * - 如果文本含 [mm:ss] 标签，会被 renderer 的 parseLrc 识别为同步歌词
+ */
+/**
+ * @param {string} filePath
  */
 async function readEmbeddedLyrics(filePath) {
   try {

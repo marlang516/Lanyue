@@ -16,13 +16,17 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 /**
  * 下载图片到 Buffer（支持重定向）
  * 每跳都过 urlGuard（封面搜索结果/重定向目标都不可信），body 有体积上限。
+ * @param {string} url
+ * @param {number} [timeout]
+ * @param {number} [redirectCount]
+ * @returns {Promise<Buffer>}
  */
 async function downloadImageBuffer(url, timeout = 10000, redirectCount = 0) {
   if (!url) throw new Error('empty url');
   if (redirectCount > MAX_REDIRECTS) throw new Error('重定向次数超上限');
   const { assertPublicHttpUrl } = require('./urlGuard');
   const check = await assertPublicHttpUrl(url);
-  if (!check.ok) throw new Error('封面地址被 SSRF 防护拒绝: ' + (check.reason || url));
+  if (!check.ok || !check.url) throw new Error('封面地址被 SSRF 防护拒绝: ' + (check.reason || url));
   const u = check.url;
   const lib = u.protocol === 'https:' ? https : http;
 
@@ -32,18 +36,20 @@ async function downloadImageBuffer(url, timeout = 10000, redirectCount = 0) {
       port: u.port || (u.protocol === 'https:' ? 443 : 80),
       path: u.pathname + u.search,
       servername: u.hostname,
-      lookup: require('./urlGuard').makePinnedLookup(check.ips),
+      lookup: require('./urlGuard').makePinnedLookup(check.ips || []),
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
       timeout,
     }, res => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
         const next = new URL(res.headers.location, url).toString();
         return downloadImageBuffer(next, timeout, redirectCount + 1).then(resolve).catch(reject);
       }
-      if (res.statusCode !== 200) return reject(new Error('HTTP ' + res.statusCode));
+      if (status !== 200) return reject(new Error('HTTP ' + status));
       const declared = parseInt(res.headers['content-length'] || '0', 10);
       if (declared > MAX_IMAGE_BYTES) return reject(new Error('图片超过体积上限'));
+      /** @type {Buffer[]} */
       const chunks = [];
       let total = 0;
       res.on('data', c => {
@@ -63,6 +69,7 @@ async function downloadImageBuffer(url, timeout = 10000, redirectCount = 0) {
 
 /**
  * 探测图片 MIME
+ * @param {Buffer} buf
  */
 function detectImageMime(buf) {
   if (buf.length < 4) return 'image/jpeg';
@@ -90,11 +97,12 @@ async function fetchCoverFromQQ(title, artist = '') {
   // 延迟 require + 经 gateway 调用，避免循环依赖且不直连平台模块
   const { searchViaGateway } = require('../api/gatewayAccess');
 
+  /** @type {Array<{artist?: string, cover?: string}>} */
   let songs;
   try {
-    songs = await searchViaGateway('qq', keyword, 1);
+    songs = /** @type {Array<{artist?: string, cover?: string}>} */ (await searchViaGateway('qq', keyword, 1));
   } catch (e) {
-    logger.warn('[onlineCover] QQ 搜索失败:', e.message);
+    logger.warn('[onlineCover] QQ 搜索失败:', e instanceof Error ? e.message : e);
     return null;
   }
   if (!songs.length) return null;
@@ -122,7 +130,7 @@ async function fetchCoverFromQQ(title, artist = '') {
       source: 'qq-online',
     };
   } catch (e) {
-    logger.warn('[onlineCover] QQ 封面下载失败:', e.message);
+    logger.warn('[onlineCover] QQ 封面下载失败:', e instanceof Error ? e.message : e);
     return null;
   }
 }
@@ -140,11 +148,12 @@ async function fetchCoverFromKugou(title, artist = '') {
 
   const { searchViaGateway } = require('../api/gatewayAccess');
 
+  /** @type {Array<{artist?: string, cover?: string}>} */
   let songs;
   try {
-    songs = await searchViaGateway('kugou', keyword, 1);
+    songs = /** @type {Array<{artist?: string, cover?: string}>} */ (await searchViaGateway('kugou', keyword, 1));
   } catch (e) {
-    logger.warn('[onlineCover] 酷狗搜索失败:', e.message);
+    logger.warn('[onlineCover] 酷狗搜索失败:', e instanceof Error ? e.message : e);
     return null;
   }
   if (!songs || !songs.length) return null;
@@ -172,7 +181,7 @@ async function fetchCoverFromKugou(title, artist = '') {
       source: 'kugou-online',
     };
   } catch (e) {
-    logger.warn('[onlineCover] 酷狗封面下载失败:', e.message);
+    logger.warn('[onlineCover] 酷狗封面下载失败:', e instanceof Error ? e.message : e);
     return null;
   }
 }
@@ -186,10 +195,18 @@ async function fetchCoverFromKugou(title, artist = '') {
 const _coverCache = new Map();
 const COVER_CACHE_MAX = 1000;
 
+/**
+ * @param {string} title
+ * @param {string} artist
+ */
 function _coverCacheKey(title, artist) {
   return `${String(title || '').toLowerCase()} ${String(artist || '').toLowerCase()}`;
 }
 
+/**
+ * @param {string} title
+ * @param {string} [artist]
+ */
 async function fetchOnlineCover(title, artist = '') {
   if (!title) return null;
   const cacheKey = _coverCacheKey(title, artist);
@@ -201,7 +218,7 @@ async function fetchOnlineCover(title, artist = '') {
     const qqResult = await fetchCoverFromQQ(title, artist);
     if (qqResult) result = qqResult;
   } catch (e) {
-    logger.warn(`[fetchOnlineCover] QQ error:`, e.message);
+    logger.warn(`[fetchOnlineCover] QQ error:`, e instanceof Error ? e.message : e);
   }
   if (!result) {
     try {
@@ -209,7 +226,7 @@ async function fetchOnlineCover(title, artist = '') {
       const kugouResult = await fetchCoverFromKugou(title, artist);
       if (kugouResult) result = kugouResult;
     } catch (e) {
-      logger.warn(`[fetchOnlineCover] Kugou error:`, e.message);
+      logger.warn(`[fetchOnlineCover] Kugou error:`, e instanceof Error ? e.message : e);
     }
   }
 

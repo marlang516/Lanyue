@@ -19,10 +19,13 @@ const path = require('path');
 const logger = require('./logger');
 const secret = require('./secretStore');
 
+/** @type {string|null} */
 let _userDataPath = null;
-// 内存缓存：null = 未加载；Object = 已加载
+/** 内存缓存：null = 未加载；Object = 已加载
+ * @type {Record<string, string>|null} */
 let _cache = null;
 
+/** @param {string} userDataPath */
 function init(userDataPath) {
   _userDataPath = userDataPath;
   // userData 路径变更（理论上不会发生，但保证健壮性）→ 失效缓存
@@ -57,23 +60,23 @@ function _ensureLoaded() {
     // M4: 历史明文 cookie 首次加载即升级为加密形态并回写
     if (secret.canEncrypt()) {
       let upgraded = false;
-      for (const k of Object.keys(_cache)) {
-        const v = _cache[k];
+      for (const k of Object.keys(/** @type {Record<string, string>} */ (_cache))) {
+        const v = /** @type {Record<string, string>} */ (_cache)[k];
         if (typeof v === 'string' && v && !v.startsWith(secret.PREFIX)) {
           // 单键失败只跳过该键的迁移：整段抛出去会被外层 catch 把 _cache
           // 清成空对象，等于一次加密抖动丢掉全部登录态
           try {
-            _cache[k] = secret.encrypt(v);
+            /** @type {Record<string, string>} */ (_cache)[k] = secret.encrypt(v);
             upgraded = true;
           } catch (e) {
-            logger.warn(`[cookieStore] ${k} 迁移加密失败（保留原值）:`, e.message);
+            logger.warn(`[cookieStore] ${k} 迁移加密失败（保留原值）:`, e instanceof Error ? e.message : e);
           }
         }
       }
       if (upgraded) _persist();
     }
   } catch (e) {
-    logger.warn('[cookieStore] 加载失败，使用空对象:', e.message);
+    logger.warn('[cookieStore] 加载失败，使用空对象:', e instanceof Error ? e.message : e);
     _cache = {};
   }
 }
@@ -88,7 +91,7 @@ function _persist() {
     fs.renameSync(tmp, fp);
     return true;
   } catch (e) {
-    logger.warn('[cookieStore] 写入失败:', e.message);
+    logger.warn('[cookieStore] 写入失败:', e instanceof Error ? e.message : e);
     return false;
   }
 }
@@ -99,17 +102,21 @@ function _persist() {
 function loadAll() {
   _ensureLoaded();
   // 返回浅拷贝防止外部 mutate 内部缓存；密文在此解回明文给调用方
+  const cache = /** @type {Record<string, string>} */ (_cache);
+  /** @type {Record<string, string>} */
   const out = {};
-  for (const k of Object.keys(_cache)) out[k] = secret.decrypt(_cache[k]) || '';
+  for (const k of Object.keys(cache)) out[k] = secret.decrypt(cache[k]) || '';
   return out;
 }
 
 /**
  * 获取单个平台的 Cookie（O(1) 内存查找）
  */
+/** @param {string} platform */
 function get(platform) {
   _ensureLoaded();
-  return secret.decrypt(_cache[platform] || '') || '';
+  const cache = /** @type {Record<string, string>} */ (_cache);
+  return secret.decrypt(cache[platform] || '') || '';
 }
 
 /**
@@ -120,19 +127,24 @@ function get(platform) {
  *   安全存储不可用时（secretStore 抛 SecretStorageError）宁可不存，
  *   也不把登录态明文写进 cookies.json。调用方必须检查返回值并告知用户。
  */
+/**
+ * @param {string} platform
+ * @param {string} cookie
+ */
 function set(platform, cookie) {
   _ensureLoaded();
+  const cache = /** @type {Record<string, string>} */ (_cache);
   if (cookie) {
     let encrypted;
     try {
       encrypted = secret.encrypt(cookie);
     } catch (e) {
-      logger.warn('[cookieStore] 拒绝保存 Cookie：', e.message);
+      logger.warn('[cookieStore] 拒绝保存 Cookie：', e instanceof Error ? e.message : e);
       return false;
     }
-    _cache[platform] = encrypted;
+    cache[platform] = encrypted;
   } else {
-    delete _cache[platform];
+    delete cache[platform];
   }
   // 同步写盘（M4：落盘形态为 safeStorage 密文）
   return _persist();
@@ -142,6 +154,7 @@ function getAll() {
   return loadAll();
 }
 
+/** @param {string} platform */
 function clear(platform) {
   return set(platform, '');
 }
