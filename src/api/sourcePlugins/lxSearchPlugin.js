@@ -12,6 +12,7 @@
 'use strict';
 
 const { asSong } = require('../songShape');
+const { fail } = require('../../shared/errors');
 const { pickLxQuality, buildLxMusicInfo } = require('./lxCompat');
 const { extFromLxUrl } = require('./lxProviders');
 
@@ -142,16 +143,16 @@ function createLxSearchPlugin(runtime, logger = null) {
 function makeGetUrl(runtime) {
   return async function getUrl(id, quality) {
     const decoded = decodeLxSongId(id);
-    if (!decoded) return { error: '无效的 LX 搜索歌曲 id' };
+    if (!decoded) return fail('BAD_PARAMS', '无效的 LX 搜索歌曲 id');
     const decl = runtime.platforms[decoded.platform];
-    if (!decl || !decl.canPlay) return { error: '该 LX 音源不支持此平台取流' };
+    if (!decl || !decl.canPlay) return fail('BAD_PARAMS', '该 LX 音源不支持此平台取流');
     const lxQuality = pickLxQuality(decl.qualitys, quality);
-    if (!lxQuality) return { error: '该 LX 音源不支持所选音质' };
+    if (!lxQuality) return fail('BAD_PARAMS', '该 LX 音源不支持所选音质');
     try {
       const url = await runtime.resolveUrl(decoded.platform, lxQuality, decoded.musicInfo);
       return { url, ext: extFromLxUrl(url) };
     } catch (e) {
-      return { error: (e && e.message) || 'LX 音源取流失败' };
+      return fail('FETCH_FAILED', (e && e.message) || 'LX 音源取流失败', { fatal: false });
     }
   };
 }
