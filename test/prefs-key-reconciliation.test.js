@@ -35,6 +35,7 @@ const cloudSync = require('../src/main/ipc/cloudSync');
 
 const ROOT = path.join(__dirname, '..');
 const { readSettingsView, isSettingsViewPath } = require('./helpers/settingsViewSource.js');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 
 test.after(() => {
   prefs.destroy();
@@ -206,7 +207,7 @@ test('播放设置页与快捷音质控件共用 player.quality 状态', () => {
   }
   assert.doesNotMatch(view, /settings\.playQuality/,
     '独立的 settings.playQuality 会在播放条或搜索页改音质后显示旧值');
-  const store = read('src/renderer/app/stores/settings.ts');
+  const store = readSettingsStore();
   assert.doesNotMatch(store, /playQuality/,
     '设置 store 不应再维护播放器已有的音质状态副本');
 });

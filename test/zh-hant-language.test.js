@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const APP = path.join(ROOT, 'src', 'renderer', 'app');
 const LANG_DIR = path.join(APP, 'core', 'lang');
 
@@ -80,7 +81,7 @@ test('设置页有繁體中文按钮，且按钮文案三种语言都有词条',
 });
 
 test('切到繁体后的提示语说「繁體中文」，不再复用简体文案', () => {
-  const src = read('src/renderer/app/stores/settings.ts');
+  const src = readSettingsStore();
   assert.match(src, /'zh-Hant':\s*'toast\.languageZhHant'/);
   assert.strictEqual(PACKS['zh-Hant']['toast.languageZhHant'], '語言：繁體中文');
   assert.strictEqual(PACKS.zh['toast.languageZhHant'], '语言：繁體中文');

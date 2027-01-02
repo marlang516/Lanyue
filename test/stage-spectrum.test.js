@@ -21,6 +21,7 @@ register(pathToFileURL(path.join(__dirname, 'esm-ts-resolve.mjs')).href, {
 });
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('关掉或没在播时，舞台、全屏和桌面都不出频谱', async () => {
@@ -271,7 +272,7 @@ test('字节收成很淡的柱，静音是 0，画上去不盖住中段歌词', 
 test('偏好默认关，设置里的开关写进同一套播放设置', () => {
   const player = read('src/renderer/app/stores/player.ts');
   const settings = read('src/renderer/app/views/SettingsView.vue');
-  const settingsStore = read('src/renderer/app/stores/settings.ts');
+  const settingsStore = readSettingsStore();
   const prefs = read('src/shared/prefSchema.mjs');
   const src = read('src/renderer/app/core/spectrumAtmosphere.js');
   assert.match(player, /spectrumAtmosphere:\s*false/);

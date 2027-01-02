@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readSettingsStore } from './helpers/settingsStoreSource.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -75,7 +76,7 @@ test('渲染层：队尾钩子经 core/heartbeatPick 取歌，经契约通道问
 });
 
 test('设置页：心动模式开关写进同一个偏好键', () => {
-  const settings = read('src/renderer/app/stores/settings.ts');
+  const settings = readSettingsStore();
   const view = read('src/renderer/app/views/SettingsView.vue');
   const prefs = read('src/shared/prefSchema.mjs');
   assert.match(settings, /changeHeartbeat/, '设置页动作必须走 store 的写手');

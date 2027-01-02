@@ -8,6 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 function runRunner(name, marker) {
@@ -28,7 +29,7 @@ test('player store 真正把播放事件转成 scrobbleTrack 调给主进程', (
 });
 
 test('设置页与 store 接上听歌记录面板，凭证草稿不写进持久化偏好', () => {
-  const store = read('src/renderer/app/stores/settings.ts');
+  const store = readSettingsStore();
   const view = read('src/renderer/app/views/SettingsView.vue');
   for (const fn of ['saveScrobble', 'changeScrobbleEnabled', 'connectLastfm', 'finishLastfmAuth',
     'disconnectLastfm', 'connectListenbrainz', 'disconnectListenbrainz', 'openScrobbleLink']) {
