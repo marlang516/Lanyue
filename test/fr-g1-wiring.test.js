@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+const { readSettingsStore } = require('./helpers/settingsStoreSource.js');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 const zh = JSON.parse(read('src/renderer/app/core/lang/zh.json'));
 const en = JSON.parse(read('src/renderer/app/core/lang/en.json'));
@@ -31,7 +32,7 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
   assert.equal(METHODS.cloudSyncConfigSet, 'cloud-sync-config-set');
   assert.equal(METHODS.cloudSyncNow, 'cloud-sync-now');
 
-  const store = read('src/renderer/app/stores/settings.ts');
+  const store = readSettingsStore();
   assert.match(store, /'cloudSyncConfigGet'/, 'store 未读 WebDAV 配置');
   assert.match(store, /'cloudSyncConfigSet'/, 'store 未保存 WebDAV 配置');
   assert.match(store, /'cloudSyncNow'/, 'store 未触发立即同步');
@@ -57,7 +58,7 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
 });
 
 test('R-06：源可用性实测入口（按钮 → probeSources → 逐源结果展示）', () => {
-  const store = read('src/renderer/app/stores/settings.ts');
+  const store = readSettingsStore();
   assert.match(store, /'probeSources'/, 'settings store 未调用 probe-sources');
   assert.match(store, /runSourceProbe/);
   const view = read('src/renderer/app/views/SettingsView.vue');
