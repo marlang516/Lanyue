@@ -24,7 +24,7 @@ const SYNC_STEPS = 3;
  * }} SnapshotResult
  * @typedef {{ userPlaylists: Array<{updatedAt?: unknown}>, downloadTemplates: Array<{updatedAt?: unknown}>, downloadHistory: Array<{finishedAt?: unknown}> }} SnapshotData
  * @typedef {(config: { url: string, user?: string, pass?: string, allowInsecure?: boolean } | null | undefined) => Promise<SnapshotResult>} FetchSnapshot
- * @typedef {(config: { url: string, user?: string, pass?: string, allowInsecure?: boolean } | null | undefined, snapshot: unknown, opts?: { etag?: string|null, ifNoneMatch?: boolean }) => Promise<{ ok?: boolean, conflict?: boolean }>} PushSnapshot
+ * @typedef {(config: { url: string, user?: string, pass?: string, allowInsecure?: boolean } | null | undefined, snapshot: unknown, opts?: { etag?: string|null, ifNoneMatch?: string|boolean }) => Promise<{ ok?: boolean, conflict?: boolean }>} PushSnapshot
  */
 
 /** @param {unknown} data @param {() => number} now @returns {Record<string, unknown>} */
@@ -89,7 +89,7 @@ async function syncOnce(deps) {
     let merged = mergeSnapshotData(localData, _remoteDataOrThrow(remote1));
     let put = await pushSnapshot(
       config, _envelope(merged, now),
-      remote1.exists ? { etag: remote1.etag } : { ifNoneMatch: true },
+      remote1.exists ? { etag: remote1.etag } : { ifNoneMatch: '*' },
     );
     let conflictRetried = false;
     if (put && put.ok === false && put.conflict) {
@@ -103,7 +103,7 @@ async function syncOnce(deps) {
       // （最后一写赢），等于把「412 时重拉重并再推一次」的语义变成了「重推一次，
       // 不管别人刚写了什么」。既然重拉了，就拿重拉到的 ETag 当新的前置条件。
       put = await pushSnapshot(config, _envelope(merged, now),
-        remote2.exists ? { etag: remote2.etag } : { ifNoneMatch: true });
+        remote2.exists ? { etag: remote2.etag } : { ifNoneMatch: '*' });
     }
     if (!put || put.ok !== true) throw new Error('远端快照写入未成功，已放弃回写本地');
     // 推送已完成，取消不再回写本地：合并是幂等的，下次同步会重新拿到同一份远端。

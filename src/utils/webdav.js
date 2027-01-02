@@ -241,7 +241,7 @@ async function fetchSnapshot(cfg, opts = {}) {
  * 回写远端快照
  * @param {WebdavConfig | null | undefined} cfg
  * @param {unknown} snapshot
- * @param {{ transport?: Transport, etag?: string|null, ifNoneMatch?: boolean }} [opts]
+ * @param {{ transport?: Transport, etag?: string|null, ifNoneMatch?: string|boolean }} [opts]
  * @returns {Promise<{ok:true} | {ok:false, conflict:true}>}
  */
 async function pushSnapshot(cfg, snapshot, opts = {}) {
