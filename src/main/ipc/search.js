@@ -169,7 +169,8 @@ function register(deps = /** @type {any} */ ({})) {
 
   // ── 平台清单（v3）────────────────────────────────────
   // 渲染层的平台名 / 图标 / 徽标配色 / 下拉选项 / 能力全部由这一次调用驱动。
-  // 渲染层不再持有任何平台 id 清单，新增平台无需改动渲染层一行。
+  // 平台 id 清单以各平台 manifest 为唯一来源；渲染层仅保留 format.ts 的品牌名兜底表
+  // （未命中的新平台用这里下发的 manifest.name），新增平台无需改渲染层清单。
   handle('get-platforms', () => {
     try {
       return domain.getPlatforms({ api });

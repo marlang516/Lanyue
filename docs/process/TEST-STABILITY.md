@@ -410,7 +410,7 @@ EXITCODE=1
 |---|---|
 | `src/renderer/app/stores/search.js` | 9600 → 9597 字节 |
 | `src/renderer/app/views/NowPlayingView.vue` | 9397 → 9394 字节 |
-| `docs/superpowers/plans/2026-11-07-frontend-rebuild.md` | 3138 → 3135 字节 |
+| `docs/archive/superpowers/plans/2026-11-07-frontend-rebuild.md` | 3138 → 3135 字节 |
 
 ### 2. `process-docs`：deliverables 断链（4 处）
 

@@ -7,7 +7,7 @@
 | 状态 | **Accepted（已接受）** |
 | 决策日期 | 2026-12-31 |
 | 决策者 | 架构组 / 交付负责人 |
-| 相关文档 | 台账 `20261024-007`、[`docs/design/P0-crossfade.md`](../design/P0-crossfade.md)、[`docs/architecture/PLAYBACK-ENGINE.md`](../architecture/PLAYBACK-ENGINE.md) |
+| 相关文档 | 台账 `20261024-007`、[`docs/archive/design/P0-crossfade.md`](../archive/design/P0-crossfade.md)、[`docs/architecture/PLAYBACK-ENGINE.md`](../architecture/PLAYBACK-ENGINE.md) |
 | 影响范围 | `src/renderer/app/core/gapless.ts`、`src/renderer/app/stores/player.ts`、设置页、prefs 白名单、语言包、测试 |
 
 ---

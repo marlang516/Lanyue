@@ -7,7 +7,7 @@
 | 状态 | **Accepted（已实施）** |
 | 决策日期 | 2026-11-07 |
 | 决策者 | 架构组 |
-| 相关文档 | [`docs/adr/0001-production-upgrade.md`](0001-production-upgrade.md)、[`docs/process/M1-BASELINE.md`](../process/M1-BASELINE.md) |
+| 相关文档 | [`docs/adr/0001-production-upgrade.md`](0001-production-upgrade.md)、[`docs/archive/process/M1-BASELINE.md`](../archive/process/M1-BASELINE.md) |
 | 影响范围 | `src/main/downloadQueue.js`、`src/main/index.js`、`src/main/ipc/download/queue.js`、`src/main/context.js`、`test/queue-*.test.js`、`test/downloadQueue.test.js`（**不含**渲染层、preload、`ipcContract`） |
 
 > 本 ADR 只定义契约与改造顺序，**不改任何源码**。实施者按第五节顺序执行，按附录 A 逐行替换。

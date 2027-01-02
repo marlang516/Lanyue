@@ -49,7 +49,7 @@
   },
   "maturityReview": {
     "reviewedAt": "2026-12-28T05:18:00Z",
-    "evidence": "docs/process/MATURITY-REVIEW-2026-12-28.md",
+    "evidence": "docs/archive/process/MATURITY-REVIEW-2026-12-28.md",
     "note": "10 维证据化复评（FR-D1/FR-D2 落地后更新）：M4 8/10、M3 2/10；五块短板全部 M4 ⇒ G-P3 判据 4 的成熟度子项通过（连续 2 版判据仍独立计算）",
     "dimensions": [
       { "name": "分支门禁", "level": "M4", "prd": "1. 分支与合入门禁" },

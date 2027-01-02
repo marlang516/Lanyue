@@ -27,5 +27,5 @@
 - 想加规则文字前先问「能不能变成检查」：能就写检查；不能就写一句短话，挂在 `AGENTS.md` 或 `CONTRIBUTING.md`。
 - 判「X 是不是 Y」「怎么把 X 编码进 Z」时，先搜全仓有没有现成唯一入口（`src/utils/atomicFile.js`、`src/utils/logger.js`、`src/main/approvedDirs.js`、`src/shared/downloadDefaults.js`），有就复用。
 - 需要背景时按序读：`docs/architecture/OVERVIEW.md` → 该链路模块顶部注释 → 接平台时再看 `docs/architecture/ADD-A-PLATFORM.md`。
-- `docs/adr/`、`docs/design/`、`docs/process/M*`、`docs/process/QA-ACCEPT-*`、`docs/CODE_REVIEW_*`、`CHANGELOG.md` 是历史归档，默认不要读。
+- `docs/archive/`、`CHANGELOG.md` 是历史归档，默认不要读；索引见 `docs/README.md`。
 - 改行为的 PR 必须带用例；新踩的坑优先加守卫测试（参考 `test/encoding-guard.test.js`），不是加文档。
