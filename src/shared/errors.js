@@ -42,6 +42,7 @@ const ERROR_MESSAGES = {
   [ERROR_CODES.INVALID_ARGS]:         () =>  '参数非法',
 
   [ERROR_CODES.INTERNAL_ERROR]:       (/** @type {string|undefined} */ p) => `${p || ''}内部错误，请重试`,
+  [ERROR_CODES.CANCELLED]:            () => '任务已取消',
 };
 
 // ── 错误对象工厂 ──────────────────────────────────────────

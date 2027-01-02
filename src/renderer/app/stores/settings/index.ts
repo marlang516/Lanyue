@@ -34,7 +34,7 @@ export {
 } from './webdav';
 
 export {
-  runSourceProbe,
+  runSourceProbe, cancelSourceProbe,
   loadSourcePlugins, setProxySearchEnabled, refreshSourceCatalog, installCatalogSource,
   pickUserSourceFile, importUserSource, removeUserSource, toggleUserSource,
 } from './sources';

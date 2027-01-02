@@ -8,7 +8,7 @@ import {
   saveTemplate, deleteTemplate, activateTemplate,
   exportData, exportDiagnostics, importData, checkUpdate, downloadUpdate, restartInstall,
   changeBetaUpdates,
-  saveWebdav, syncWebdav, runSourceProbe,
+  saveWebdav, syncWebdav, runSourceProbe, cancelSourceProbe,
   importUserSource, removeUserSource, toggleUserSource, pickUserSourceFile, installCatalogSource, refreshSourceCatalog, setProxySearchEnabled,
   saveScrobble, changeScrobbleEnabled, connectLastfm, finishLastfmAuth, disconnectLastfm,
   connectListenbrainz, disconnectListenbrainz, openScrobbleLink,
@@ -513,6 +513,9 @@ function replayGainLabel(mode: string): string {
             <button class="ly-btn" :disabled="settings.probeBusy" @click="runSourceProbe">
               <Icon name="refresh" :size="14" :class="{ spin: settings.probeBusy }" />
               {{ settings.probeBusy ? t('settings.accounts.probeRunning') : t('settings.accounts.probeRun') }}
+            </button>
+            <button v-if="settings.probeBusy" class="ly-btn ly-btn-danger" @click="cancelSourceProbe">
+              {{ t('settings.accounts.probeCancel') }}
             </button>
           </div>
           <div v-if="settings.probeResults.length" class="row wrap">

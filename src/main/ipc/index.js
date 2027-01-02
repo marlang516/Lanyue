@@ -43,7 +43,20 @@ function registerAllIpcHandlers(deps = {}) {
   ipcWindow.register({ port: { BrowserWindow, dialog, shell, app } });
   const searchDomain = require('./search/domain');
   const { createInfra: createSearchInfra } = require('./search/infra');
-  ipcSearch.register({ domain: searchDomain, infra: createSearchInfra() });
+  const searchInfra = createSearchInfra();
+  ipcSearch.register({ domain: searchDomain, infra: searchInfra });
+  // 统一后台任务：job-start / job-cancel + job-progress / job-finished 推送
+  require('./jobs').register({
+    logger,
+    runners: {
+      'probe-sources': ({ signal, report }) => searchDomain.probeSources({
+        api: searchInfra.api,
+        logger,
+        signal,
+        report,
+      }),
+    },
+  });
   // M1.1-C：队列域能力在装配层一次性读取，handler 内不再 require context。
   // 引用全部是「延迟求值闭包」：此时引擎已创建，但队列内容仍按调用时取。
   ipcDownload.register({

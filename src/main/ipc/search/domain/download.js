@@ -21,39 +21,74 @@ async function getDownloadUrl({ api, id, source, quality }) {
   }
 }
 
+const { createLimiter } = require('../../../../utils/concurrencyGate');
+
+const PROBE_KEYWORD = '周杰伦 晴天';
+const PROBE_TIMEOUT_MS = 8000;
+const PROBE_CONCURRENCY = 4;
+
+/**
+ * 单次探测调用加超时与取消竞速：超时/取消都解析成 { error }，
+ * 让探测循环能在取消时立刻收尾（注入的 api 不接受 AbortSignal）。
+ */
+function raceProbe(promise, { timeoutMs, signal }) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      settle(value);
+    };
+    const onAbort = () => finish(resolve, { error: 'cancelled' });
+    const timer = setTimeout(() => finish(resolve, { error: 'timeout' }), timeoutMs);
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    Promise.resolve(promise).then(
+      (v) => finish(resolve, v),
+      (e) => finish(reject, e),
+    );
+  });
+}
+
 /**
  * 主动探测各源可用性：各源搜一首公共曲并尝试取流。
  * 搜索通=源可达；取流通=源健康。结果记入 sourceHealth 滑动窗口。
- * 返回形状与旧 IPC handler 完全一致：{ probes, health }。
+ * 返回形状与旧 IPC handler 完全一致：{ probes, health }，probes 顺序与源清单一致。
+ * 并行探测受 concurrency 上限约束；signal 取消后不再启动新源，也不再记录未完成源。
  *
- * @param {{ api: { getProbeSources?: Function, searchMusic: Function, getDownloadUrl: Function, recordProbeResult: Function, getSourceHealthMap: Function } }} deps
+ * @param {{ api: { getProbeSources?: Function, searchMusic: Function, getDownloadUrl: Function, recordProbeResult: Function, getSourceHealthMap: Function }, logger?: { warn?: Function, log?: Function }, signal?: AbortSignal, report?: (update: { done?: number, total?: number }) => void, concurrency?: number, timeoutMs?: number }} deps
  * @returns {Promise<{probes:Array, health:Object}>}
  */
-async function probeSources({ api }) {
+async function probeSources({ api, signal, report, concurrency = PROBE_CONCURRENCY, timeoutMs = PROBE_TIMEOUT_MS }) {
   const PROBE_SOURCES = api.getProbeSources ? api.getProbeSources() : [];
-  const KEYWORD = '周杰伦 晴天';
-  const withTimeout = (p) =>
-    Promise.race([
-      p,
-      new Promise((r) => setTimeout(() => r({ error: 'timeout' }), 8000)),
-    ]);
-  const probes = [];
-  for (const src of PROBE_SOURCES) {
+  const limiter = createLimiter(concurrency);
+  const results = new Array(PROBE_SOURCES.length);
+  let done = 0;
+  if (typeof report === 'function') report({ done: 0, total: PROBE_SOURCES.length });
+
+  const probeOne = async (src, index) => {
     let ok = false;
     let stage = 'search';
     let error = null;
     try {
-      const r = await withTimeout(api.searchMusic(KEYWORD, src, 1));
+      const r = await raceProbe(api.searchMusic(PROBE_KEYWORD, src, 1), { timeoutMs, signal });
+      if (signal && signal.aborted) return null;
       const songs = (r && r.songs) || [];
       if (songs.length > 0) {
         stage = 'getUrl';
-        const u = await withTimeout(api.getDownloadUrl(songs[0].id, src, 'standard'));
+        const u = await raceProbe(api.getDownloadUrl(songs[0].id, src, 'standard'), { timeoutMs, signal });
+        if (signal && signal.aborted) return null;
         ok = !!(u && u.url);
         if (!ok) error = (u && (u.error || u.code)) || 'no-url';
       } else {
         error = (r && r.error) || 'empty-result';
       }
     } catch (e) {
+      if (signal && signal.aborted) return null;
       error = e.message || 'probe-error';
     }
     try {
@@ -61,8 +96,18 @@ async function probeSources({ api }) {
     } catch (_e) {
       // 记录失败不影响探测结果
     }
-    probes.push({ source: src, ok, stage, error, latency: null });
-  }
+    results[index] = { source: src, ok, stage, error, latency: null };
+    done += 1;
+    if (typeof report === 'function') report({ done, total: PROBE_SOURCES.length });
+    return results[index];
+  };
+
+  await Promise.all(PROBE_SOURCES.map((src, index) => limiter.run(async () => {
+    if (signal && signal.aborted) return null;
+    return probeOne(src, index);
+  })));
+
+  const probes = results.filter(Boolean);
   let health = {};
   try {
     health = api.getSourceHealthMap(PROBE_SOURCES);

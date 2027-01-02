@@ -9,6 +9,7 @@ export interface BridgeMethods {
   "aggregateCrossSource": (opts?: Record<string, unknown>) => Promise<unknown>;
   "batchFetchLyrics": (songs?: unknown[]) => Promise<unknown>;
   "cancelDownload": (taskId?: unknown) => Promise<unknown>;
+  "cancelJob": (jobId?: string) => Promise<unknown>;
   "checkForUpdate": () => Promise<unknown>;
   "checkLocalExists": (payload?: { "saveDir"?: string; "items"?: unknown[] }) => Promise<unknown>;
   "clearAllQueue": () => Promise<unknown>;
@@ -107,6 +108,7 @@ export interface BridgeMethods {
   "sourcePluginsRemove": (id?: string) => Promise<unknown>;
   "sourcePluginsSetEnabled": (id?: string, enabled?: boolean) => Promise<unknown>;
   "sourcePluginsSetProxySearch": (enabled?: boolean) => Promise<unknown>;
+  "startJob": (kind?: string, params?: Record<string, unknown>) => Promise<unknown>;
   "syncDesktopLyric": (data?: unknown) => Promise<unknown>;
   "syncMiniPlayer": (data?: unknown) => Promise<unknown>;
   "systemPower": (action?: "shutdown" | "sleep" | "quit") => Promise<unknown>;
@@ -126,6 +128,8 @@ export interface BridgeEvents {
   "onDesktopLyricFontStep": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadError": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onDownloadProgress": (cb: (...args: unknown[]) => void) => (() => void) | void;
+  "onJobFinished": (cb: (...args: unknown[]) => void) => (() => void) | void;
+  "onJobProgress": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onLocalLibraryChanged": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onLocalLrcFetched": (cb: (...args: unknown[]) => void) => (() => void) | void;
   "onMiniNext": (cb: (...args: unknown[]) => void) => (() => void) | void;

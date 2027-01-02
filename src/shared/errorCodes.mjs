@@ -33,4 +33,5 @@ export const ERROR_CODES = Object.freeze({
   KEYWORD_INVALID:      'KEYWORD_INVALID',
   SEARCH_EMPTY:         'SEARCH_EMPTY',
   INTERNAL_ERROR:       'INTERNAL_ERROR',
+  CANCELLED:            'CANCELLED',
 });

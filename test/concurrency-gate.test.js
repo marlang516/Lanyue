@@ -39,3 +39,21 @@ test('非法上限退化为 1（fail-closed，不是无限）', () => {
   assert.equal(g.tryAcquire(), true);
   assert.equal(g.tryAcquire(), false);
 });
+test('createLimiter：排队执行且并发不超过上限，结果按调用顺序返回', async () => {
+  const { createLimiter } = require(path.join(ROOT, 'src/utils/concurrencyGate.js'));
+  const limiter = createLimiter(2);
+  let active = 0;
+  let peak = 0;
+  const task = (n) => limiter.run(async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 10));
+    active -= 1;
+    return n;
+  });
+  const out = await Promise.all([1, 2, 3, 4, 5].map(task));
+  assert.deepStrictEqual(out, [1, 2, 3, 4, 5]);
+  assert.strictEqual(peak, 2);
+  assert.strictEqual(limiter.active(), 0);
+  assert.strictEqual(limiter.max, 2);
+});

@@ -101,12 +101,12 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   应用内 AI 助手 3（tools/plan/tool-call）、AI 关联 4（get-song-story / get-taste-profile /
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
-  assert.strictEqual(MAIN_INVOKE.size, 111); // 2027-01-02：删死通道 get-download-url（-1）
+  assert.strictEqual(MAIN_INVOKE.size, 113); // 2027-01-02：主删 get-download-url（-1），+job-start / job-cancel（+2）
   assert.strictEqual(MAIN_SEND.size, 18); // 2027-01-01：+renderer-error（渲染层全局错误上报）
-  assert.strictEqual(MAIN_RECEIVE.size, 25); // 2026-12-31：+desktop-lyric-font-step（转发桌面歌词窗字号档位）
+  assert.strictEqual(MAIN_RECEIVE.size, 27); // 2027-01-02：+job-progress / job-finished（统一后台任务推送）
   assert.strictEqual(SEC_SEND.size, 9); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 116); // 2027-01-02：删死通道 get-download-url（-1）
+  assert.strictEqual(Object.keys(METHODS).length, 118); // 2027-01-02：主删 getDownloadUrl（-1），+startJob / cancelJob（+2）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {
