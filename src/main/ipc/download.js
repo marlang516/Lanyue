@@ -2,7 +2,7 @@
  * 下载 / 队列 IPC（组装根）
  *
  * 按域拆分（等价迁移，样式同 ipc/library/）：
- *   stream.js          取流域：get-download-url(-smart) / proxy-play（播放链路，钉在 stream-*.test）
+ *   stream.js          取流域：get-download-url-smart / proxy-play（播放链路，钉在 stream-*.test）
  *   queue.js           队列域：入队 / 取消 / 重试 / 移除 / 排序 / 暂停 / 清空 / 批量入队
  *   exportPlaylist.js  歌单导出：export-playlist（m3u / pls）
  *

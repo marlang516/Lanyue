@@ -273,7 +273,7 @@ test('偏好默认关，设置里的开关写进同一套播放设置', () => {
   const player = read('src/renderer/app/stores/player.ts');
   const settings = read('src/renderer/app/views/SettingsView.vue');
   const settingsStore = readSettingsStore();
-  const prefs = read('src/main/ipc/prefs.js');
+  const prefs = read('src/shared/prefSchema.mjs');
   const src = read('src/renderer/app/core/spectrumAtmosphere.js');
   assert.match(player, /spectrumAtmosphere:\s*false/);
   assert.match(player, /SPECTRUM_ATMOSPHERE_PREF_KEY/);
@@ -291,7 +291,7 @@ test('偏好默认关，设置里的开关写进同一套播放设置', () => {
   assert.ok(dustAt > 0 && spectrumAt > dustAt && speedAt > spectrumAt, '开关挨着封面微尘');
   assert.match(playback, /changeSpectrumAtmosphere\(false\)/);
   assert.match(playback, /changeSpectrumAtmosphere\(true\)/);
-  assert.match(prefs, /'spectrumAtmosphere'/);
+  assert.match(prefs, /spectrumAtmosphere:/);
   assert.match(src, /'spectrumAtmosphere'/);
 });
 

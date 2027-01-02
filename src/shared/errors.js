@@ -10,37 +10,9 @@
  *   return AppError.networkError('网易云');
  */
 
-// ── 错误码定义 ──────────────────────────────────────────
+// ── 错误码定义（唯一源码在 errorCodes.mjs，渲染层共用同一份）────
 
-const ERROR_CODES = {
-  // 认证相关
-  VIP_REQUIRED:       'VIP_REQUIRED',        // 需要 VIP 会员
-  AUTH_EXPIRED:       'AUTH_EXPIRED',        // Cookie/鉴权过期
-  LOGIN_REQUIRED:     'LOGIN_REQUIRED',      // 需要登录
-  COOKIE_INVALID:     'COOKIE_INVALID',      // Cookie 无效
-
-  // 版权/可用性
-  COPYRIGHT_RESTRICTED: 'COPYRIGHT_RESTRICTED', // 版权限制
-  UNAVAILABLE:        'UNAVAILABLE',          // 歌曲下架/不可用
-  NO_AUDIO_STREAM:    'NO_AUDIO_STREAM',      // 无音频流
-
-  // 平台相关
-  PLATFORM_CHANGED:   'PLATFORM_CHANGED',    // 平台接口变更
-  UNKNOWN_PLATFORM:   'UNKNOWN_PLATFORM',    // 未知平台
-  CDN_EMPTY:          'CDN_EMPTY',           // CDN 地址为空
-
-  // 网络相关
-  NETWORK_TIMEOUT:    'NETWORK_TIMEOUT',     // 请求超时
-  NETWORK_ERROR:      'NETWORK_ERROR',       // 网络错误
-
-  // 搜索相关
-  SEARCH_EMPTY:       'SEARCH_EMPTY',        // 搜索无结果
-  KEYWORD_INVALID:    'KEYWORD_INVALID',     // 关键词无效
-
-  // 内部错误
-  INTERNAL_ERROR:     'INTERNAL_ERROR',      // 内部错误
-  CANCELLED:          'CANCELLED',           // 用户取消的长任务
-};
+const { ERROR_CODES } = require('./errorCodes.mjs');
 
 // ── 用户友好消息映射 ──────────────────────────────────────
 
@@ -67,6 +39,7 @@ const ERROR_MESSAGES = {
 
   [ERROR_CODES.SEARCH_EMPTY]:         (/** @type {string|undefined} */ p) => `在 ${p || ''}未找到相关结果`,
   [ERROR_CODES.KEYWORD_INVALID]:      () =>  '搜索关键词不能为空',
+  [ERROR_CODES.INVALID_ARGS]:         () =>  '参数非法',
 
   [ERROR_CODES.INTERNAL_ERROR]:       (/** @type {string|undefined} */ p) => `${p || ''}内部错误，请重试`,
   [ERROR_CODES.CANCELLED]:            () => '任务已取消',
@@ -126,6 +99,35 @@ function fail(code, message, opts = {}) {
   return { error: message, code, fatal: !!fatal, ...extra };
 }
 
+/**
+ * 是否统一的 IPC 失败结果（非成功载荷；带 success 字段的产品回包不算）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isIpcFailure(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const o = /** @type {Record<string, unknown>} */ (value);
+  if (typeof o.error !== 'string') return false;
+  if (Object.prototype.hasOwnProperty.call(o, 'success')) return false;
+  return typeof o.fatal === 'boolean' || typeof o.code === 'string';
+}
+
+/**
+ * 主进程 handler 返回值收口：把缺字段的失败对象补齐成统一形状；
+ * 其他返回值原样返回（零行为改动）。
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function normalizeIpcFailure(value) {
+  if (!isIpcFailure(value)) return value;
+  const o = /** @type {Record<string, any>} */ (value);
+  return {
+    ...o,
+    code: typeof o.code === 'string' && o.code ? o.code : ERROR_CODES.INTERNAL_ERROR,
+    fatal: typeof o.fatal === 'boolean' ? o.fatal : true,
+  };
+}
+
 // ── 快捷工厂方法 ──────────────────────────────────────────
 
 const AppError = {
@@ -159,5 +161,7 @@ module.exports = {
   createError,
   createRetryableError,
   fail,
+  isIpcFailure,
+  normalizeIpcFailure,
   AppError,
 };

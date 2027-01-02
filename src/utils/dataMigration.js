@@ -23,11 +23,10 @@ const BACKUP_SCHEMA_VERSION = 3;
 /**
  * 1.2.0 下线功能遗留的偏好键（见 CHANGELOG 1.2.0）：服务已不存在，
  * 留着既不生效又可能夹带旧凭证，迁移时一律清理；不属于用户数据。
+ * 清单唯一来源是 prefs schema 的 deprecated:true（src/shared/prefSchema.mjs）。
  */
-const DEPRECATED_PREF_KEYS = new Set([
-  'aiMusicApiKey', 'aiProvider', 'aiProviderModel',
-  'convertOutputDir', 'convertLoudnorm', 'subscriptionCheckIntervalHours',
-]);
+const { DEPRECATED_PREF_KEYS: SCHEMA_DEPRECATED_PREF_KEYS } = require('../shared/prefSchema.mjs');
+const DEPRECATED_PREF_KEYS = new Set(SCHEMA_DEPRECATED_PREF_KEYS);
 
 /**
  * 只认"朴素对象"：数组、null、日期、类实例都不是 prefs/备份的合法形状

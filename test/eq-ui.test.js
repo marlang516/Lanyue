@@ -169,7 +169,7 @@ test('wire 槽：池未建前的 EQ 曲线会被记住，attach 后生效', () =
   assert.deepEqual(ctx.filters.map((f) => f.gain.value), [4, 2, -1, 1, 3]);
 });
 
-test('接线钉：设置→播放有 EQ 面板，播放条有徽标，prefs 读侧三键已登记', () => {
+test('接线钉：设置→播放有 EQ 面板，播放条有徽标，prefs 读侧三键已登记', async () => {
   const settingsView = read('../src/renderer/app/views/SettingsView.vue');
   const playerStore = read('../src/renderer/app/stores/player.ts');
   const playerBar = read('../src/renderer/app/components/player/PlayerBar.vue');
@@ -191,10 +191,11 @@ test('接线钉：设置→播放有 EQ 面板，播放条有徽标，prefs 读�
   assert.match(playerStore, /audibleSlots\.applyEq\(/);
   assert.match(playerStore, /audibleSlots\.ensureEq\(/);
 
-  const readable = prefsMain.slice(prefsMain.indexOf('const READABLE_PREF_KEYS'));
+  const { READABLE_PREF_KEYS } = await import('../src/shared/prefSchema.mjs');
   for (const k of ['eqPreset', 'eqGains', 'eqBypass']) {
-    assert.match(readable, new RegExp(`'${k}'`), `${k} 必须在读白名单里，否则界面读不回偏好`);
+    assert.ok(READABLE_PREF_KEYS.has(k), `${k} 必须在读白名单里，否则界面读不回偏好`);
   }
+  assert.match(prefsMain, /prefSchema\.mjs/, '白名单必须从唯一 schema 派生');
 });
 
 test('CORS 接线钉：流代理响应带 ACAO，元素对流代理设 crossOrigin，scheme 开 corsEnabled', () => {

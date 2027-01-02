@@ -44,7 +44,11 @@ test('设置页与 store 接上听歌记录面板，凭证草稿不写进持久�
 
 test('主进程 IPC 已装配且凭证键在 SECRET_KEYS', () => {
   assert.match(read('src/main/ipc/index.js'), /require\('\.\/scrobble'\)\.register\(\)/);
-  assert.match(read('src/utils/prefs.js'), /SECRET_KEYS = new Set\(\[[^\]]*lastfmApiSecret/);
+  const schema = require('../src/shared/prefSchema.mjs');
+  for (const k of ['lastfmApiSecret', 'lastfmSessionKey', 'listenbrainzToken']) {
+    assert.ok(schema.SECRET_PREF_KEYS.has(k), `${k} 必须是 schema 里的凭证键`);
+  }
+  assert.match(read('src/utils/prefs.js'), /SECRET_KEYS = SECRET_PREF_KEYS/, '凭证键清单必须从 schema 派生');
   const { CHANNELS, METHODS } = require('../src/shared/ipcContract');
   for (const ch of ['scrobble-status', 'scrobble-save', 'scrobble-lastfm-auth-start',
     'scrobble-lastfm-auth-finish', 'scrobble-lastfm-disconnect',

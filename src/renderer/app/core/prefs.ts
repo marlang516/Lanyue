@@ -5,6 +5,7 @@
  *   theme / language / saveDir / localDirPath / discoverLayout / playQuality ...
  */
 import { callSafe } from './bridge';
+import { prefDefault as schemaDefault } from '../../../shared/prefSchema.mjs';
 
 /** 偏好值：标量，或 eqGains 这类数字数组（历史落盘形状不能改成 JSON 字符串） */
 export type PrefValue = string | number | boolean | null | number[];
@@ -24,20 +25,32 @@ export async function setPref(key: string, value: PrefValue): Promise<boolean> {
   return callSafe<boolean, boolean>('setPref', [key, value], false);
 }
 
-export async function getPrefBool(key: string, fallback = false): Promise<boolean> {
+/**
+ * 键的默认值（唯一来源：src/shared/prefSchema.mjs）。
+ * 调用点仍可显式传 fallback，未传时按 schema def 兜底。
+ */
+export function prefDefault(key: string): PrefValue {
+  const def = schemaDefault(key);
+  return def === undefined ? null : (def as PrefValue);
+}
+
+export async function getPrefBool(key: string, fallback?: boolean): Promise<boolean> {
   const v = await getPref(key, null);
-  if (v === null) return fallback;
+  if (v === null) return fallback === undefined ? prefDefault(key) === true : fallback;
   return v === true || v === 'true' || v === 1 || v === '1';
 }
 
-export async function getPrefString(key: string, fallback = ''): Promise<string> {
+export async function getPrefString(key: string, fallback?: string): Promise<string> {
   const v = await getPref(key, null);
-  return typeof v === 'string' ? v : fallback;
+  if (typeof v === 'string') return v;
+  if (fallback !== undefined) return fallback;
+  const def = prefDefault(key);
+  return typeof def === 'string' ? def : '';
 }
 
-export async function getPrefNumber(key: string, fallback = 0): Promise<number> {
+export async function getPrefNumber(key: string, fallback?: number): Promise<number> {
   const v = await getPref(key, null);
-  if (v === null) return fallback;
+  if (v === null) return fallback === undefined ? Number(prefDefault(key)) || 0 : fallback;
   const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
+  return Number.isFinite(n) ? n : (fallback === undefined ? Number(prefDefault(key)) || 0 : fallback);
 }
