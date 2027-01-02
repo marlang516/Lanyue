@@ -26,6 +26,23 @@ const { atomicWriteJsonAsync, safeReadJsonAsync } = require('./atomicFile');
 const { throwIfAborted } = require('./abort');
 const { isOversizedDataCover } = require('./coverThumb');
 
+/**
+ * @typedef {{
+ *   filePath?: string,
+ *   mtime?: number,
+ *   cover?: string,
+ *   [key: string]: unknown,
+ * }} IndexSong
+ * @typedef {{
+ *   dirPath: string,
+ *   songs: IndexSong[],
+ *   lastScan: number,
+ *   fileMap?: Record<string, number>,
+ *   metaVersion?: number,
+ * }} LibraryIndex
+ */
+
+/** @type {string | null} */
 let _userDataPath = null;
 
 /**
@@ -57,7 +74,7 @@ function _indexFile() {
 
 /**
  * 加载索引
- * @returns {Promise<{ dirPath: string, songs: Array, lastScan: number, fileMap: Object, metaVersion?: number }>}
+ * @returns {Promise<LibraryIndex>}
  */
 async function loadIndex() {
   try {
@@ -65,13 +82,15 @@ async function loadIndex() {
     if (!res.ok || res.empty) {
       return { dirPath: '', songs: [], lastScan: 0, fileMap: {} };
     }
-    const index = res.data || {};
-    if (!Array.isArray(index.songs)) index.songs = [];
+    const index = /** @type {Partial<LibraryIndex>} */ (res.data || {});
+    /** @type {IndexSong[]} */
+    const songs = Array.isArray(index.songs) ? index.songs : [];
+    index.songs = songs;
     // 老索引迁移：旧版本把内嵌封面原样 base64 写盘（单张可达数 MB）。
     // 加载时把超预算的 data: 封面就地丢弃（渲染层显示占位图），
     // 下一次扫描会以缩略图重新写入 —— 不再默认把整份坏索引读进内存（M-8）。
     let droppedCovers = 0;
-    for (const s of index.songs) {
+    for (const s of songs) {
       if (!s) continue;
       if (isOversizedDataCover(s.cover)) {
         s.cover = '';
@@ -82,22 +101,24 @@ async function loadIndex() {
       logger.log(`[LibraryIndex] 丢弃 ${droppedCovers} 张超预算的内嵌封面（下次扫描以缩略图重建）`);
     }
     // 重建 fileMap（文件路径 → 索引位置）用于快速查找；它不入盘
-    index.fileMap = {};
-    index.songs.forEach((s, i) => {
-      if (s && s.filePath) index.fileMap[s.filePath] = i;
+    /** @type {Record<string, number>} */
+    const fileMap = {};
+    songs.forEach((s, i) => {
+      if (s && s.filePath) fileMap[s.filePath] = i;
     });
+    index.fileMap = fileMap;
     if (typeof index.dirPath !== 'string') index.dirPath = '';
     if (typeof index.lastScan !== 'number') index.lastScan = 0;
-    return index;
+    return /** @type {LibraryIndex} */ (index);
   } catch (e) {
-    logger.warn('[LibraryIndex] 读取索引失败，按空索引处理:', e.message);
+    logger.warn('[LibraryIndex] 读取索引失败，按空索引处理:', e instanceof Error ? e.message : String(e));
     return { dirPath: '', songs: [], lastScan: 0, fileMap: {} };
   }
 }
 
 /**
  * 保存索引（原子写：先写 .tmp 再 rename，避免进程被杀时留下半个 JSON）
- * @param {{ dirPath: string, songs: Array, lastScan: number, fileMap?: Object, metaVersion?: number }} index
+ * @param {LibraryIndex} index
  * @returns {Promise<boolean>} 是否写入成功
  */
 async function saveIndex(index) {
@@ -108,7 +129,7 @@ async function saveIndex(index) {
     await atomicWriteJsonAsync(_indexFile(), rest);
     return true;
   } catch (e) {
-    logger.warn('[LibraryIndex] 保存索引失败:', e.message);
+    logger.warn('[LibraryIndex] 保存索引失败:', e instanceof Error ? e.message : String(e));
     return false;
   }
 }
@@ -116,11 +137,11 @@ async function saveIndex(index) {
 /**
  * 增量扫描：对比现有索引，只处理新增/修改的文件
  * @param {string} dirPath - 扫描目录
- * @param {Function} scanDirectory - 扫描目录函数
- * @param {Function} readAudioMetadata - 读取元数据函数
- * @param {Function} [onProgress] - 进度回调
+ * @param {(dirPath: string, onProgress?: (p: { current: number, total: number, phase: string }) => void, opts?: { signal?: AbortSignal }) => Promise<string[]>} scanDirectory - 扫描目录函数
+ * @param {(filePath: string) => Promise<IndexSong>} readAudioMetadata - 读取元数据函数
+ * @param {(p: { current: number, total: number, phase: string }) => void} [onProgress] - 进度回调
  * @param {{ signal?: AbortSignal }} [opts] - signal 取消后立即中止，且不落盘半成品索引
- * @returns {Promise<{ songs: Array, added: number, removed: number, updated: number }>}
+ * @returns {Promise<{ songs: IndexSong[], added: number, removed: number, updated: number }>}
  */
 async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProgress, opts = {}) {
   const signal = opts && opts.signal;
@@ -128,6 +149,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
   const index = await loadIndex();
   const sameDirIndex = index.dirPath === dirPath;
   const existingSongs = sameDirIndex ? (index.songs || []) : [];
+  /** @type {Record<string, number>} */
   const existingFileMap = {};
   existingSongs.forEach((s, i) => { if (s && s.filePath) existingFileMap[s.filePath] = i; });
   // 老索引（无版本号或版本落后）一次性重读已入库文件，补上新加的元数据字段
@@ -139,6 +161,7 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
   const currentFileSet = new Set(currentFiles);
 
   // 找出新增和修改的文件
+  /** @type {Array<{ filePath: string, idx: number, isNew: boolean }>} */
   const toUpdate = [];
   const existingTracks = [...existingSongs]; // 复制一份
 
@@ -151,7 +174,8 @@ async function incrementalScan(dirPath, scanDirectory, readAudioMetadata, onProg
       const stat = await fsa.statOrNull(fp);
       if (stat) {
         const existingSong = existingTracks[existingIdx];
-        if (metadataStale || (existingSong && existingSong.mtime && stat.mtimeMs > existingSong.mtime)) {
+        const prevMtime = existingSong && existingSong.mtime;
+        if (metadataStale || (prevMtime && stat.mtimeMs > prevMtime)) {
           toUpdate.push({ filePath: fp, idx: existingIdx, isNew: false });
         }
       }

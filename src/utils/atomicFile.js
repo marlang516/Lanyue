@@ -24,11 +24,24 @@
 
 const fs = require('fs');
 
+/**
+ * @typedef {{
+ *   writeFileSync: (file: string, data: string, enc?: string) => void,
+ *   renameSync: (from: string, to: string) => void,
+ *   unlinkSync: (path: string) => void,
+ *   readdirSync: (dir: string) => string[],
+ * }} SyncFs
+ */
+
+/** @type {Set<string>} */
 const RETRYABLE_CODES = new Set(['EPERM', 'EBUSY']);
 /** 有上限的退避重试（200/500/1000ms，总等待 ≤1.7s）；设为 [] 可关闭重试 */
 const DEFAULT_RETRY_DELAYS = [200, 500, 1000];
 
-/** 同步等待（prefs.flush 在进程退出路径上必须同步，不能 await） */
+/**
+ * 同步等待（prefs.flush 在进程退出路径上必须同步，不能 await）
+ * @param {number} ms
+ */
 function waitSync(ms) {
   try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -42,14 +55,15 @@ function waitSync(ms) {
  * @param {string} file - 目标文件绝对路径
  * @param {*} data - 可 JSON.stringify 的数据
  * @param {number} [space=2] - 缩进
- * @param {{fs?: any, wait?: (ms:number)=>void, retryDelays?: number[]}} [opts] - 依赖注入（故障注入测试用）
+ * @param {{fs?: SyncFs, wait?: (ms:number)=>void, retryDelays?: number[]}} [opts] - 依赖注入（故障注入测试用）
  */
 function atomicWriteJson(file, data, space = 2, opts = {}) {
-  const io = opts.fs || fs;
+  const io = opts.fs || /** @type {SyncFs} */ (fs);
   const wait = opts.wait || waitSync;
   const delays = Array.isArray(opts.retryDelays) ? opts.retryDelays : DEFAULT_RETRY_DELAYS;
   const tmp = file + '.tmp';
   const content = JSON.stringify(data, null, space);
+  /** @type {unknown} */
   let lastErr = null;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     try {
@@ -60,7 +74,8 @@ function atomicWriteJson(file, data, space = 2, opts = {}) {
       lastErr = e;
       // 无论 ENOSPC/EPERM/EBUSY 还是 rename 前被强杀，都不能留下半截 .tmp
       try { io.unlinkSync(tmp); } catch (_e) { void _e; }
-      if (!RETRYABLE_CODES.has(e && e.code) || attempt >= delays.length) break;
+      const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+      if (typeof code !== 'string' || !RETRYABLE_CODES.has(code) || attempt >= delays.length) break;
       wait(delays[attempt]);
     }
   }
@@ -71,11 +86,12 @@ function atomicWriteJson(file, data, space = 2, opts = {}) {
  * 启动清理策略：回收上次「写 tmp 后 rename 前被 kill -9」留下的孤儿临时文件。
  * 只删本目录直接子级的 *.tmp，不递归、不碰正式文件。
  * @param {string} dir
- * @param {{fs?: any}} [opts]
+ * @param {{fs?: SyncFs}} [opts]
  * @returns {string[]} 已删除的文件名
  */
 function cleanupOrphanTemps(dir, opts = {}) {
-  const io = opts.fs || fs;
+  const io = opts.fs || /** @type {SyncFs} */ (fs);
+  /** @type {string[]} */
   const removed = [];
   let entries;
   try { entries = io.readdirSync(dir); } catch (_e) { return removed; }
@@ -93,12 +109,13 @@ function cleanupOrphanTemps(dir, opts = {}) {
  * 升级前备份保留策略：最多保留最近 keep 代，按文件名（时间戳）倒序淘汰最旧的，
  * 绝不覆盖最后一份完好备份；淘汰失败不影响主流程。
  * @param {string} file 目标正式文件路径
- * @param {{keep?: number, fs?: any, patterns?: RegExp[]}} [opts]
+ * @param {{keep?: number, fs?: SyncFs, patterns?: RegExp[]}} [opts]
  * @returns {string[]} 保留下来的备份文件名（升序）
  */
 function prunePreUpgradeBackups(file, opts = {}) {
-  const io = opts.fs || fs;
-  const keep = Number.isInteger(opts.keep) && opts.keep >= 1 ? opts.keep : 2;
+  const io = opts.fs || /** @type {SyncFs} */ (fs);
+  const rawKeep = opts.keep;
+  const keep = typeof rawKeep === 'number' && Number.isInteger(rawKeep) && rawKeep >= 1 ? rawKeep : 2;
   const dir = require('path').dirname(file);
   const base = require('path').basename(file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const patterns = opts.patterns || [
@@ -128,7 +145,8 @@ function safeReadJson(file, opts = {}) {
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return { ok: true, empty: true };
+    const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+    if (code === 'ENOENT') return { ok: true, empty: true };
     throw e;
   }
   if (!raw.trim()) return { ok: true, empty: true };
@@ -184,7 +202,8 @@ async function safeReadJsonAsync(file, opts = {}) {
   try {
     raw = await fsp.readFile(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return { ok: true, empty: true };
+    const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+    if (code === 'ENOENT') return { ok: true, empty: true };
     throw e;
   }
   if (!raw.trim()) return { ok: true, empty: true };

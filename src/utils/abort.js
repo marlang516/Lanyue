@@ -8,6 +8,10 @@
  * 取消不能降级成回退重试，否则用户点了取消，任务反而换个路径继续跑。
  */
 
+/**
+ * @param {AbortSignal | null | undefined} signal
+ * @returns {boolean}
+ */
 function isAborted(signal) {
   return !!(signal && signal.aborted);
 }
@@ -18,6 +22,7 @@ function abortError() {
   return err;
 }
 
+/** @param {AbortSignal | null | undefined} signal */
 function throwIfAborted(signal) {
   if (isAborted(signal)) throw abortError();
 }
