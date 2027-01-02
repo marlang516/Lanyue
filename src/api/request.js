@@ -40,15 +40,23 @@ const { redactUrl } = require('../utils/redact');
 
 /** 跨 host 重定向时必须剥掉的凭证头（C2：防止 302 把登录态带往任意域） */
 const CREDENTIAL_HEADERS = ['cookie', 'authorization', 'proxy-authorization'];
+/**
+ * @param {Object} headers
+ * @returns {Object}
+ */
 function stripCredentials(headers) {
-  const out = { ...headers };
+  const out = /** @type {Record<string, unknown>} */ ({ ...headers });
   for (const k of Object.keys(out)) {
     if (CREDENTIAL_HEADERS.includes(k.toLowerCase())) delete out[k];
   }
   return out;
 }
 
-/** 网络层错误 / 超时 → 值得重试 */
+/**
+ * 网络层错误 / 超时 → 值得重试
+ * @param {{ssrfBlocked?: boolean, code?: string, message?: string}|null|undefined} err
+ * @returns {boolean}
+ */
 function isRetriableError(err) {
   if (!err) return false;
   // SSRF 拦截不是网络故障：重试只会把同一个内网地址再打一遍，还正好给
@@ -59,8 +67,13 @@ function isRetriableError(err) {
   return false;
 }
 
-/** HTTP 5xx / 429 → 值得重试 */
+/**
+ * HTTP 5xx / 429 → 值得重试
+ * @param {number|null|undefined} status
+ * @returns {boolean}
+ */
 function isRetriableStatus(status) {
+  if (status == null) return false;
   return status === 429 || (status >= 500 && status < 600);
 }
 
@@ -83,11 +96,16 @@ function isRetriableStatus(status) {
 // 双端点、soda 的多个候选直链），链路末尾那次响应的状态最接近「最终为什么失败」。
 
 const { AsyncLocalStorage } = require('node:async_hooks');
-const _httpStatusCtx = new AsyncLocalStorage();
+const _httpStatusCtx = /** @type {AsyncLocalStorage<{lastStatus: number|null}>} */ (new AsyncLocalStorage());
 
-/** 在取流上下文里执行 fn，并返回该上下文内最后一次见到的 HTTP 状态 */
+/**
+ * 在取流上下文里执行 fn，并返回该上下文内最后一次见到的 HTTP 状态
+ * @template T
+ * @param {() => T|Promise<T>} fn
+ * @returns {Promise<{result: T|undefined, lastStatus: number|null, error?: unknown}>}
+ */
 async function runWithHttpStatusContext(fn) {
-  const ctx = { lastStatus: null };
+  const ctx = { lastStatus: /** @type {number|null} */ (null) };
   try {
     const result = await _httpStatusCtx.run(ctx, fn);
     return { result, lastStatus: ctx.lastStatus };
@@ -96,6 +114,9 @@ async function runWithHttpStatusContext(fn) {
   }
 }
 
+/**
+ * @param {unknown} status
+ */
 function _noteHttpStatus(status) {
   const ctx = _httpStatusCtx.getStore();
   if (!ctx) return;                                   // 不在上下文里：无人关心
@@ -121,16 +142,26 @@ function makeDeadlineError() {
   return Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' });
 }
 
-/** 绝对总截止：默认覆盖全部重定向跳，且不低于本次 socket 空闲超时。 */
+/**
+ * 绝对总截止：默认覆盖全部重定向跳，且不低于本次 socket 空闲超时。
+ * @param {RequestOptions} options
+ * @returns {number}
+ */
 function deadlineBudget(options) {
   const idle = options.timeout || DEFAULT_TIMEOUT_MS;
-  if (Number.isFinite(options.deadline) && options.deadline > 0) return options.deadline;
+  const deadline = options.deadline;
+  if (deadline != null && Number.isFinite(deadline) && deadline > 0) return deadline;
   return Math.max(idle, idle * (MAX_REDIRECTS + 1));
 }
 
+/**
+ * @param {RequestOptions} options
+ * @returns {number}
+ */
 function bodyBudget(options) {
-  return Number.isFinite(options.maxBytes) && options.maxBytes > 0
-    ? options.maxBytes
+  const maxBytes = options.maxBytes;
+  return maxBytes != null && Number.isFinite(maxBytes) && maxBytes > 0
+    ? maxBytes
     : DEFAULT_MAX_BODY_BYTES;
 }
 
@@ -140,6 +171,12 @@ function bodyBudget(options) {
  * 为什么单独造一个：这条错误绝不能落进重试通道（见 isRetriableError）。
  * 消息前缀沿用既有的 `ssrf-blocked`，日志正则与上层判定不用跟着改。
  * 只放 origin 不放完整 URL —— 平台 API 常把鉴权态（data/sign/key）塞查询串里。
+ */
+/**
+ * @param {string} stage
+ * @param {string} origin
+ * @param {string|undefined} reason
+ * @returns {Error}
  */
 function _ssrfBlocked(stage, origin, reason) {
   return Object.assign(
@@ -156,8 +193,11 @@ function _ssrfBlocked(stage, origin, reason) {
  * 13 个调用点的 URL 都是硬编码平台域名；任何新增适配器（拼 HLS 分片 URL、
  * 封面代理 URL）都会原样继承这个缺口，所以把闸口下沉到每一跳的必经之路。
  *
+ * @param {string} url
+ * @param {RequestOptions & {skipSsrf?: boolean}} options
  * @param {string} stage 'entry' | 'redirect'，只用于让日志一眼看出是哪一跳被拦
- * @returns {Promise<{ips: string[]|null}>} ips 交给 makePinnedLookup 固定连接，
+ * @param {string} origin
+ * @returns {Promise<{ips: string[]|null|undefined}>} ips 交给 makePinnedLookup 固定连接，
  *   闭合「校验 → 连接」之间的 rebinding 窗口；skipSsrf 时为 null（不钉）。
  */
 function _guardHop(url, options, stage, origin) {
@@ -171,19 +211,37 @@ function _guardHop(url, options, stage, origin) {
   });
 }
 
-/** 真正发一跳（首跳与重定向跳共用）；pinnedIps 是本跳刚跑过闸口拿到的 IP */
+/**
+ * @typedef {Object} RequestCtx
+ * @property {number} deadlineAt
+ * @property {import('http').ClientRequest|null} currentReq
+ * @property {boolean} expired
+ */
+
+/**
+ * 真正发一跳（首跳与重定向跳共用）；pinnedIps 是本跳刚跑过闸口拿到的 IP
+ * @param {string} url
+ * @param {RequestOptions & {skipSsrf?: boolean}} options
+ * @param {number} redirectCount
+ * @param {URL} parsedUrl
+ * @param {string[]|null|undefined} pinnedIps
+ * @param {RequestCtx} [ctx]
+ * @returns {Promise<unknown>}
+ */
 function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
   return new Promise((resolve, reject) => {
     const isHttps = parsedUrl.protocol === 'https:';
     const lib = isHttps ? https : http;
     const maxBytes = bodyBudget(options);
     let settled = false;
+    /** @param {unknown} err */
     const bad = (err) => {
       if (settled) return;
       settled = true;
       if (ctx && ctx.currentReq === req) ctx.currentReq = null;
       reject(err);
     };
+    /** @param {unknown} val */
     const ok = (val) => {
       if (settled) return;
       settled = true;
@@ -191,6 +249,7 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
       resolve(val);
     };
 
+    /** @type {import('http').RequestOptions} */
     const reqOptions = {
       hostname: parsedUrl.hostname,
       port: parsedUrl.port || (isHttps ? 443 : 80),
@@ -200,7 +259,7 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
         'User-Agent': USER_AGENT,
         'Accept': 'application/json, text/plain, */*',
         'Accept-Language': 'zh-CN,zh;q=0.9',
-        ...options.headers,
+        .../** @type {Record<string, string>} */ (options.headers || {}),
       },
       timeout: options.timeout || DEFAULT_TIMEOUT_MS,
     };
@@ -212,7 +271,7 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
 
     const req = lib.request(reqOptions, (res) => {
       // 跟随重定向（递归时也走 _followRedirects，外层 retry 不重做这次内部重定向）
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      if ((res.statusCode || 0) >= 300 && (res.statusCode || 0) < 400 && res.headers.location) {
         res.resume();
         let nextUrl;
         try { nextUrl = new URL(res.headers.location, url); }
@@ -237,6 +296,7 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
       // 收齐字节再整体解码：逐块 chunk.toString() 会把跨分块的多字节 UTF-8
       // 字符（中文歌名/歌手名）拆成 U+FFFD。超过上限直接毁掉连接，避免把
       // 大包（或慢速灌水）一直堆在内存里。
+      /** @type {Buffer[]} */
       const chunks = [];
       let received = 0;
       res.on('data', (chunk) => {
@@ -282,6 +342,11 @@ function _sendHop(url, options, redirectCount, parsedUrl, pinnedIps, ctx) {
  * 发一跳：先过 SSRF 闸口，再连接。
  *
  * 校验与连接同源：拿闸口解析出的 IP 钉进 lookup，Host/SNI 仍用原域名。
+ * @param {string} url
+ * @param {RequestOptions & {skipSsrf?: boolean}} options
+ * @param {number} [redirectCount]
+ * @param {RequestCtx} [ctx]
+ * @returns {Promise<unknown>}
  */
 function _followRedirects(url, options, redirectCount = 0, ctx) {
   if (redirectCount > MAX_REDIRECTS) {
@@ -318,6 +383,7 @@ async function request(url, options = {}) {
   const baseDelay  = options.retryDelay ?? 200;
   const budget = deadlineBudget(options);
   const deadlineAt = Date.now() + budget;
+  /** @type {RequestCtx} */
   const ctx = { deadlineAt, currentReq: null, expired: false };
   let timer = null;
   let raceSettled = false;
@@ -346,15 +412,18 @@ async function request(url, options = {}) {
         return result;
       } catch (err) {
         lastErr = err;
-        _noteHttpStatus(err && err.statusCode);
+        const e = /** @type {{statusCode?: number, message?: string, code?: string, ssrfBlocked?: boolean}} */ (
+          err && typeof err === 'object' ? err : {}
+        );
+        _noteHttpStatus(e.statusCode);
         if (ctx.expired || Date.now() >= deadlineAt) throw err;
-        const isRetriable = isRetriableError(err) || isRetriableStatus(err.statusCode);
+        const isRetriable = isRetriableError(e) || isRetriableStatus(e.statusCode);
         if (!isRetriable || attempt === maxRetries) {
           throw err;
         }
         // 指数退避：200ms → 600ms → 1800ms
         const delay = baseDelay * Math.pow(3, attempt);
-        const reason = err.statusCode ? `HTTP ${err.statusCode}` : err.message;
+        const reason = e.statusCode ? `HTTP ${e.statusCode}` : e.message;
         logger.warn(`[request] ${redactUrl(url)} 失败 (尝试 ${attempt + 1}/${maxRetries + 1})，${delay}ms 后重试: ${reason}`);
         await new Promise(r => setTimeout(r, delay));
       }
@@ -391,6 +460,9 @@ async function request(url, options = {}) {
  * 搜索专用：状态 >= 400，或 body 不是对象（JSON 解析失败落成字符串）都抛错。
  * 不改 request() 的 resolve 语义——4xx 对取流/歌词仍是「把 body 交还给调用方」。
  * 平台桩测试会把整个 request 换成函数，那时没有这个方法，平台侧要自己再挡一层非对象。
+ * @param {string} url
+ * @param {RequestOptions} [options]
+ * @returns {Promise<Object>}
  */
 async function consumeSearchBody(url, options = {}) {
   const { result, lastStatus, error } = await runWithHttpStatusContext(() => request(url, options));
@@ -418,7 +490,11 @@ async function consumeSearchBody(url, options = {}) {
 //   - 收到响应头立即 destroy()，最多只读 1 字节（服务器忽略 Range 返回整体也安全）
 const MAX_PROBE_REDIRECTS = 5;
 
-/** 从响应头取音频体积：优先 content-range 的总长（Range 请求），否则 content-length */
+/**
+ * 从响应头取音频体积：优先 content-range 的总长（Range 请求），否则 content-length
+ * @param {import('http').IncomingHttpHeaders} h
+ * @returns {number|null}
+ */
 function _sizeFromHeaders(h) {
   const cr = h['content-range'];
   if (cr) {
@@ -429,7 +505,12 @@ function _sizeFromHeaders(h) {
   return cl ? parseInt(cl, 10) : null;
 }
 
-/** 由 content-type 推断扩展名，缺失时回落到 URL 后缀，默认 mp3（酷我主路径即 mp3） */
+/**
+ * 由 content-type 推断扩展名，缺失时回落到 URL 后缀，默认 mp3（酷我主路径即 mp3）
+ * @param {unknown} contentType
+ * @param {string} url
+ * @returns {string}
+ */
 function _extFromMeta(contentType, url) {
   const c = String(contentType || '').toLowerCase();
   if (/flac/.test(c)) return 'flac';
@@ -445,6 +526,12 @@ function _extFromMeta(contentType, url) {
  * 单次探测（never reject，失败也 resolve 成 { ok:false } 形态给上层判断）
  * 每一跳都过 urlGuard（M8：直链可能来自远端响应/中转站，不能默认可信）；
  * skipSsrf 仅供本机测试服务器场景（与 downloader 的 skipSsrfCheck 同约定）。
+ * @param {string} url
+ * @param {string} method
+ * @param {import('http').OutgoingHttpHeaders} headers
+ * @param {number} timeout
+ * @param {number} redirectLeft
+ * @param {boolean} skipSsrf
  * @returns {Promise<{status:number|null, contentType?:string, sizeBytes?:number|null, reason?:string}>}
  */
 async function _probeAudio(url, method, headers, timeout, redirectLeft, skipSsrf) {
@@ -465,6 +552,7 @@ async function _probeAudio(url, method, headers, timeout, redirectLeft, skipSsrf
     const isHttps = parsed.protocol === 'https:';
     const lib = isHttps ? https : http;
 
+    /** @type {import('http').RequestOptions} */
     const reqOptions = {
       hostname: parsed.hostname,
       port: parsed.port || (isHttps ? 443 : 80),
@@ -509,7 +597,8 @@ async function _probeAudio(url, method, headers, timeout, redirectLeft, skipSsrf
  * 音频直链可用性预检
  *
  * @param {string} url
- * @param {{headers?: Object, timeout?: number, skipSsrfCheck?: boolean}} [opts]
+ * @param {string} url
+ * @param {{headers?: Record<string, string>, timeout?: number, skipSsrfCheck?: boolean}} [opts]
  * @returns {Promise<{ok:boolean, status?:number|null, contentType?:string, sizeBytes?:number|null, ext?:string, reason?:string}>}
  */
 async function testAudioLink(url, opts = {}) {

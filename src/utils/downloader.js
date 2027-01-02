@@ -23,6 +23,10 @@ const { isTransportFailure } = require('../shared/netClass');
  *   - 销毁安全：实现 _destroy，清掉定时器并放弃 pending（下游是文件流，
  *     销毁即意味着下载被取消）
  */
+/**
+ * @param {number} bytesPerSec
+ * @returns {import('stream').Transform|null}
+ */
 function createThrottleStream(bytesPerSec) {
   if (!bytesPerSec || bytesPerSec <= 0) return null;
 
@@ -31,9 +35,12 @@ function createThrottleStream(bytesPerSec) {
   const MAX_TOKENS = Math.max(1, Math.floor(bytesPerSec * (FLUSH_INTERVAL_MS / 1000)));
   let tokens = 0;
   let lastRefill = Date.now();
+  /** @type {{buffer: Buffer}|null} */
   let pending = null;   // { buffer } 超额部分
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let flushTimer = null;
   let draining = false; // readable 侧背压（push 返回 false）时暂停推送
+  /** @type {(() => void)|null} */
   let currentDone = null; // 唯一在途的 transform/_flush callback（流语义保证同时只有一个）
 
   function refillTokens() {
@@ -54,6 +61,7 @@ function createThrottleStream(bytesPerSec) {
   // writable 侧的事件，且 writable 缓冲的排空依赖 callback 归还，互相等待
   // 会死锁（旧实现 push(false) 发生在 flushTimer 回调里时无人在场挂
   // drain 监听，正是 H2 死锁根因）。
+  /** @param {import('stream').Transform} stream */
   function tryFlush(stream) {
     while (pending && !draining) {
       refillTokens();
@@ -120,6 +128,7 @@ function createThrottleStream(bytesPerSec) {
  * 找到可用的 Python 解释器（带 mutagen 库）
  * 优化：启动时探测一次，缓存结果，避免每次 embedId3Tags 都 spawnSync
  */
+/** @type {string|null} */
 let _cachedPythonCmd = null;
 let _pythonDetected = false;
 
@@ -129,11 +138,13 @@ let _pythonDetected = false;
  * 异步：旧实现用 spawnSync 逐个试 3 个候选、每个超时 3 秒，首次调用最坏
  * 让主进程（UI 线程）冻结 9 秒。探测结果有缓存，只在首次付出成本。
  *
- * @returns {Promise<string|null>} 可用的命令名
+ * @param {string} cmd
+ * @returns {Promise<boolean>} 该命令是否带 mutagen
  */
 function _probePython(cmd) {
   return new Promise((resolve) => {
     let settled = false;
+    /** @param {boolean} v */
     const done = (v) => { if (!settled) { settled = true; resolve(v); } };
 
     let proc;
@@ -184,9 +195,15 @@ async function findPythonWithMutagen() {
  * 通过 Python mutagen 脚本写入音频标签
  * 优化：缓存 write_tags.py 路径，避免每次调用都执行 fs.existsSync
  */
+/** @type {string|null} */
 let _cachedScriptPath = null;
 let _scriptPathDetected = false;
 
+/**
+ * @param {string} filePath
+ * @param {Record<string, unknown>} meta
+ * @returns {Promise<boolean>}
+ */
 async function embedTagsWithPython(filePath, meta) {
   const pythonCmd = await findPythonWithMutagen();
   if (!pythonCmd) {
@@ -197,7 +214,7 @@ async function embedTagsWithPython(filePath, meta) {
   if (!_scriptPathDetected) {
     const candidates = [
       path.join(__dirname, '..', '..', 'scripts', 'write_tags.py'),
-      path.join(process.resourcesPath || '', 'scripts', 'write_tags.py'),
+      path.join(/** @type {{resourcesPath?: string}} */ (process).resourcesPath || '', 'scripts', 'write_tags.py'),
       path.join(__dirname, '..', '..', '..', 'scripts', 'write_tags.py'),
     ];
     for (const p of candidates) {
@@ -234,7 +251,7 @@ async function embedTagsWithPython(filePath, meta) {
             resolve(false);
           }
         } catch (e) {
-          logger.warn('[embedTags] 解析 Python 输出失败:', e.message, stdout.slice(0, 200));
+          logger.warn('[embedTags] 解析 Python 输出失败:', e instanceof Error ? e.message : e, stdout.slice(0, 200));
           resolve(false);
         }
       } else {
@@ -264,6 +281,10 @@ async function embedTagsWithPython(filePath, meta) {
  * 取 host 的「域族」（末两段，如 upos.bilivideo.com → bilivideo.com）。
  * 精确 host 比较会误伤同站 CDN 的子域重定向（bilivideo 内部跳转必须保 Referer 防盗链）。
  */
+/**
+ * @param {unknown} host
+ * @returns {string}
+ */
 function _domainFamily(host) {
   const parts = String(host || '').toLowerCase().split('.').filter(Boolean);
   return parts.length >= 2 ? parts.slice(-2).join('.') : parts.join('.');
@@ -274,12 +295,18 @@ function _domainFamily(host) {
  * 302 把带 Referer/Cookie 的请求送去第三方域 = 登录态/来源标记扩散。
  * 同域族（含子域）跳转原样保留，防盗链依赖不受影响。
  */
+/**
+ * @param {Record<string, string>} extraHeaders
+ * @param {string} url
+ * @param {string} nextUrl
+ * @returns {Record<string, string>}
+ */
 function stripCrossHostHeaders(extraHeaders, url, nextUrl) {
   try {
     const refHost = new URL(url).host;
     const nextHost = new URL(nextUrl).host;
     if (_domainFamily(refHost) === _domainFamily(nextHost)) return extraHeaders;
-    const out = { ...extraHeaders };
+    const out = /** @type {Record<string, string>} */ ({ ...extraHeaders });
     for (const k of Object.keys(out)) {
       if (['referer', 'cookie', 'authorization'].includes(k.toLowerCase())) delete out[k];
     }
@@ -287,6 +314,31 @@ function stripCrossHostHeaders(extraHeaders, url, nextUrl) {
   } catch (_e) { return extraHeaders; }
 }
 
+/**
+ * @typedef {Object} DownloadOptions
+ * @property {number} [speedLimit]
+ * @property {number} [resumeOffset]
+ * @property {string|number} [token]
+ * @property {boolean} [skipSsrfCheck]
+ * @property {string[]} [_pinnedIps]
+ * @property {number} [maxRetry]
+ */
+
+/**
+ * @callback ProgressCallback
+ * @param {number} percent
+ * @param {{receivedBytes: number, totalBytes: number}} [info]
+ */
+
+/**
+ * @param {string} url
+ * @param {string} savePath
+ * @param {ProgressCallback|null} [onProgress]
+ * @param {Record<string, string>} [extraHeaders]
+ * @param {number} [redirectCount]
+ * @param {DownloadOptions} [options]
+ * @returns {Promise<string>}
+ */
 function downloadFile(url, savePath, onProgress, extraHeaders = {}, redirectCount = 0, options = {}) {
   // SSRF 防护（含重定向链每一跳）：URL 来自音乐平台 API 响应，虽非渲染层
   // 直传，但被劫持的平台响应/恶意重定向可指向内网（云元数据等）。
@@ -307,16 +359,24 @@ function downloadFile(url, savePath, onProgress, extraHeaders = {}, redirectCoun
 
 // Minor: token → 在途 downloadFile 请求。downloadQueue.requestCancel 用它
 // 销毁正在下载的 req；销毁走既有 error 路径清理 .tmp，并给错误打 cancelled 标
+/** @type {Map<string, {_cancelled?: boolean, destroy: () => void}>} */
 const _inflightReqs = new Map();
+/**
+ * @param {string|number} token
+ * @returns {boolean}
+ */
 function cancelDownload(token) {
   const req = _inflightReqs.get(String(token));
   if (!req) return false;
-  /** @type {any} */ (req)._cancelled = true;
+  req._cancelled = true;
   _inflightReqs.delete(String(token));
   req.destroy();
   return true;
 }
 
+/**
+ * @param {import('http').IncomingMessage|null|undefined} res
+ */
 function discardResponse(res) {
   if (!res) return;
   try { res.on('error', () => {}); } catch (_) { /* 已结束 */ }
@@ -327,7 +387,10 @@ function discardResponse(res) {
   }
 }
 
-/** @returns {{start:number,end:number,total:number|null}|null} */
+/**
+ * @param {unknown} header
+ * @returns {{start:number,end:number,total:number|null}|null}
+ */
 function parseContentRange(header) {
   const m = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)\s*$/i.exec(String(header || '').trim());
   if (!m) return null;
@@ -340,6 +403,15 @@ function parseContentRange(header) {
   return { start, end, total };
 }
 
+/**
+ * @param {string} url
+ * @param {string} savePath
+ * @param {ProgressCallback|null} [onProgress]
+ * @param {Record<string, string>} [extraHeaders]
+ * @param {number} [redirectCount]
+ * @param {DownloadOptions} [options]
+ * @returns {Promise<string>}
+ */
 function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redirectCount = 0, options = {}) {
   const MAX_REDIRECTS = 5;
   const speedLimit = options.speedLimit || 0; // bytes/sec, 0 = unlimited
@@ -351,6 +423,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
     const parsedUrl = new URL(url);
     const lib = parsedUrl.protocol === 'https:' ? https : http;
 
+    /** @type {Record<string, string>} */
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win6; x64)',
       'Accept': '*/*',
@@ -361,6 +434,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
       headers['Range'] = `bytes=${resumeOffset}-`;
     }
 
+    /** @type {import('http').RequestOptions} */
     const reqOptions = {
       hostname: parsedUrl.hostname,
       port: parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80),
@@ -382,12 +456,14 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
 
     // H2：写流句柄必须在失败/取消时释放。writeStream 在响应回调里才创建，
     // 而 req 的 error/timeout 可能在任何时刻触发，故提升到 Promise 作用域。
+    /** @type {import('fs').WriteStream|null} */
     let writeStream = null;
     let transferFailed = false;
+    /** @param {unknown} e */
     const failTransfer = (e) => {
       if (transferFailed) return;
       transferFailed = true;
-      if (e && /** @type {any} */ (req)._cancelled) Object.assign(e, { cancelled: true });
+      if (e && typeof e === 'object' && /** @type {import('http').ClientRequest & {_cancelled?: boolean}} */ (req)._cancelled) Object.assign(e, { cancelled: true });
       // destroy() 只关句柄不删文件：.tmp 前缀留给断点续传。
       // 不 destroy 则每次失败/取消泄漏一个 fd（Windows 上还占着 .tmp）。
       if (writeStream) writeStream.destroy();
@@ -397,7 +473,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
     const req = lib.request(reqOptions, (res) => {
       // 处理重定向（修复 B4：覆盖 301/302/303/307/308，关闭当前 res 后递归）
       if (
-        (res.statusCode >= 300 && res.statusCode < 400) &&
+        ((res.statusCode || 0) >= 300 && (res.statusCode || 0) < 400) &&
         res.headers.location
       ) {
         res.resume();   // 释放 socket，避免泄漏
@@ -408,13 +484,14 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
         // 用哨兵占位：cancelDownload 能命中，旧 req 的 close 清理因身份检查不会误删；
         // await 之后先查取消标记再决定是否递归
         const cancelToken = options.token ? String(options.token) : null;
+        /** @type {{_cancelled?: boolean, destroy: () => void}} */
         const redirectGuard = { _cancelled: false, destroy() {} };
         if (cancelToken) _inflightReqs.set(cancelToken, redirectGuard);
         const dropGuardEntry = () => {
           if (cancelToken && _inflightReqs.get(cancelToken) === redirectGuard) _inflightReqs.delete(cancelToken);
         };
         return assertPublicHttpUrl(nextUrl).then(check => {
-          if (redirectGuard._cancelled || /** @type {any} */ (req)._cancelled) {
+          if (redirectGuard._cancelled || /** @type {import('http').ClientRequest & {_cancelled?: boolean}} */ (req)._cancelled) {
             const e = Object.assign(new Error('下载已取消'), { cancelled: true });
             reject(e);
             return;
@@ -437,7 +514,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
 
       // 200 = 全量下载；206 = 服务器支持 Range 续传（此前 206 会落到下方的
       // !==200 分支被当错误拒绝，续传从未真正工作过）
-      if (res.statusCode !== 200 && res.statusCode !== 206) {
+      if ((res.statusCode || 0) !== 200 && (res.statusCode || 0) !== 206) {
         discardResponse(res);
         cleanupTmp();  // 修复 P1-9：HTTP 错误也清理 .tmp
         return reject(new Error(`HTTP ${res.statusCode}: 下载失败`));
@@ -476,7 +553,7 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
       const isFullResend = res.statusCode === 200 && resumeOffset > 0;
       const startOffset = isResume && !isFullResend ? resumeOffset : 0;
       let downloaded = startOffset;
-      const rangedTotal = resumeRange && resumeRange.total > 0 ? resumeRange.total : 0;
+      const rangedTotal = resumeRange && resumeRange.total != null && resumeRange.total > 0 ? resumeRange.total : 0;
       const fullSize = rangedTotal > 0
         ? rangedTotal
         : (totalSize > 0 ? totalSize + startOffset : 0);
@@ -570,6 +647,14 @@ function _downloadFileInner(url, savePath, onProgress, extraHeaders = {}, redire
  * 下载图片到 Buffer
  * 优化：覆盖 301/302/303/307/308 重定向，与 downloadFile 保持一致
  */
+/**
+ * @param {string|null|undefined} url
+ * @param {Record<string, string>} [extraHeaders]
+ * @param {number} [redirectCount]
+ * @param {boolean} [_ssrfChecked]
+ * @param {string[]|null} [pinnedIps]
+ * @returns {Promise<Buffer|null>}
+ */
 function downloadBuffer(url, extraHeaders = {}, redirectCount = 0, _ssrfChecked = false, pinnedIps = null) {
   const MAX_REDIRECTS = 5;
   // 首跳 SSRF 校验（重定向跳已由内部递归前逐跳校验）
@@ -589,6 +674,7 @@ function downloadBuffer(url, extraHeaders = {}, redirectCount = 0, _ssrfChecked 
     try {
       const parsedUrl = new URL(url);
       const lib = parsedUrl.protocol === 'https:' ? https : http;
+      /** @type {import('http').RequestOptions} */
       const options = {
         hostname: parsedUrl.hostname,
         port: parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80),
@@ -605,7 +691,7 @@ function downloadBuffer(url, extraHeaders = {}, redirectCount = 0, _ssrfChecked 
       }
 
       const req = lib.request(options, (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        if ((res.statusCode || 0) >= 300 && (res.statusCode || 0) < 400 && res.headers.location) {
           res.resume();
           const nextUrl = new URL(res.headers.location, url).toString();
           const { assertPublicHttpUrl } = require('./urlGuard');
@@ -618,6 +704,7 @@ function downloadBuffer(url, extraHeaders = {}, redirectCount = 0, _ssrfChecked 
             return downloadBuffer(nextUrl, stripCrossHostHeaders(extraHeaders, url, nextUrl), redirectCount + 1, true, check.ips).then(resolve).catch(reject);
           }).catch(() => resolve(null));
         }
+        /** @type {Buffer[]} */
         const chunks = [];
         let totalBytes = 0;
         const MAX_RESPONSE_BYTES = 100 * 1024 * 1024; // 100MB limit
@@ -662,6 +749,7 @@ async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = 
     // MP3: 用 node-id3（快速，无子进程开销）
     if (ext === '.mp3') {
       const NodeID3 = require('node-id3');
+      /** @type {Record<string, unknown>} */
       const tags = {};
       if (title) tags.title = title;
       if (artist) tags.artist = artist;
@@ -690,6 +778,7 @@ async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = 
     // M4A/FLAC/OGG: 用 Python mutagen 写入
     // 修复 B5：先下载封面到 .tmp 文件，传 cover_path 给 Python
     logger.log('[embedTags] 使用 Python mutagen 写入标签:', ext, filePath);
+    /** @type {Record<string, unknown>} */
     const meta = { title, artist, album, lrc };
     if (coverUrl) {
       try {
@@ -706,13 +795,13 @@ async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = 
           return;
         }
       } catch (e) {
-        logger.warn('[embedTags] 封面下载失败，跳过封面写入:', e.message);
+        logger.warn('[embedTags] 封面下载失败，跳过封面写入:', e instanceof Error ? e.message : e);
       }
     }
     // 没有封面或封面下载失败：只写基础元数据
     await embedTagsWithPython(filePath, meta);
   } catch (e) {
-    logger.warn('标签写入失败:', e.message);
+    logger.warn('标签写入失败:', e instanceof Error ? e.message : e);
   }
 }
 
@@ -729,9 +818,10 @@ async function embedId3Tags(filePath, { title, artist, album, coverUrl, lrc } = 
  *
  * @param {string} url
  * @param {string} savePath
- * @param {function} onProgress
- * @param {object} extraHeaders
- * @param {object} options  { maxRetry=2, timeout? }
+ * @param {ProgressCallback|null} [onProgress]
+ * @param {Record<string, string>} [extraHeaders]
+ * @param {DownloadOptions} [options]  { maxRetry=2, timeout? }
+ * @returns {Promise<string>}
  */
 function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, options = {}) {
   const maxRetry = (typeof options.maxRetry === 'number' && options.maxRetry >= 0) ? options.maxRetry : 2;
@@ -752,14 +842,17 @@ function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, opt
       const result = await downloadFile(url, savePath, onProgress, extraHeaders, 0, opts);
       return result;
     } catch (e) {
-      if (e && e.cancelled) {
+      const err = /** @type {{cancelled?: boolean, shortRead?: boolean, message?: string}} */ (
+        e && typeof e === 'object' ? e : {}
+      );
+      if (err.cancelled) {
         await dropTmp();          // 用户取消：半截文件同样没有主人
         throw e;
       }
       attempt++;
       // 短包同样留下了 .tmp。只对传输失败续传的话，Content-Length 没收满会在这里
       // dropTmp，下一次从 0 重下。短包按已落盘大小续传，只有最终放弃才删 .tmp。
-      const canResume = isTransportFailure(e) || !!(e && e.shortRead);
+      const canResume = isTransportFailure(e) || !!err.shortRead;
       if (attempt <= maxRetry && canResume) {
         // 只有成功写入过部分数据才值得续传；用已落盘 .tmp 大小作为偏移
         const tmpStat = await fsa.statOrNull(savePath + '.tmp');
@@ -768,8 +861,8 @@ function downloadFileWithRetry(url, savePath, onProgress, extraHeaders = {}, opt
           logger.info(`[downloadFileWithRetry] 检测到已下载 ${resumeOffset} 字节，将尝试断点续传`);
         }
         const delay = Math.min(1000 * Math.pow(2, attempt - 1), 8000);
-        const why = (e && e.shortRead) ? '短包' : '瞬时错误';
-        logger.warn(`[downloadFileWithRetry] 第 ${attempt} 次传输失败（${why}），${delay}ms 后重试:`, e.message);
+        const why = err.shortRead ? '短包' : '瞬时错误';
+        logger.warn(`[downloadFileWithRetry] 第 ${attempt} 次传输失败（${why}），${delay}ms 后重试:`, err.message);
         await new Promise(r => setTimeout(r, delay));
         return tryOnce();
       }

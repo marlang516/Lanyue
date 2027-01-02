@@ -53,6 +53,7 @@ const LANYUE_TO_LX_PLATFORM = Object.freeze(
 const LX_QUALITY_ORDER = Object.freeze(['128k', '320k', 'flac', 'flac24bit']);
 
 /** lanyue 音质档位 → 候选 LX 音质（按优先顺序，取源声明支持的第一个） */
+/** @type {Readonly<Record<string, readonly string[]>>} */
 const LANYUE_TO_LX_QUALITIES = Object.freeze({
   standard: Object.freeze(['128k']),
   hq: Object.freeze(['320k', '128k']),
@@ -75,13 +76,15 @@ function isLxScript(script) {
 /**
  * 解析脚本头部注释里的元数据（LX 约定与洛雪一致）。
  * @param {string} script
- * @returns {{name:string, description:string, author:string, homepage:string, version:string}}
+ * @returns {Record<string, string>}
  */
 function parseLxMeta(script) {
+  /** @type {Record<string, string>} */
   const out = { name: '', description: '', author: '', homepage: '', version: '' };
   const m = /^\s*\/\*!?(?:.|\r|\n)*?\*\//.exec(String(script || ''));
   if (!m) return out;
   const rxp = /^\s*\*\s*@(\w+)\s+(.+)$/;
+  /** @type {Record<string, number>} */
   const allowed = { name: 60, description: 200, author: 56, homepage: 512, version: 32 };
   for (const line of m[0].split(/\r?\n/)) {
     const r = rxp.exec(line);
@@ -103,6 +106,10 @@ function parseLxMeta(script) {
 const LX_EXEMPT_RULES = new Set(['globalThis', 'process.', 'fs.', 'Buffer', 'self.', 'window.']);
 const LX_PATTERNS = BLOCKED_PATTERNS.filter((p) => !LX_EXEMPT_RULES.has(p.name));
 
+/**
+ * @param {unknown} script
+ * @returns {{ok: boolean, violations: Array<{line: number, name: string, reason: string}>}}
+ */
 function scanLxScript(script) {
   if (typeof script !== 'string' || !script.trim()) {
     return { ok: false, violations: [{ line: 0, name: 'empty', reason: '脚本为空' }] };
@@ -112,6 +119,7 @@ function scanLxScript(script) {
   }
   const code = stripStrings(stripComments(script));
   const lines = code.split('\n');
+  /** @type {Array<{line: number, name: string, reason: string}>} */
   const violations = [];
   for (let i = 0; i < lines.length; i++) {
     for (const p of LX_PATTERNS) {
@@ -170,7 +178,7 @@ function parseLxDuration(value) {
  */
 function normalizeLxSearchResult(lxPlatform, item, lanyueId) {
   if (!item || typeof item !== 'object') return null;
-  const src = /** @type {Record<string, any>} */ (item);
+  const src = /** @type {Record<string, unknown>} */ (item);
   const rawId = src.id != null ? src.id
     : (src.songmid != null ? src.songmid
       : (src.rid != null ? src.rid : (src.hash != null ? src.hash : src.copyrightId)));
@@ -198,6 +206,7 @@ function normalizeLxSearchResult(lxPlatform, item, lanyueId) {
     duration,
   });
   const fallbackInfo = base ? base.musicInfo : {};
+  /** @type {Record<string, unknown>} */
   const musicInfo = {
     ...fallbackInfo,
     ...(src.musicInfo && typeof src.musicInfo === 'object' ? src.musicInfo : {}),
@@ -218,31 +227,33 @@ function normalizeLxSearchResult(lxPlatform, item, lanyueId) {
 /**
  * 把 lanyue 歌曲对象转换为 LX 约定的 musicInfo。
  * 各平台字段口径参照 LX 桌面端 normalizeMusicInfo（见各 provider 读取的 ids）。
- * @param {Object} song
- * @returns {{source:string, lxPlatform:string, musicInfo:Object}|null}
+ * @param {unknown} song
+ * @returns {{source:string, lxPlatform:string, musicInfo:Record<string, unknown>}|null}
  */
 function buildLxMusicInfo(song) {
   if (!song || typeof song !== 'object') return null;
-  const lxPlatform = LANYUE_TO_LX_PLATFORM[song.source];
+  const s = /** @type {{source?: string, id?: unknown, title?: unknown, artist?: unknown, album?: unknown, albumMid?: unknown, duration?: unknown, cover?: unknown, mid?: unknown, numId?: unknown}} */ (song);
+  const lxPlatform = LANYUE_TO_LX_PLATFORM[s.source || ''];
   if (!lxPlatform) return null;
-  const id = String(song.id == null ? '' : song.id).trim();
+  const id = String(s.id == null ? '' : s.id).trim();
   if (!id) return null;
   const base = {
-    name: String(song.title || ''),
-    singer: String(song.artist || ''),
-    albumName: String(song.album || ''),
-    albumId: String(song.albumMid || ''),
-    interval: Math.max(0, Math.round(Number(song.duration) / 1000) || 0),
-    img: String(song.cover || ''),
+    name: String(s.title || ''),
+    singer: String(s.artist || ''),
+    albumName: String(s.album || ''),
+    albumId: String(s.albumMid || ''),
+    interval: Math.max(0, Math.round(Number(s.duration) / 1000) || 0),
+    img: String(s.cover || ''),
   };
+  /** @type {Record<string, unknown>} */
   let musicInfo;
   switch (lxPlatform) {
     case 'wy':
       musicInfo = { ...base, songmid: id, songId: id, id };
       break;
     case 'tx': {
-      const mid = String(song.mid || id);
-      musicInfo = { ...base, songmid: mid, strMediaMid: mid, songId: String(song.numId || id), id: mid };
+      const mid = String(s.mid || id);
+      musicInfo = { ...base, songmid: mid, strMediaMid: mid, songId: String(s.numId || id), id: mid };
       break;
     }
     case 'kw':
@@ -275,27 +286,43 @@ function buildLxMusicInfo(song) {
   return { source: lxPlatform, lxPlatform, musicInfo };
 }
 
+/**
+ * @param {unknown} v
+ * @returns {string}
+ */
 function safeStringify(v) {
   try { return JSON.stringify(v); } catch (_e) { return String(v); }
 }
 
+/**
+ * @param {string} id
+ * @param {Record<string, unknown>|null} logger
+ */
 function createSafeConsole(id, logger) {
+  /** @param {string} level @param {unknown[]} args */
   const write = (level, args) => {
     try {
       if (!logger || typeof logger[level] !== 'function') return;
+      const fn = /** @type {Function} */ (logger[level]);
       const text = args.map((a) => (typeof a === 'string' ? a : safeStringify(a))).join(' ').slice(0, 1000);
-      logger[level](`[lx-source:${id}] ${text}`);
+      fn.call(logger, `[lx-source:${id}] ${text}`);
     } catch (_e) { /* 日志失败不影响脚本 */ }
   };
   return Object.freeze({
-    log: (...a) => write('log', a),
-    info: (...a) => write('log', a),
-    warn: (...a) => write('warn', a),
-    error: (...a) => write('error', a),
+    log: (/** @type {unknown[]} */ ...a) => write('log', a),
+    info: (/** @type {unknown[]} */ ...a) => write('log', a),
+    warn: (/** @type {unknown[]} */ ...a) => write('warn', a),
+    error: (/** @type {unknown[]} */ ...a) => write('error', a),
   });
 }
 
+/**
+ * @param {unknown} value
+ * @param {number} ms
+ * @returns {Promise<unknown>}
+ */
 function raceTimeout(value, ms) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`LX 音源调用超时（>${ms}ms）`)), ms);
@@ -305,12 +332,35 @@ function raceTimeout(value, ms) {
   });
 }
 
+/**
+ * @param {unknown} value
+ * @returns {Buffer}
+ */
 function toBuffer(value) {
   if (Buffer.isBuffer(value)) return value;
   if (value instanceof Uint8Array) return Buffer.from(value);
   return Buffer.from(String(value == null ? '' : value));
 }
 
+/**
+ * @param {Record<string, unknown>} headers
+ * @param {string} name
+ * @returns {boolean}
+ */
+/**
+ * @param {unknown[]} args
+ * @returns {Buffer}
+ */
+function bufferFromArgs(...args) {
+  const fn = /** @type {Function} */ (Buffer.from);
+  return fn(...args);
+}
+
+/**
+ * @param {Record<string, unknown>} headers
+ * @param {string} name
+ * @returns {boolean}
+ */
 function hasHeader(headers, name) {
   const target = String(name).toLowerCase();
   return Object.keys(headers).some((k) => k.toLowerCase() === target);
@@ -323,7 +373,7 @@ function hasHeader(headers, name) {
  * @param {string} params.script
  * @param {string} [params.id] 记录 id（不传则由名称派生）
  * @param {Function} params.request src/api/request.js
- * @param {Object} [params.logger]
+ * @param {Record<string, unknown>|null} [params.logger]
  * @param {{load?:number, callSync?:number, call?:number}|null} [params.timeouts]
  * @returns {{ok:boolean, runtime?:Object, meta?:Object, errors?:string[]}}
  */
@@ -344,14 +394,20 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
   const name = header.name || '未命名 LX 音源';
   const runtimeId = id || `lx-${crypto.createHash('sha1').update(`${name}|${script.slice(0, 4096)}`).digest('hex').slice(0, 8)}`;
 
-  /** @type {any} */
+  /** @type {Record<string, unknown>|null} */
   let initInfo = null;
-  /** @type {any} */
+  /** @type {Function|null} */
   let requestHandler = null;
   let initedSent = false;
   let active = true;
 
-  /** LX 脚本的 request(url, options, callback) 实现，走宿主 request.js */
+  /**
+   * LX 脚本的 request(url, options, callback) 实现，走宿主 request.js
+   * @param {unknown} url
+   * @param {unknown} options
+   * @param {Function} callback
+   * @returns {Function}
+   */
   function lxRequest(url, options, callback) {
     if (typeof callback !== 'function') throw new Error('lx.request 需要 callback');
     let aborted = false;
@@ -359,8 +415,9 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       callback(new Error('只允许 http(s) URL'), null, null);
       return () => { aborted = true; };
     }
-    const opts = options && typeof options === 'object' ? options : {};
+    const opts = /** @type {Record<string, unknown>} */ (options && typeof options === 'object' ? options : {});
     const method = String(opts.method || 'GET').toUpperCase();
+    /** @type {Record<string, string>} */
     const headers = {};
     if (opts.headers && typeof opts.headers === 'object' && !Array.isArray(opts.headers)) {
       for (const [k, v] of Object.entries(opts.headers)) {
@@ -369,10 +426,11 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
         headers[k] = String(v).slice(0, 2048);
       }
     }
+    /** @type {string|Buffer|undefined} */
     let body;
     try {
       if (opts.form && typeof opts.form === 'object') {
-        body = new URLSearchParams(opts.form).toString();
+        body = new URLSearchParams(/** @type {Record<string, string>} */ (opts.form)).toString();
         if (!hasHeader(headers, 'content-type')) headers['Content-Type'] = 'application/x-www-form-urlencoded';
       } else if (opts.formData && typeof opts.formData === 'object') {
         callback(new Error('lx.request 暂不支持 formData'), null, null);
@@ -430,6 +488,12 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
 
   const utils = Object.freeze({
     crypto: Object.freeze({
+      /**
+       * @param {unknown} buffer
+       * @param {unknown} mode
+       * @param {unknown} key
+       * @param {unknown} [iv]
+       */
       aesEncrypt(buffer, mode, key, iv) {
         const cipher = crypto.createCipheriv(
           String(mode),
@@ -438,32 +502,49 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
         );
         return Buffer.concat([cipher.update(toBuffer(buffer)), cipher.final()]);
       },
+      /**
+       * @param {unknown} buffer
+       * @param {unknown} key
+       */
       rsaEncrypt(buffer, key) {
         let raw = toBuffer(buffer);
         if (raw.length < 128) raw = Buffer.concat([Buffer.alloc(128 - raw.length), raw]);
         return crypto.publicEncrypt({ key: String(key), padding: crypto.constants.RSA_NO_PADDING }, raw);
       },
+      /**
+       * @param {unknown} size
+       */
       randomBytes(size) {
-        const n = Math.max(1, Math.min(1024, parseInt(size, 10) || 16));
+        const n = Math.max(1, Math.min(1024, parseInt(/** @type {string} */ (size), 10) || 16));
         return crypto.randomBytes(n);
       },
+      /**
+       * @param {unknown} str
+       */
       md5(str) {
         return crypto.createHash('md5').update(typeof str === 'string' ? str : toBuffer(str)).digest('hex');
       },
     }),
     buffer: Object.freeze({
-      from(...args) {
-        const fn = /** @type {Function} */ (Buffer.from);
-        return fn(...args);
-      },
-      bufToString(buf, format) { return Buffer.from(buf, 'binary').toString(format || 'utf8'); },
+      from: bufferFromArgs,
+      /**
+       * @param {unknown} buf
+       * @param {unknown} [format]
+       */
+      bufToString(buf, format) { return Buffer.from(/** @type {string} */ (buf), 'binary').toString(/** @type {BufferEncoding|undefined} */ (format || 'utf8')); },
     }),
     zlib: Object.freeze({
+      /**
+       * @param {unknown} buf
+       */
       inflate(buf) {
         return new Promise((resolve, reject) => {
           zlib.inflate(toBuffer(buf), (err, data) => (err ? reject(new Error(err.message)) : resolve(data)));
         });
       },
+      /**
+       * @param {unknown} data
+       */
       deflate(data) {
         return new Promise((resolve, reject) => {
           zlib.deflate(toBuffer(data), (err, buf) => (err ? reject(new Error(err.message)) : resolve(buf)));
@@ -486,6 +567,11 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
     }),
     request: lxRequest,
     utils,
+    /**
+     * @param {unknown} eventName
+     * @param {unknown} handler
+     * @returns {Promise<void>}
+     */
     on(eventName, handler) {
       if (eventName !== LX_EVENT_NAMES.request) {
         return Promise.reject(new Error(`The event is not supported: ${String(eventName)}`));
@@ -494,17 +580,22 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       requestHandler = handler;
       return Promise.resolve();
     },
+    /**
+     * @param {unknown} eventName
+     * @param {unknown} data
+     * @returns {Promise<void>}
+     */
     send(eventName, data) {
       return new Promise((resolve, reject) => {
         if (eventName === LX_EVENT_NAMES.inited) {
           if (initedSent) return reject(new Error('Script is inited'));
           initedSent = true;
-          initInfo = data && typeof data === 'object' ? data : null;
-          resolve();
+          initInfo = /** @type {Record<string, unknown>|null} */ (data && typeof data === 'object' ? data : null);
+          resolve(undefined);
           return;
         }
         if (eventName === LX_EVENT_NAMES.updateAlert) {
-          resolve();
+          resolve(undefined);
           return;
         }
         reject(new Error(`Unknown event name: ${String(eventName)}`));
@@ -513,13 +604,25 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
   });
 
   const safeTimers = {
+    /**
+     * @param {Function} fn
+     * @param {unknown} ms
+     * @param {unknown[]} args
+     */
     setTimeout: (fn, ms, ...args) => setTimeout(fn, Math.min(Math.max(0, Number(ms) || 0), 30000), ...args),
-    clearTimeout: (t) => clearTimeout(t),
+    /** @param {unknown} t */
+    clearTimeout: (t) => clearTimeout(/** @type {ReturnType<typeof setTimeout>} */ (t)),
+    /**
+     * @param {Function} fn
+     * @param {unknown} ms
+     * @param {unknown[]} args
+     */
     setInterval: (fn, ms, ...args) => setInterval(fn, Math.min(Math.max(16, Number(ms) || 16), 30000), ...args),
-    clearInterval: (t) => clearInterval(t),
+    /** @param {unknown} t */
+    clearInterval: (t) => clearInterval(/** @type {ReturnType<typeof setInterval>} */ (t)),
   };
 
-  /** @type {any} */
+  /** @type {Record<string, unknown>} */
   const sandbox = {
     lx: lxApi,
     console: createSafeConsole(runtimeId, logger),
@@ -529,10 +632,10 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
     URLSearchParams,
     TextEncoder,
     TextDecoder,
-    atob: (s) => Buffer.from(String(s), 'base64').toString('binary'),
-    btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
+    atob: (/** @type {unknown} */ s) => Buffer.from(String(s), 'base64').toString('binary'),
+    btoa: (/** @type {unknown} */ s) => Buffer.from(String(s), 'binary').toString('base64'),
     ...safeTimers,
-    __lxCall: (payload) => {
+    __lxCall: (/** @type {unknown} */ payload) => {
       if (!requestHandler) throw new Error('LX 音源未注册 request 处理器');
       return requestHandler(payload);
     },
@@ -563,31 +666,36 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
     );
     vm.runInContext(script, context, { timeout: loadT });
   } catch (e) {
-    return { ok: false, errors: [`脚本执行失败：${(e && e.message) || e}`] };
+    return { ok: false, errors: [`脚本执行失败：${e instanceof Error ? e.message : e}`] };
   }
 
   if (!initInfo && !initedSent) {
     return { ok: false, errors: ['脚本未发送 inited 事件，无法识别其声明的平台'] };
   }
-  if (initInfo && initInfo.status === false) {
-    return { ok: false, errors: [`音源初始化失败：${String(initInfo.message || '未知原因').slice(0, 200)}`] };
+  const info = /** @type {Record<string, unknown>|null} */ (initInfo);
+  if (info && info.status === false) {
+    return { ok: false, errors: [`音源初始化失败：${String(info.message || '未知原因').slice(0, 200)}`] };
   }
   if (!requestHandler) {
     return { ok: false, errors: ['脚本未注册 lx.on(request) 处理器'] };
   }
 
-  const rawSources = initInfo && initInfo.sources && typeof initInfo.sources === 'object' ? initInfo.sources : {};
+  const rawSources = /** @type {Record<string, unknown>} */ (
+    info && info.sources && typeof info.sources === 'object' ? info.sources : {}
+  );
+  /** @type {Record<string, {lanyueId: string, qualitys: readonly string[], canPlay: boolean, searchAction: string|null}>} */
   const platforms = {};
   for (const [lxCode, lanyueId] of Object.entries(LX_PLATFORM_TO_LANYUE)) {
     const decl = rawSources[lxCode];
     if (!decl || typeof decl !== 'object') continue;
-    if (decl.type != null && decl.type !== 'music') continue;
-    const actions = Array.isArray(decl.actions) ? decl.actions : ['musicUrl'];
+    const d = /** @type {{type?: unknown, actions?: unknown, qualitys?: unknown}} */ (decl);
+    if (d.type != null && d.type !== 'music') continue;
+    const actions = Array.isArray(d.actions) ? d.actions : ['musicUrl'];
     const canPlay = actions.includes('musicUrl');
     // 搜索是社区扩展动作：部分 LX 源声明 'search'，也兼容 'musicSearch'
     const searchAction = actions.includes('search') ? 'search' : (actions.includes('musicSearch') ? 'musicSearch' : '');
     if (!canPlay && !searchAction) continue;
-    const declaredQ = Array.isArray(decl.qualitys) ? decl.qualitys : [];
+    const declaredQ = Array.isArray(d.qualitys) ? d.qualitys : [];
     const qualitys = LX_QUALITY_ORDER.filter((q) => declaredQ.includes(q));
     if (!qualitys.length) continue;
     platforms[lxCode] = Object.freeze({
@@ -608,7 +716,7 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       { timeout: loadT },
     );
   } catch (e) {
-    return { ok: false, errors: [`沙箱初始化失败：${(e && e.message) || e}`] };
+    return { ok: false, errors: [`沙箱初始化失败：${e instanceof Error ? e.message : e}`] };
   }
 
   const runtime = {
@@ -646,7 +754,7 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       try {
         ret = vm.runInContext('__lxInvoke(__lxArgsJson)', context, { timeout: callSyncT });
       } catch (e) {
-        throw new Error(`LX 音源执行失败: ${(e && e.message) || e}`);
+        throw new Error(`LX 音源执行失败: ${e instanceof Error ? e.message : e}`);
       }
       const value = await raceTimeout(ret, callT);
       if (typeof value !== 'string') throw new Error('LX 音源未返回直链字符串');
@@ -677,14 +785,13 @@ function buildLxRuntime({ script, id, request, logger = null, timeouts = null })
       try {
         ret = vm.runInContext('__lxInvoke(__lxArgsJson)', context, { timeout: callSyncT });
       } catch (e) {
-        throw new Error(`LX 音源搜索执行失败: ${(e && e.message) || e}`);
+        throw new Error(`LX 音源搜索执行失败: ${e instanceof Error ? e.message : e}`);
       }
       const value = await raceTimeout(ret, callT);
+      const v = /** @type {{list?: unknown, songs?: unknown}} */ (value && typeof value === 'object' ? value : {});
       const list = Array.isArray(value)
         ? value
-        : (value && typeof value === 'object'
-          ? (Array.isArray(value.list) ? value.list : (Array.isArray(value.songs) ? value.songs : []))
-          : []);
+        : (Array.isArray(v.list) ? v.list : (Array.isArray(v.songs) ? v.songs : []));
       const out = [];
       for (const item of list.slice(0, MAX_SEARCH_RESULTS)) {
         const norm = normalizeLxSearchResult(lxPlatform, item, decl.lanyueId);
