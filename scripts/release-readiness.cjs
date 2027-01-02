@@ -236,9 +236,23 @@ function evaluateMaturity(review) {
  * 接线守卫：钉住「重跑仅失败文件且有计数」与「巡检自动化」两处实现，防止判据空转。
  * @returns {{wiringOk: boolean, wiringErrors: string[]}}
  */
+/** 把 workflow 引用的同仓 composite action 正文一起读出来（步骤体住在 action 里） */
+function readWorkflowWithLocalActions(workflowPath) {
+  const text = fs.readFileSync(workflowPath, 'utf8');
+  const parts = [text];
+  for (const m of text.matchAll(/uses:\s*\.\/(\.github\/[^\s]+)/g)) {
+    let actionPath = path.join(ROOT, m[1]);
+    if (fs.existsSync(actionPath) && fs.statSync(actionPath).isDirectory()) {
+      actionPath = path.join(actionPath, 'action.yml');
+    }
+    if (fs.existsSync(actionPath)) parts.push(fs.readFileSync(actionPath, 'utf8'));
+  }
+  return parts.join('\n');
+}
+
 function checkWiring() {
   const wiringErrors = [];
-  const ci = fs.existsSync(CI_WORKFLOW) ? fs.readFileSync(CI_WORKFLOW, 'utf8') : '';
+  const ci = fs.existsSync(CI_WORKFLOW) ? readWorkflowWithLocalActions(CI_WORKFLOW) : '';
   if (!ci) wiringErrors.push('缺少 .github/workflows/ci.yml');
   else {
     if (!/attempt-\$i\.tap\.txt/.test(ci)) wiringErrors.push('ci.yml 缺逐轮 TAP 落盘（无法证明重跑有计数）');

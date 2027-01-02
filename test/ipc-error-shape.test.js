@@ -8,17 +8,16 @@ const errors = require('../src/shared/errors');
 const { ERROR_CODES, fail, isIpcFailure, normalizeIpcFailure } = errors;
 
 test('fail 三种入参形态都产出统一形状', () => {
-  const a = fail(ERROR_CODES.VIP_REQUIRED, { platform: 'QQ音乐' });
+  const a = fail(ERROR_CODES.VIP_REQUIRED, 'QQ音乐需要 VIP');
   assert.strictEqual(a.code, 'VIP_REQUIRED');
   assert.strictEqual(a.fatal, true);
-  assert.match(a.error, /VIP/);
-  assert.strictEqual(a.platform, 'QQ音乐');
+  assert.strictEqual(a.error, 'QQ音乐需要 VIP');
 
   const b = fail(ERROR_CODES.INVALID_ARGS, '非法参数');
   assert.deepStrictEqual({ error: b.error, code: b.code, fatal: b.fatal },
     { error: '非法参数', code: 'INVALID_ARGS', fatal: true });
 
-  const c = fail(ERROR_CODES.INTERNAL_ERROR, { message: 'boom', fatal: false });
+  const c = fail(ERROR_CODES.INTERNAL_ERROR, 'boom', { fatal: false });
   assert.deepStrictEqual({ error: c.error, code: c.code, fatal: c.fatal },
     { error: 'boom', code: 'INTERNAL_ERROR', fatal: false });
 });

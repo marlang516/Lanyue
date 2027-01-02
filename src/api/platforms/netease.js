@@ -381,6 +381,14 @@ module.exports = {
   icon: '🎵',
   badge: { bg: 'rgba(230,50,50,.15)', fg: 'var(--c-danger)', border: 'rgba(230,50,50,.2)' },
   hosts: { origins: ['https://music.163.com'] },
+  playReferer: 'https://music.163.com/',
+  homeSections: [
+    { sec: 'netease.tops', titleKey: 'home.subtab.tops', kind: 'list' },
+    { sec: 'netease.hot', titleKey: 'home.subtab.hot', kind: 'list' },
+    { sec: 'netease.new', titleKey: 'home.subtab.new', kind: 'list' },
+    { sec: 'netease.original', titleKey: 'home.subtab.original', kind: 'list' },
+    { sec: 'netease.playlists', titleKey: 'home.subtab.playlists', kind: 'list', expand: 'playlist' },
+  ],
   linkPatterns: [
     // 歌曲：/song?id=123 或 /song/#/123（旧版 hash 路由）
     { type: 'song', re: /music\.163\.com\/song(?:\/#\/|#\/)?(?:\?id=|\/)?(\d{4,15})/, extract: m => m[1] },

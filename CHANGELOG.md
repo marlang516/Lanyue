@@ -6,7 +6,7 @@
 > **关于历史条目**：本仓库在 v1.0.36 之前没有版本控制，也没有逐版变更记录。下面
 > 「历史版本」一节是依据当时的阶段文档、`docs/CODE_REVIEW_*.md`
 > 三次复审报告与 README 的版本说明重建的**概要**，不是逐提交记录。从 v1.0.36 起
-> 本文件由 `scripts/version-bump.js` 与发版流程共同维护。
+> 本文件由发版人按 `docs/RELEASING.md` 维护；`scripts/version-bump.js` 只同步 `package.json` 与 `package-lock.json` 的版本号，不写本文件。
 
 ## [1.2.3-beta.1] - 2026-12-28
 

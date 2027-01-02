@@ -369,6 +369,10 @@ module.exports = {
   icon: '📺',
   badge: { bg: 'rgba(0,180,230,.12)', fg: 'var(--accent-ui)', border: 'rgba(0,180,230,.2)' },
   hosts: { origins: ['https://www.bilibili.com'] },
+  playReferer: 'https://www.bilibili.com/',
+  homeSections: [
+    { sec: 'bilibili.ranking', titleKey: 'home.section.musicRanking', kind: 'list', showSource: true },
+  ],
   linkPatterns: [
     // 视频：/video/BVxxxx
     { type: 'song', re: /bilibili\.com\/video\/(BV[A-Za-z0-9]{8,12})(?:[?/\s]|$)/, extract: m => m[1] },

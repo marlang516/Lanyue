@@ -47,54 +47,27 @@ const ERROR_MESSAGES = {
 // ── 错误对象工厂 ──────────────────────────────────────────
 
 /**
- * 统一的 IPC 失败形状：`{ error, code, fatal, ...extra }`。
- *
- * 所有 handler 失败（`{error, fatal}` 返回与 throw 两条路径）都收口到这一形状：
- *   - `error`：给人看的句子（平台/自定义文案优先，否则按 code 查文案表）
- *   - `code`：∈ ERROR_CODES，渲染层据它映射界面提示（core/ipcError.ts 读取）
- *   - `fatal`：true = 重试无意义（VIP/版权/无流），false = 可重试
+ * 统一错误对象形状。`extra` 中的键会被展开合并到该对象上。
  * @typedef {{ error: string, code: string, fatal: boolean, platform?: string }} AppErrorResult
  */
 
 /**
- * 统一失败构造。`fail(code)`、`fail(code, '人话')`、`fail(code, { message, fatal, ... })`
- * 三种形态都接受，返回形状恒为 `{ error, code, fatal }`。
- * @param {string} code - 错误码（ERROR_CODES 之一）
- * @param {string | Record<string, any>} [messageOrExtra] - 自定义文案，或额外字段（可含 message）
- * @param {Record<string, any>} [extra]
- * @returns {AppErrorResult}
- */
-function fail(code, messageOrExtra, extra = {}) {
-  /** @type {Record<string, any>} */
-  let opts = {};
-  if (typeof messageOrExtra === 'string') opts = { message: messageOrExtra };
-  else if (messageOrExtra && typeof messageOrExtra === 'object') opts = messageOrExtra;
-  /** @type {Record<string, any>} */
-  const merged = { ...opts, ...extra };
-  const msgFn = ERROR_MESSAGES[code];
-  const platform = merged.platform;
-  const message = typeof merged.message === 'string' && merged.message
-    ? merged.message
-    : (msgFn ? msgFn(platform) : `${platform || ''}未知错误`);
-  const out = /** @type {AppErrorResult} */ ({ error: message, code, fatal: true });
-  if (platform) out.platform = String(platform);
-  for (const [k, v] of Object.entries(merged)) {
-    if (k === 'message' || v === undefined) continue;
-    /** @type {Record<string, any>} */ (out)[k] = v;
-  }
-  out.fatal = merged.fatal === undefined ? true : !!merged.fatal;
-  return out;
-}
-
-/**
- * 创建标准化错误对象（`fail` 的别名，保留旧调用点）。
+ * 创建标准化错误对象
  * @param {string} code - 错误码
  * @param {string} [platform] - 平台名称（可选）
  * @param {Record<string, any>} [extra] - 额外信息（可选）
  * @returns {AppErrorResult}
  */
 function createError(code, platform, extra = {}) {
-  return fail(code, { platform, ...extra });
+  const msgFn = ERROR_MESSAGES[code];
+  const message = msgFn ? msgFn(platform) : `${platform || ''}未知错误`;
+  return {
+    error: message,
+    code,
+    fatal: true,
+    platform: platform || undefined,
+    ...extra,
+  };
 }
 
 /**
@@ -105,7 +78,24 @@ function createError(code, platform, extra = {}) {
  * @returns {AppErrorResult}
  */
 function createRetryableError(code, platform, extra = {}) {
-  return fail(code, { platform, ...extra, fatal: false });
+  return { ...createError(code, platform, extra), fatal: false };
+}
+
+/**
+ * 构造取流失败对象：全仓唯一入口，产出 `{ error, code, fatal }`。
+ *
+ * 为什么不直接用 createError：createError 的文案来自 ERROR_MESSAGES 模板，
+ * 而平台/插件的失败文案是各自的具体原因（品牌名、上游原话），不能替换。
+ * `opts` 里的额外字段（如 status）一并展开到返回值上。
+ *
+ * @param {string} code - ERROR_CODES 或 streamFailure.EXTRA_CODE_CATEGORY 里的码
+ * @param {string} message - 面向用户的文案
+ * @param {{ fatal?: boolean } & Record<string, any>} [opts] - fatal 缺省 true（重试无意义）
+ * @returns {{ error: string, code: string, fatal: boolean }}
+ */
+function fail(code, message, opts = {}) {
+  const { fatal = true, ...extra } = opts || {};
+  return { error: message, code, fatal: !!fatal, ...extra };
 }
 
 /**
@@ -167,9 +157,9 @@ const AppError = {
 module.exports = {
   ERROR_CODES,
   ERROR_MESSAGES,
-  fail,
   createError,
   createRetryableError,
+  fail,
   isIpcFailure,
   normalizeIpcFailure,
   AppError,

@@ -163,5 +163,7 @@ test('活跃度门禁：CI 挂独立 warn 步骤，verify 链保持离线（不�
   assert.match(pkg.scripts['check:sdk-activity'] || '', /check-sdk-activity\.cjs/);
   assert.doesNotMatch(pkg.scripts.verify, /sdk-activity/, '触网检查混进离线 verify 链');
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /check:sdk-activity/, 'CI 未挂活跃度门禁');
+  assert.match(ci, /uses:\s*\.\/\.github\/actions\/quality-checks/, 'CI 未调用共享质量闸门 action');
+  const action = read('.github/actions/quality-checks/action.yml');
+  assert.match(action, /check:sdk-activity/, 'CI 未挂活跃度门禁');
 });

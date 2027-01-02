@@ -69,6 +69,11 @@ const EXTRA_CODE_CATEGORY = new Map([
   ['FETCH_FAILED', CATEGORY.NETWORK],
   ['BAD_PARAMS', CATEGORY.UNKNOWN],
   ['BAD_RESPONSE', CATEGORY.UNKNOWN],
+  // gateway / resolveTrackService / bilibili 在取流出口用的码，
+  // 语义都是「这次调用本身不成立/异常」⇒ UNKNOWN（换源无意义，fatal 缺省 true）
+  ['UNKNOWN_SOURCE', CATEGORY.UNKNOWN],
+  ['INVALID_ARGS', CATEGORY.UNKNOWN],
+  ['BILI_URL_ERROR', CATEGORY.UNKNOWN],
 ]);
 
 /**

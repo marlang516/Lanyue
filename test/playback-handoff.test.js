@@ -206,6 +206,7 @@ test('随机、未预热、剩余时间不够：交接也硬切', () => {
 test('取流器经 wire：本地文件不打网，在线歌走取流再代理', async () => {
   const calls = [];
   const resolve = createPlayableResolver({
+    playReferer: (source) => (source === 'netease' ? 'https://music.163.com/' : ''),
     async invoke(method, ...args) {
       calls.push({ method, args });
       if (method === 'getDownloadUrlSmart') {

@@ -4,33 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
+import { registerEsmHook } from './helpers/esmHook.mjs';
 
-const HOOK = `
-export async function resolve(specifier, context, nextResolve) {
-  if (specifier.endsWith('.json')) {
-    const r = await nextResolve(specifier, context);
-    return { ...r, format: 'module', shortCircuit: true };
-  }
-  const bare = specifier.startsWith('.') && !/\\.(?:js|mjs|cjs|ts|json|node)$/.test(specifier);
-  if (!bare) return nextResolve(specifier, context);
-  let lastErr;
-  for (const ext of ['.ts', '.js', '.mjs']) {
-    try { return await nextResolve(specifier + ext, context); } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
-}
-export async function load(url, context, nextLoad) {
-  if (url.endsWith('.json')) {
-    const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
-    const text = await readFile(fileURLToPath(url), 'utf8');
-    return { format: 'module', shortCircuit: true, source: 'export default ' + text + ';' };
-  }
-  return nextLoad(url, context);
-}
-`;
-register('data:text/javascript,' + encodeURIComponent(HOOK), { parentURL: import.meta.url });
+registerEsmHook(import.meta.url);
 
 const { readFailedSources, failedSourceNotice } = await import('../src/renderer/app/stores/search.ts');
 

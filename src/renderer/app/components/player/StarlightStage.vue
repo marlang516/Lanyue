@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { copySoundingFrequency, player } from '../../stores/player';
 import { lyrics } from '../../stores/lyrics';
 import { activeLineIndex, lyricDisplaySeconds } from '../../core/lyricMotion.js';
+import { clearBacking, backingContext } from '../../core/canvas2d.js';
+import { createFrameLoop } from '../../core/frameLoop.js';
 import { followBands, shapeBands } from '../../core/spectrumAtmosphere.js';
 import {
   DEFAULT_STARLIGHT_PALETTE,
@@ -40,8 +42,6 @@ let bands: number[] = [];
 let energy = 0;
 let accent = 0;
 let lastLine = -2;
-let raf = 0;
-let wait = 0;
 let last = -1;
 let alive = true;
 let coverGen = 0;
@@ -106,15 +106,8 @@ function draw(now: number): void {
   if (!el) return;
   const cssW = el.clientWidth;
   const cssH = el.clientHeight;
-  if (cssW < 2 || cssH < 2) return;
-  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-  const w = Math.floor(cssW * dpr);
-  const h = Math.floor(cssH * dpr);
-  if (el.width !== w) el.width = w;
-  if (el.height !== h) el.height = h;
-  const ctx = el.getContext('2d');
+  const ctx = backingContext(el, cssW, cssH, STARLIGHT_MAX_DPR);
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const plan = planNow();
   paintStarfield(ctx, field, cssW, cssH, {
     nowMs: now,
@@ -126,40 +119,16 @@ function draw(now: number): void {
 }
 
 function clearCanvas(): void {
-  const el = canvas.value;
-  if (!el) return;
-  const ctx = el.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, el.width || 0, el.height || 0);
+  clearBacking(canvas.value);
 }
 
-function stopLoop(): void {
-  if (raf) {
-    cancelAnimationFrame(raf);
-    raf = 0;
-  }
-  if (wait) {
-    window.clearTimeout(wait);
-    wait = 0;
-  }
-}
+/** 星尘的 dpr 封顶比微尘/频谱低一档：满屏上百颗星的辉光已经够密。 */
+const STARLIGHT_MAX_DPR = 1.5;
 
-function startLoop(): void {
-  if (!alive || raf || wait) return;
-  if (document.visibilityState === 'hidden') return;
-  if (!planNow().visible) return;
-  raf = requestAnimationFrame(loop);
-}
-
-function loop(now: number): void {
-  raf = 0;
-  if (!alive) return;
+const loop = createFrameLoop(null, (now) => {
+  if (!alive) return null;
   const plan = planNow();
-  if (!plan.visible) {
-    stopLoop();
-    return;
-  }
+  if (!plan.visible) return null;
   if (field.stars.length !== plan.count) field = createStarfield(plan.count, 11);
   if (!plan.animate) {
     // 暂停 / 减弱动效：只落一帧静止画面，不占逐帧循环。
@@ -172,14 +141,14 @@ function loop(now: number): void {
   meter(plan);
   stepStarfield(field, now, dt, energy, true);
   draw(now);
-  if (plan.tier === 'cheap') {
-    wait = window.setTimeout(() => {
-      wait = 0;
-      if (alive) raf = requestAnimationFrame(loop);
-    }, plan.frameMs || 200);
-    return;
-  }
-  raf = requestAnimationFrame(loop);
+  return plan.tier === 'cheap' ? plan.frameMs || 200 : 0;
+});
+
+function startLoop(): void {
+  if (!alive || loop.running()) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!planNow().visible) return;
+  loop.start();
 }
 
 /** 状态变了：该动的起循环，该静的补一帧静止画面，关掉则清空。 */
@@ -187,7 +156,7 @@ function repaint(): void {
   if (!alive) return;
   const plan = planNow();
   if (!plan.visible) {
-    stopLoop();
+    loop.stop();
     clearCanvas();
     return;
   }
@@ -195,7 +164,7 @@ function repaint(): void {
   last = -1;
   if (plan.animate) startLoop();
   else {
-    stopLoop();
+    loop.stop();
     energy = 0;
     draw(performance.now());
   }
@@ -203,7 +172,7 @@ function repaint(): void {
 
 function onVisibility(): void {
   if (document.visibilityState === 'hidden') {
-    stopLoop();
+    loop.stop();
     return;
   }
   repaint();
@@ -263,7 +232,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   alive = false;
   coverGen += 1;
-  stopLoop();
+  loop.dispose();
   document.removeEventListener('visibilitychange', onVisibility);
   motionMq.removeEventListener('change', onMotion);
   if (ro) ro.disconnect();

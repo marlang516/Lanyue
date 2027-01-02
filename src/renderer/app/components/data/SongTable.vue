@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from '../common/Icon.vue';
-import { fmtDurationMs, qualityBadge, platformName } from '../../core/format';
+import { fmtDuration, fmtDurationMs, fmtSize, qualityBadge, platformName } from '../../core/format';
 import { songKey } from '../../core/song';
 import { t } from '../../core/i18n';
 import {
   DEFAULT_OVERSCAN,
+  LOCAL_ROW,
   SONG_ROW,
   SONG_ROW_COMPACT,
   computeRowScrollTop,
@@ -13,11 +14,12 @@ import {
 } from '../../core/virtualWindow';
 import { resolveKeyboardAction, tabIndexFor } from '../../core/listKeyboard';
 import { menuPointFromEvent, openSongMenu } from '../../core/songMenu';
+import { isUndecodableExt } from '../../../../shared/audioFormats.mjs';
 import type { SongLike } from '../../core/song';
 
 /**
- * 行数据形状：进入本组件的歌曲都会先过 normalizeSong，
- * 所以展示字段按已归一处理；其余透传字段保持 unknown。
+ * 行数据形状：在线歌曲进入本组件前已过 normalizeSong，本地条目来自曲库索引，
+ * 两类字段都按可选展示，其余透传字段保持 unknown。
  */
 interface SongRow {
   id?: string;
@@ -31,16 +33,22 @@ interface SongRow {
   quality?: string;
   bitrate?: number;
   filePath?: string;
+  fileName?: string;
+  ext?: string;
+  fileSize?: number;
+  durationMs?: number;
   [key: string]: unknown;
 }
 
 interface SongTableProps {
-  /** 歌曲列表：接受未归一的 SongLike，行内按已归一字段展示 */
-  songs?: readonly SongLike[];
+  /** 歌曲列表：接受未归一的 SongLike 或本地曲库条目，行内按已归一字段展示 */
+  songs?: readonly (SongLike | SongRow)[];
   activeKey?: string;
   /** 批量选择集合；null 表示非批量模式 */
   selected?: Set<string> | null;
   batchMode?: boolean;
+  /** 本地曲库模式：按 filePath 比对行，展示格式/码率/大小与本地操作 */
+  local?: boolean;
   showSource?: boolean;
   emptyText?: string;
   emptyHint?: string;
@@ -58,6 +66,7 @@ const props = withDefaults(defineProps<SongTableProps>(), {
   activeKey: '',
   selected: null,
   batchMode: false,
+  local: false,
   showSource: true,
   emptyText: '',
   emptyHint: '',
@@ -69,16 +78,19 @@ const props = withDefaults(defineProps<SongTableProps>(), {
 
 const emit = defineEmits<{
   play: [index: number];
-  queue: [song: SongLike];
-  download: [song: SongLike];
-  select: [song: SongLike];
-  remove: [song: SongLike];
+  queue: [song: SongRow];
+  download: [song: SongRow];
+  select: [song: SongRow];
+  remove: [song: SongRow];
   reorder: [from: number, to: number];
+  open: [song: SongRow];
+  delete: [song: SongRow];
 }>();
 
 const rows = computed<readonly SongRow[]>(() => (props.songs || []) as readonly SongRow[]);
 
-function keyOf(s: SongRow): string { return songKey(s); }
+/** 行身份：在线按 id+source，本地按文件路径（与曲库索引的选/播比对口径一致） */
+function keyOf(s: SongRow): string { return props.local ? (s.filePath || '') : songKey(s); }
 
 /** R-08：同曲跨源条目数（dupOf 是除自己外的同曲 key 列表） */
 function dupCount(s: SongRow): number {
@@ -88,8 +100,13 @@ function dupCount(s: SongRow): number {
 function isSel(s: SongRow): boolean { return !!(props.selected && props.selected.has(keyOf(s))); }
 function isOn(s: SongRow): boolean { return !!props.activeKey && keyOf(s) === props.activeKey; }
 
+/** 本地行：格式角标 / 解不了的格式警示 / 码率（主进程给 bps，显示按 kbps） */
+function extLabel(s: SongRow): string { return String(s.ext || '').replace('.', '').toUpperCase() || '—'; }
+function undecodable(s: SongRow): boolean { return isUndecodableExt(String(s.ext || '')); }
+function bitrate(s: SongRow): string { return s.bitrate ? `${Math.round(s.bitrate / 1000)}k` : '—'; }
+
 /** 空态文案：调用方没给就用自己的默认（默认文案走 i18n，不能写死在 props 默认值里） */
-const emptyLabel = computed<string>(() => props.emptyText || t('common.emptySongs'));
+const emptyLabel = computed<string>(() => props.emptyText || (props.local ? t('common.emptyLocalLibrary') : t('common.emptySongs')));
 
 /** 封面加载失败时移除自身（与原内联 handler 等价，额外容忍 target 为空） */
 function dropBrokenImg(e: Event): void {
@@ -113,14 +130,14 @@ const rowKeys = computed<string[]>(() => {
 
 /* ── 虚拟滚动：只渲染可视区 + 少量 overscan ───────────────── */
 
-/** 行度量：compact 变体的行更矮，步距也不同（实测值，见 core/virtualWindow.ts） */
-const rowMetrics = computed(() => (props.compact ? SONG_ROW_COMPACT : SONG_ROW));
+/** 行度量：本地表 / compact / 常规各一套实测步距（见 core/virtualWindow.ts） */
+const rowMetrics = computed(() => (props.local ? LOCAL_ROW : props.compact ? SONG_ROW_COMPACT : SONG_ROW));
 
 const scroller = ref<HTMLElement | null>(null);
 const bodyEl = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
 const viewportHeight = ref(0);
-/** 列表内容在滚动内容里的起始偏移（容器内边距） */
+/** 列表内容在滚动内容里的起始偏移（容器内边距 / 表头高度） */
 const bodyOffset = ref(0);
 
 const win = computed(() => computeWindow({
@@ -166,8 +183,22 @@ watch(() => props.compact, () => { nextTick(measure); });
 
 const activeIndex = ref(-1);
 
-/** 行菜单：通用动作交给全局 SongContextMenu，播放用本表当前列表的下标 */
+/**
+ * 行菜单：通用动作交给全局 SongContextMenu，播放用本表当前列表的下标。
+ * 本地条目没有在线源 id，收藏/加入歌单/下载不出现在菜单里。
+ */
 function openRowMenuAt(s: SongRow, index: number, x: number, y: number): void {
+  if (props.local) {
+    openSongMenu({
+      song: s, local: true, x, y,
+      onPlay: () => emit('play', index),
+      extra: [
+        { id: 'open', label: t('common.rowOpenFolder'), icon: 'folder', run: () => emit('open', s) },
+        { id: 'delete', label: t('common.rowTrash'), icon: 'trash', danger: true, run: () => emit('delete', s) },
+      ],
+    });
+    return;
+  }
   // 批量选择中右键已选行：移动的是全部选中项；否则只移动这一首
   let moveFrom: { sourceId: string; songs: SongLike[] } | null = null;
   if (props.moveFrom) {
@@ -197,7 +228,7 @@ function openRowMenu(e: MouseEvent, s: SongRow, index: number, fromButton = fals
 
 const dragIndex = ref(-1);
 const dragOver = ref(-1);
-const canDrag = computed<boolean>(() => props.reorderable && !props.batchMode);
+const canDrag = computed<boolean>(() => !props.local && props.reorderable && !props.batchMode);
 
 function onDragStart(i: number, e: DragEvent): void {
   if (!canDrag.value) {
@@ -314,17 +345,28 @@ function focusRow(index: number): void {
 </script>
 
 <template>
-  <div class="song-table" :class="{ compact }">
+  <div :class="local ? 'lt' : ['song-table', { compact }]">
     <div v-if="!rows.length" class="ly-empty">
-      <Icon name="music" />
+      <Icon :name="local ? 'library' : 'music'" />
       <b>{{ emptyLabel }}</b>
-      <p>{{ emptyHint || t('common.emptySongsHint') }}</p>
+      <p v-if="local">{{ t('common.emptyLocalLibraryHint') }}</p>
+      <p v-else>{{ emptyHint || t('common.emptySongsHint') }}</p>
     </div>
 
     <div
       v-else class="rows" ref="scroller"
       @scroll.passive="onScroll" @keydown="onKeydown"
     >
+      <div v-if="local" class="thead">
+        <span class="idx"></span>
+        <span class="cover-sp"></span>
+        <span class="meta">{{ t('common.colSong') }}</span>
+        <span class="ext">{{ t('common.colFormat') }}</span>
+        <span class="num br">{{ t('common.colBitrate') }}</span>
+        <span class="num sz">{{ t('common.colSize') }}</span>
+        <span class="num dur">{{ t('common.colDuration') }}</span>
+        <span class="act-sp"></span>
+      </div>
       <div class="vbody" ref="bodyEl" :style="{ height: win.totalHeight + 'px' }">
         <div
           v-for="(s, k) in visible"
@@ -338,7 +380,7 @@ function focusRow(index: number): void {
           :style="{ top: (win.start + k) * rowMetrics.pitch + 'px', height: rowMetrics.box + 'px' }"
           :data-row-index="win.start + k"
           :tabindex="tabIndexFor(win.start + k, activeIndex, rows.length, win.start)"
-          :draggable="canDrag"
+          :draggable="local ? undefined : canDrag"
           @dragstart="onDragStart(win.start + k, $event)"
           @dragover="onDragOver(win.start + k, $event)"
           @drop.prevent="onDrop(win.start + k)"
@@ -352,31 +394,51 @@ function focusRow(index: number): void {
             <input type="checkbox" :checked="isSel(s)" @change="emit('select', s)" />
           </label>
           <span v-else class="idx">
-            <span v-if="isOn(s)" class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <template v-if="!local && isOn(s)">
+              <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </template>
             <template v-else>{{ String(win.start + k + 1).padStart(2, '0') }}</template>
           </span>
 
           <div class="cover" :class="{ nocover: !s.cover }">
-            <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" draggable="false" @error="dropBrokenImg" />
-            <Icon v-if="!s.cover" name="music" :size="15" />
-            <button class="cover-play" type="button" :aria-label="t('player.playSongTitleAria', { title: s.title || t('common.colSong') })" @click.stop="emit('play', win.start + k)">
-              <Icon name="play" :size="12" />
-            </button>
+            <template v-if="local">
+              <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" />
+              <Icon v-else name="music" :size="15" />
+            </template>
+            <template v-else>
+              <img v-if="s.cover" :src="s.cover" alt="" loading="lazy" decoding="async" draggable="false" @error="dropBrokenImg" />
+              <Icon v-if="!s.cover" name="music" :size="15" />
+              <button class="cover-play" type="button" :aria-label="t('player.playSongTitleAria', { title: s.title || t('common.colSong') })" @click.stop="emit('play', win.start + k)">
+                <Icon name="play" :size="12" />
+              </button>
+            </template>
           </div>
 
           <div class="meta">
-            <div class="t" :title="s.title">{{ s.title }}</div>
+            <div class="t" :title="s.title">{{ local ? (s.title || s.fileName) : s.title }}</div>
             <div class="a" :title="`${s.artist || ''}${s.album ? ' · ' + s.album : ''}`">
               {{ s.artist || t('common.unknownArtist') }}<template v-if="s.album"> · {{ s.album }}</template>
             </div>
           </div>
 
-          <span class="q ly-tag" :class="{ 'ly-tag-accent': s.lossless }">{{ qualityBadge(s) }}</span>
-          <span v-if="showSource" class="src">{{ platformName(s.source) }}</span>
-          <span v-if="dupCount(s)" class="ly-tag xsrc" :title="t('aggregate.dupHint', { n: dupCount(s) })">{{ t('aggregate.dupBadge', { n: dupCount(s) }) }}</span>
-          <span v-if="s._variant === true" class="ly-tag xsrc" :title="t('aggregate.variantHint')">{{ t('aggregate.variantBadge') }}</span>
-          <span v-if="s._hasLocal === true" class="ly-tag xsrc">{{ t('aggregate.localBadge') }}</span>
-          <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
+          <template v-if="local">
+            <span
+              class="ext ly-tag"
+              :class="{ 'ly-tag-accent': String(s.ext).toLowerCase() === '.flac', warn: undecodable(s) }"
+              :title="undecodable(s) ? t('local.unsupportedFormat', { ext: extLabel(s) }) : ''"
+            >{{ extLabel(s) }}</span>
+            <span class="num br">{{ bitrate(s) }}</span>
+            <span class="num sz">{{ fmtSize(s.fileSize) }}</span>
+            <span class="num dur">{{ fmtDuration((s.durationMs || 0) / 1000) }}</span>
+          </template>
+          <template v-else>
+            <span class="q ly-tag" :class="{ 'ly-tag-accent': s.lossless }">{{ qualityBadge(s) }}</span>
+            <span v-if="showSource" class="src">{{ platformName(s.source) }}</span>
+            <span v-if="dupCount(s)" class="ly-tag xsrc" :title="t('aggregate.dupHint', { n: dupCount(s) })">{{ t('aggregate.dupBadge', { n: dupCount(s) }) }}</span>
+            <span v-if="s._variant === true" class="ly-tag xsrc" :title="t('aggregate.variantHint')">{{ t('aggregate.variantBadge') }}</span>
+            <span v-if="s._hasLocal === true" class="ly-tag xsrc">{{ t('aggregate.localBadge') }}</span>
+            <span class="dur">{{ fmtDurationMs(s.duration) }}</span>
+          </template>
 
           <div class="act">
             <button class="ly-icon-btn" :title="t('pl.row.play')" :aria-label="t('pl.row.play')" @click.stop="emit('play', win.start + k)">
@@ -385,7 +447,15 @@ function focusRow(index: number): void {
             <button class="ly-icon-btn" :title="t('pl.row.enqueue')" :aria-label="t('pl.row.enqueue')" @click.stop="emit('queue', s)">
               <Icon name="plus" :size="14" />
             </button>
-            <button class="ly-icon-btn" :title="t('aggregate.download')" :aria-label="t('aggregate.download')" @click.stop="emit('download', s)">
+            <template v-if="local">
+              <button class="ly-icon-btn" :title="t('common.rowOpenFolder')" :aria-label="t('common.rowOpenFolder')" @click.stop="emit('open', s)">
+                <Icon name="folder" :size="14" />
+              </button>
+              <button class="ly-icon-btn danger" :title="t('common.rowTrash')" :aria-label="t('common.rowTrash')" @click.stop="emit('delete', s)">
+                <Icon name="trash" :size="14" />
+              </button>
+            </template>
+            <button v-else class="ly-icon-btn" :title="t('aggregate.download')" :aria-label="t('aggregate.download')" @click.stop="emit('download', s)">
               <Icon name="download" :size="14" />
             </button>
             <button class="ly-icon-btn" :title="t('menu.more')" :aria-label="t('menu.more')" @click.stop="openRowMenu($event, s, win.start + k, true)">
@@ -399,16 +469,17 @@ function focusRow(index: number): void {
 </template>
 
 <style scoped>
-.song-table { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.rows {
+/* ── 共用骨架：纵向撑满 + 滚动容器 + 绝对定位的窗口化行 ────── */
+.lt, .song-table { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vbody { position: relative; flex: none; }
+
+/* ── 在线歌曲表（song-table）──────────────────────────────── */
+.song-table .rows {
   overflow-y: auto; min-height: 0;
   display: flex; flex-direction: column; gap: 2px;
   padding: 2px 4px 4px 2px;
 }
-/* 虚拟滚动容器：高度 = 总行数 × 步距，行绝对定位在里面 */
-.vbody { position: relative; flex: none; }
-
-.row {
+.song-table .row {
   position: absolute; left: 0; right: 0;
   display: flex; align-items: center; gap: var(--sp-3);
   padding: 5px var(--sp-3) 5px 6px;
@@ -418,38 +489,37 @@ function focusRow(index: number): void {
               box-shadow var(--dur-1) var(--ease);
 }
 /* 左侧极光强调条：仅播放中行点亮 */
-.row::before {
+.song-table .row::before {
   content: ""; position: absolute; left: -2px; top: 50%; transform: translateY(-50%);
   width: 3px; height: 24px; border-radius: var(--r-full);
   background: var(--au-grad);
   opacity: 0; transition: opacity var(--dur-1) var(--ease);
 }
-.row:hover { background: var(--glass-3); }
-.row.sel { background: var(--accent-soft); }
+.song-table .row:hover { background: var(--glass-3); }
+.song-table .row.sel { background: var(--accent-soft); }
 /* 键盘高亮：沿用选中那套令牌，不另起视觉风格 */
-.row.kb { background: var(--accent-soft); }
-.row.kb .t { color: var(--au-1-ink); }
-.row.on {
+.song-table .row.kb { background: var(--accent-soft); }
+.song-table .row.kb .t { color: var(--au-1-ink); }
+.song-table .row.on {
   background: linear-gradient(95deg, rgba(124, 92, 255, .16), rgba(0, 198, 255, .09));
   box-shadow: inset 0 0 0 1px var(--accent-line), 0 6px 18px rgba(124, 92, 255, .12);
 }
-.row.on::before { opacity: 1; }
-.row.drag-src { opacity: .4; }
-.row.drag-over { box-shadow: inset 0 2px 0 var(--au-1, #8b5cf6); }
+.song-table .row.on::before { opacity: 1; }
+.song-table .row.drag-src { opacity: .4; }
+.song-table .row.drag-over { box-shadow: inset 0 2px 0 var(--au-1, #8b5cf6); }
 
-.grip {
+.song-table .grip {
   display: inline-flex; align-items: center; flex-shrink: 0;
   color: var(--ink-3); opacity: .5; cursor: grab;
 }
-.row:hover .grip { opacity: .9; }
+.song-table .row:hover .grip { opacity: .9; }
 
-.idx {
+.song-table .idx {
   width: 30px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
   font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
-.row.on .idx { color: var(--au-1-ink); }
-.pick { width: 30px; flex-shrink: 0; display: flex; justify-content: center; }
-.pick input { width: 14px; height: 14px; accent-color: var(--au-1-ink); cursor: pointer; }
+.song-table .row.on .idx { color: var(--au-1-ink); }
+.song-table .pick { width: 30px; flex-shrink: 0; display: flex; justify-content: center; }
 
 /* 播放中均衡器：仅当前行一根，4 条细柱，极轻量 */
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
@@ -465,7 +535,7 @@ function focusRow(index: number): void {
 .eq i:nth-child(4) { height: 45%; animation-delay: -.7s; }
 @keyframes eq-bars { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
-.cover {
+.song-table .cover {
   position: relative;
   width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px;
   overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft));
@@ -474,9 +544,9 @@ function focusRow(index: number): void {
   box-shadow: 0 2px 10px rgba(20, 24, 36, .12);
   transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
-.cover img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) var(--ease); }
-.row:hover .cover { transform: scale(1.05); box-shadow: 0 8px 20px rgba(20, 24, 36, .20); }
-.row:hover .cover img { transform: scale(1.1); }
+.song-table .cover img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) var(--ease); }
+.song-table .row:hover .cover { transform: scale(1.05); box-shadow: 0 8px 20px rgba(20, 24, 36, .20); }
+.song-table .row:hover .cover img { transform: scale(1.1); }
 .cover.nocover { background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); }
 .cover-play {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -486,48 +556,100 @@ function focusRow(index: number): void {
 }
 .cover-play:focus-visible { opacity: 1; outline: 2px solid #fff; outline-offset: -3px; }
 .cover-play svg { width: 12px; height: 12px; transform: translateX(1px); }
-.row:hover .cover-play { opacity: 1; }
-.row.on .cover-play { background: rgba(124, 92, 255, .55); }
+.song-table .row:hover .cover-play { opacity: 1; }
+.song-table .row.on .cover-play { background: rgba(124, 92, 255, .55); }
 
-.meta { flex: 1; min-width: 0; }
-.t {
+.song-table .meta { flex: 1; min-width: 0; }
+.song-table .t {
   font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.row.on .t {
+.song-table .row.on .t {
   background: linear-gradient(95deg, var(--au-1-ink) 30%, var(--au-2-ink));
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.a {
+.song-table .a {
   font-size: var(--fs-xs); color: var(--ink-2); margin-top: 3px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-.q { flex-shrink: 0; min-width: 42px; justify-content: center; }
-.src {
+.song-table .q { flex-shrink: 0; min-width: 42px; justify-content: center; }
+.song-table .src {
   width: 72px; flex-shrink: 0; font-size: var(--fs-xs); color: var(--ink-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dur {
+.song-table .dur {
   width: 48px; flex-shrink: 0; text-align: right;
   font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
-.row.on .dur { color: var(--au-1-ink); font-weight: var(--fw-med); }
+.song-table .row.on .dur { color: var(--au-1-ink); font-weight: var(--fw-med); }
 
-.act {
+.song-table .act {
   display: flex; gap: 2px; flex-shrink: 0;
   opacity: 0; transition: opacity var(--dur-1) var(--ease);
 }
-.row:hover .act, .row.on .act, .row:focus-within .act { opacity: 1; }
-@media (hover: none) { .act { opacity: 1; } }
+.song-table .row:hover .act, .song-table .row.on .act, .song-table .row:focus-within .act { opacity: 1; }
 
 /* compact 变体：mini player / 抽屉复用，保持紧凑但沿用新视觉 */
-.compact .row { padding: 5px var(--sp-2); }
-.compact .row::before { height: 18px; }
-.compact .cover { width: 34px; height: 34px; box-shadow: 0 1px 6px rgba(20, 24, 36, .1); }
-.compact .idx { width: 26px; }
-.compact .eq { height: 10px; }
-.compact .t { font-size: var(--fs-sm); }
-.compact .a { margin-top: 1px; }
-.compact .src { display: none; }
+.song-table.compact .row { padding: 5px var(--sp-2); }
+.song-table.compact .row::before { height: 18px; }
+.song-table.compact .cover { width: 34px; height: 34px; box-shadow: 0 1px 6px rgba(20, 24, 36, .1); }
+.song-table.compact .idx { width: 26px; }
+.song-table.compact .eq { height: 10px; }
+.song-table.compact .t { font-size: var(--fs-sm); }
+.song-table.compact .a { margin-top: 1px; }
+.song-table.compact .src { display: none; }
+
+/* ── 本地曲库表（lt）：带列头，格式/码率/大小三列 ─────────── */
+.lt .rows { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; padding-right: 2px; }
+.lt .thead {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 4px var(--sp-3) 8px;
+  position: sticky; top: 0; z-index: 2;
+  background: var(--glass-3); backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--hairline);
+  font-size: var(--fs-2xs); color: var(--ink-3); letter-spacing: .06em;
+}
+.lt .thead .idx { width: 26px; }
+.lt .thead .cover-sp { width: 38px; }
+.lt .thead .ext { width: 52px; text-align: center; }
+.lt .thead .br { width: 52px; }
+.lt .thead .sz { width: 68px; }
+.lt .thead .dur { width: 50px; }
+.lt .thead .act-sp { width: 170px; }
+.lt .thead .num { text-align: right; }
+.lt .row {
+  position: absolute; left: 0; right: 0;
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 6px var(--sp-3);
+  border-radius: var(--r-md);
+  transition: background var(--dur-1) var(--ease);
+}
+.lt .row:hover { background: var(--glass-3); }
+.lt .row.sel { background: var(--accent-soft); }
+/* 键盘高亮：沿用选中那套令牌，不另起视觉风格 */
+.lt .row.kb { background: var(--accent-soft); }
+.lt .row.kb .t { color: var(--au-1-ink); }
+.lt .row.on { background: linear-gradient(95deg, rgba(124, 92, 255, .14), rgba(0, 198, 255, .1)); box-shadow: inset 0 0 0 1px var(--accent-line); }
+
+.lt .idx { width: 26px; flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lt .pick { width: 26px; flex-shrink: 0; display: flex; justify-content: center; }
+.pick input { width: 14px; height: 14px; accent-color: var(--au-1-ink); cursor: pointer; }
+.lt .cover { width: 38px; height: 38px; flex-shrink: 0; border-radius: 10px; overflow: hidden; background: linear-gradient(135deg, var(--glass-2), var(--accent-soft)); display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.lt .cover img { width: 100%; height: 100%; object-fit: cover; }
+.lt .meta { flex: 1; min-width: 0; }
+.lt .t { font-size: var(--fs-sm); font-weight: var(--fw-med); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt .row.on .t { color: var(--au-1-ink); }
+.lt .a { font-size: var(--fs-xs); color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt .ext { flex-shrink: 0; width: 52px; justify-content: center; }
+.lt .ext.warn { color: var(--danger-ink); border-color: rgba(229, 72, 77, .35); }
+.lt .num { flex-shrink: 0; text-align: right; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lt .br { width: 52px; }
+.lt .sz { width: 68px; }
+.lt .dur { width: 50px; }
+.lt .act { display: flex; flex-shrink: 0; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.lt .row:hover .act, .lt .row.on .act, .lt .row:focus-within .act { opacity: 1; }
+.lt .act .danger:hover { color: var(--danger-ink); background: rgba(229, 72, 77, .1); }
+
+@media (hover: none) { .act { opacity: 1; } }
 </style>

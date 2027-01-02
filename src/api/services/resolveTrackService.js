@@ -30,7 +30,7 @@
  */
 
 const logger = require('../../utils/logger');
-const { ERROR_CODES } = require('../../shared/errors');
+const { ERROR_CODES, fail } = require('../../shared/errors');
 const { normalizeSong, normalizeTrackResult, isTrackSuccess } = require('../../shared/dto');
 const { shouldFallbackByCode, FALLBACK_CODES } = require('./fallbackCodes');
 const { normalizeDisabledPlatforms, filterDisabledCandidates } = require('./fallbackPolicy');
@@ -363,7 +363,7 @@ function createResolveTrackService({
     const ck = verify ? clipKey(id, source, quality, declaredMs) : '';
     if (ck && isKnownClip(ck)) {
       logger.log(`[ResolveTrack] ${source} ${PREVIEW_REJECT.reason}（近期已判定，跳过取流）: ${id}`);
-      return { error: `${source} ${PREVIEW_REJECT.reason}`, code: PREVIEW_REJECT.code };
+      return fail(PREVIEW_REJECT.code, `${source} ${PREVIEW_REJECT.reason}`);
     }
     try {
       const r = await getUrl(id, source, quality);
@@ -381,7 +381,7 @@ function createResolveTrackService({
           if (reject === PREVIEW_REJECT && ck) rememberClip(ck);
           logger.log(`[ResolveTrack] ${source} ${reject.reason}，跳过: ${r.url}`);
           record(source, false);
-          return { error: `${source} ${reject.reason}`, code: reject.code };
+          return fail(reject.code, `${source} ${reject.reason}`);
         }
       }
       record(source, isTrackSuccess(r));
@@ -390,7 +390,7 @@ function createResolveTrackService({
       record(source, false);
       // gateway 已做错误收敛，此处仅兜底注入实现直接抛错的情况
       logger.warn(`[ResolveTrack] ${source} 取流异常:`, (e && e.message) || e);
-      return { error: (e && e.message) || '取流异常', code: 'INTERNAL_ERROR' };
+      return fail('INTERNAL_ERROR', (e && e.message) || '取流异常');
     }
   }
 
@@ -467,7 +467,7 @@ function createResolveTrackService({
   async function resolveOnce(rawSong, quality, options = {}) {
     const song = normalizeSong(rawSong);
     if (!song.id || !song.source) {
-      return normalizeTrackResult({ error: '参数无效：缺少歌曲 id/source', code: 'INVALID_ARGS' });
+      return normalizeTrackResult(fail('INVALID_ARGS', '参数无效：缺少歌曲 id/source'));
     }
     _disabledCache = null; // 每次解析重读偏好：设置页改完即刻生效，无需重启队列
     _fallbackCache = null; // 同上：换源总开关改动即刻生效

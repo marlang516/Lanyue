@@ -1,44 +1,21 @@
 /**
  * 下载历史、曲库扫描、专辑/歌手翻页、歌单批量删除、MCP 启停。
- * 假 IPC，不触网。语言包钩子整段取自 search-failed-notice.test.js，避免手写正则把反斜杠写歪。
+ * 假 IPC，不触网。语言包/TS 加载钩子走共享 helper，不再从别的测试源码里抠字符串。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
-import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { registerEsmHook } from './helpers/esmHook.mjs';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
-const hookSrc = readFileSync(new URL('./search-failed-notice.test.js', import.meta.url), 'utf8');
-const hookMatch = hookSrc.match(/const HOOK = (`[\s\S]*?`)\s*;/);
-if (!hookMatch) throw new Error('找不到搜索测试里的 JSON/TS 加载钩子');
-const HOOK = vm.runInNewContext(hookMatch[1]);
-register('data:text/javascript,' + encodeURIComponent(HOOK), { parentURL: import.meta.url });
+registerEsmHook(import.meta.url);
 
 const g = globalThis;
 g.window = g;
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 0;
-    this.volume = 1;
-    this.muted = true;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.preload = '';
-    this.readyState = 0;
-    this.ended = false;
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  play() { this.paused = false; return Promise.resolve(); }
-  pause() { this.paused = true; }
-  load() {}
-  removeAttribute(name) { if (name === 'src') this.src = ''; }
-}
+const FakeAudio = createFakeAudio({ muted: true, duration: 0, events: false, countPlays: false, setsReadyOnPlay: false, loadResetsReady: false });
 g.Audio = FakeAudio;
 
 const copied = [];

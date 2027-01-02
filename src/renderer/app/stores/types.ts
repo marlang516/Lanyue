@@ -14,6 +14,10 @@ export interface PlatformInfo {
   id: string;
   name: string;
   nameEn?: string;
+  /** 在线播放经流代理时带上的来源页（manifest 声明） */
+  playReferer?: string;
+  /** 发现页分区（manifest 声明；空数组表示该平台没有发现页分区） */
+  homeSections?: DiscoverSectionMeta[];
   [key: string]: unknown;
 }
 

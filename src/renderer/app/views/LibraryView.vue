@@ -13,7 +13,7 @@ import { fmtSize, timeAgo } from '../core/format';
 import { toast } from '../core/toast';
 import { t } from '../core/i18n';
 import { isUndecodableExt, isUndecodablePath } from '../../../shared/audioFormats.mjs';
-import LocalSongTable from '../components/data/LocalSongTable.vue';
+import SongTable from '../components/data/SongTable.vue';
 import LibraryGrid from '../components/data/LibraryGrid.vue';
 import Icon from '../components/common/Icon.vue';
 
@@ -218,7 +218,8 @@ function onViewClick(v: LibraryView) {
         </div>
 
         <template v-else-if="library.view === 'songs'">
-          <LocalSongTable
+          <SongTable
+            local
             :songs="filteredSongs" :active-key="player.current && player.current.filePath ? player.current.filePath : ''"
             :selected="library.batchMode ? library.selected : null" :batch-mode="library.batchMode"
             @play="onPlay" @queue="onQueue" @open="openInFolder" @delete="deleteSong" @select="toggleSelect"
@@ -243,7 +244,8 @@ function onViewClick(v: LibraryView) {
               </button>
             </div>
           </div>
-          <LocalSongTable
+          <SongTable
+            local
             :songs="visibleSongs" :active-key="player.current && player.current.filePath ? player.current.filePath : ''"
             :selected="library.batchMode ? library.selected : null" :batch-mode="library.batchMode"
             @play="onPlay" @queue="onQueue" @open="openInFolder" @delete="deleteSong" @select="toggleSelect"

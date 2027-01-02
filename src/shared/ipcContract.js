@@ -260,6 +260,20 @@ const CHANNELS = {
   'window-minimize': { send: MAIN },
   'window-maximize': { send: MAIN },
   'window-close':    { send: MAIN },
+  // 渲染层未捕获错误（Vue errorHandler / window error / unhandledrejection）：
+  // 主进程落日志，渲染层崩溃不再无痕。字段是白名单，超长内容已在渲染层截断。
+  'renderer-error': { send: MAIN, args: [['report', t.shape({
+    fields: {
+      kind: t.enum(['vue', 'error', 'unhandledrejection'], 'vue'),
+      message: t.str(2000),
+      stack: t.str(4000),
+      info: t.str(500),
+      source: t.str(500),
+      line: t.int(0, 1000000),
+      col: t.int(0, 1000000),
+    },
+    required: ['kind', 'message'],
+  })]] },
   'open-mini-player':      { send: MAIN },
   'mini-player-update':    { send: MAIN, receive: BOTH, args: [['data', t.any()]] },
   // lyric：原来的桌面歌词条。stage：同一扇窗铺成舞台。off：关掉。没有壁纸模式。
@@ -311,6 +325,8 @@ const METHODS = {
   windowMinimize: 'window-minimize',
   windowMaximize: 'window-maximize',
   systemPower: 'system-power',
+  // 渲染层错误上报（send-only）
+  reportRendererError: 'renderer-error',
   // 搜索
   searchMusic: 'search-music',
   searchAlbum: 'search-album',

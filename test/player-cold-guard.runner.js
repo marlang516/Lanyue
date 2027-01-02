@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
 register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
   parentURL: import.meta.url,
@@ -15,68 +16,7 @@ register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
 const audios = [];
 const g = globalThis;
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 180;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.ended = false;
-    this.preload = '';
-    this.readyState = 0;
-    this.error = null;
-    this.playCount = 0;
-    this.listeners = new Map();
-    audios.push(this);
-  }
-
-  addEventListener(type, fn) {
-    const list = this.listeners.get(type) || [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener() {}
-
-  emit(type) {
-    if (type === 'ended') this.ended = true;
-    for (const fn of this.listeners.get(type) || []) fn();
-  }
-
-  play() {
-    // 模拟后台节能：静音元素的这一次 play() 被浏览器掐掉（只触发一次）。
-    if (this.muted && g.__powerSaveOnce) {
-      g.__powerSaveOnce = false;
-      this.paused = true;
-      return Promise.reject(new DOMException(
-        'The play() request was interrupted because video-only background media was paused to save power.',
-        'AbortError',
-      ));
-    }
-    this.paused = false;
-    this.ended = false;
-    this.playCount += 1;
-    this.readyState = 4;
-    queueMicrotask(() => this.emit('play'));
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-    queueMicrotask(() => this.emit('pause'));
-  }
-
-  load() {
-    this.readyState = this.src ? 2 : 0;
-  }
-
-  removeAttribute(name) {
-    if (name === 'src') this.src = '';
-  }
-}
+const FakeAudio = createFakeAudio({ audios, failPlay: true, powerSaveOnce: true });
 
 g.window = g;
 g.Audio = FakeAudio;

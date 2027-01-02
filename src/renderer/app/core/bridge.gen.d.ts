@@ -73,6 +73,7 @@ export interface BridgeMethods {
   "removeQueueItem": (taskId?: unknown) => Promise<unknown>;
   "renameFile": (oldPath?: string, newPath?: string) => Promise<unknown>;
   "reorderQueueItem": (taskId?: string, action?: "up" | "down" | "top") => Promise<unknown>;
+  "reportRendererError": (report?: { "kind": "vue" | "error" | "unhandledrejection"; "message": string; "stack"?: string; "info"?: string; "source"?: string; "line"?: number; "col"?: number }) => Promise<unknown>;
   "restartAndInstall": () => Promise<unknown>;
   "retryDownload": (taskId?: unknown) => Promise<unknown>;
   "saveCookie": (platform?: string, cookie?: string) => Promise<unknown>;

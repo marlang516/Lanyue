@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { register } from 'node:module';
+import { register, createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 // discoverFeed.ts 写的是无后缀 import（./song），node --test 解析不到。
@@ -28,6 +28,9 @@ const {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const require = createRequire(import.meta.url);
+const { defaultRegistry, loadPlatformPlugins } = require('../src/api/pluginRegistry.js');
+loadPlatformPlugins();
 
 function song(id, source, title, extra = {}) {
   return { id, source, title, artist: '歌手', album: '专辑', ...extra };
@@ -291,15 +294,16 @@ test('单个来源拉取失败时丢掉这一组，其它来源按原顺序保�
 test('发现页用榜单列表而不是歌单卡片，热门电台不出现，播放舞台仍在', () => {
   const view = read('src/renderer/app/views/DiscoverView.vue');
   const store = read('src/renderer/app/stores/discover.ts');
+  const sections = defaultRegistry.toClientPayload().flatMap((p) => p.homeSections || []);
   assert.doesNotMatch(view, /PlaylistCard/);
   assert.match(view, /DiscoverRankList/);
   assert.match(view, /PlaylistPeek/);
   assert.match(view, /class="rank-skel"/);
   assert.doesNotMatch(view, /aspect-ratio:\s*1\s*\/\s*1/);
   assert.match(view, /playFromList\(st\.value\.data/);
-  assert.doesNotMatch(store, /sec:\s*'qq\.radio'/);
-  assert.match(store, /expand:\s*'playlist'/);
-  assert.match(store, /expand:\s*'singer'/);
+  assert.ok(!sections.some((s) => s.sec === 'qq.radio'), '热门电台不应出现在发现页分区');
+  assert.ok(sections.some((s) => s.expand === 'playlist'));
+  assert.ok(sections.some((s) => s.expand === 'singer'));
   assert.match(store, /getPlaylistSongs/);
   assert.match(store, /getSingerSongs/);
   assert.match(store, /expandDiscoverFeed/);
