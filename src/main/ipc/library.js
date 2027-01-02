@@ -35,6 +35,7 @@ function register(opts = {}) {
   const infraLocalLibrary = require('./library/infra/localLibrary');
 
   // ─── domain：纯业务逻辑（所有外部依赖经 deps 注入） ───
+  const sandbox = require('./library/sandbox');
   const domainScan = toRegister(require('./library/domain/scan'))({
     fs: infraFs,
     localLibrary: infraLocalLibrary,
@@ -43,6 +44,7 @@ function register(opts = {}) {
     logger: require('../../utils/logger'),
     setLibraryWatchDir,
     importedLibrary: require('../../utils/importedLibrary'),
+    sandbox,
   });
 
   const domainMetadata = toRegister(require('./library/domain/metadata'))({
@@ -55,6 +57,7 @@ function register(opts = {}) {
     localLibrary: infraLocalLibrary,
     relink: infraRelink,
     online: infraOnline,
+    isAllowedPath: (p) => sandbox.isValidPath(p) && sandbox.isInAllowedDir(p),
   });
 
   const domainFiles = toRegister(require('./library/domain/files'))({
@@ -79,6 +82,20 @@ function register(opts = {}) {
   toRegister(require('./library/lyrics'))({ lyrics: domainLyrics });
   toRegister(require('./library/files'))({ files: domainFiles });
   toRegister(require('./library/dupScan'))({ dupScan: domainDupScan });
+
+  // 统一后台任务（src/main/ipc/jobs.js）：曲库扫描与批量歌词复用同一批 domain 函数
+  return {
+    runners: {
+      'library-scan': async ({ params, signal, report }) => {
+        const result = await domainScan.scanLocalLibrary(params && params.dirPath, { signal, report });
+        if (result && result.error) throw new Error(result.error);
+        return result;
+      },
+      'batch-lyrics': ({ params, signal, report }) => (
+        domainLyrics.fetchBatch(params && params.songs, { signal, report })
+      ),
+    },
+  };
 }
 
 module.exports = { register };

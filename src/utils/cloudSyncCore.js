@@ -11,8 +11,10 @@
  */
 
 const { mergeSnapshotData } = require('./syncMerge');
+const { isAborted, throwIfAborted } = require('./abort');
 
 const CLOUD_SYNC_SCHEMA_VERSION = 2;
+const SYNC_STEPS = 3;
 
 function _envelope(data, now) {
   return {
@@ -52,14 +54,21 @@ function _remoteDataOrThrow(remote) {
  * @param {Function} deps.pushSnapshot
  * @param {Function} deps.applyMerged 推成功后回写本地的钩子
  * @param {Function} [deps.now]
+ * @param {AbortSignal} [deps.signal] 取消信号：取消后不再推远端、不回写本地
+ * @param {(update: { done?: number, total?: number }) => void} [deps.report] 进度回调
  */
 async function syncOnce(deps) {
-  const { config, localData, fetchSnapshot, pushSnapshot, applyMerged } = deps;
+  const { config, localData, fetchSnapshot, pushSnapshot, applyMerged, signal } = deps;
   const now = deps.now || (() => Date.now());
+  const report = typeof deps.report === 'function' ? deps.report : () => {};
   try {
+    throwIfAborted(signal);
+    report({ done: 0, total: SYNC_STEPS });
     if (!config || !config.url) throw new Error('未配置 WebDAV 同步 URL');
 
     const remote1 = await fetchSnapshot(config);
+    throwIfAborted(signal);
+    report({ done: 1, total: SYNC_STEPS });
     let merged = mergeSnapshotData(localData, _remoteDataOrThrow(remote1));
     let put = await pushSnapshot(
       config, _envelope(merged, now),
@@ -69,6 +78,7 @@ async function syncOnce(deps) {
     if (put && put.ok === false && put.conflict) {
       conflictRetried = true;
       const remote2 = await fetchSnapshot(config);
+      throwIfAborted(signal);
       merged = mergeSnapshotData(merged, _remoteDataOrThrow(remote2));
       // P2-4（2026-10-13 复审）：重拉之后必须**重新上锁**。
       // 旧实现这里传 {}，webdav.js 因 opts.etag 为空省略 If-Match ⇒ 无锁覆盖：
@@ -79,8 +89,12 @@ async function syncOnce(deps) {
         remote2.exists ? { etag: remote2.etag } : { ifNoneMatch: '*' });
     }
     if (!put || put.ok !== true) throw new Error('远端快照写入未成功，已放弃回写本地');
+    // 推送已完成，取消不再回写本地：合并是幂等的，下次同步会重新拿到同一份远端。
+    throwIfAborted(signal);
+    report({ done: 2, total: SYNC_STEPS });
 
     applyMerged(merged);
+    report({ done: 3, total: SYNC_STEPS });
     const out = {
       success: true,
       summary: {
@@ -92,6 +106,7 @@ async function syncOnce(deps) {
     if (conflictRetried) out.conflictRetried = true;
     return out;
   } catch (e) {
+    if (isAborted(signal)) throw e;
     return { success: false, error: e.message };
   }
 }

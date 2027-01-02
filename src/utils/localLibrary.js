@@ -5,6 +5,7 @@ const logger = require('./logger');
 const { toCoverThumb, isOversizedDataCover } = require('./coverThumb');
 // 格式表的唯一事实来源（扫描收录 vs 内核可解码的区分也在那里）
 const { AUDIO_EXTS } = require('../shared/audioFormats.mjs');
+const { throwIfAborted } = require('./abort');
 
 // music-metadata 把 ReplayGain 标签统一解成 { dB, ratio }（增益看 dB，峰值看 ratio）。
 // 解析失败时字段可能缺失 / 非法，一律当没有标签。
@@ -35,14 +36,17 @@ const META_CACHE_MAX = 2000;
  *
  * @param {string} dirPath - 起始目录
  * @param {(progress: {scanned: number, currentDir: string, done?: boolean}) => void} [onProgress] - 进度回调（每 50 个文件触发一次；扫完时 done=true）
+ * @param {{ signal?: AbortSignal }} [opts] - signal 取消后立即中止遍历
  * @returns {Promise<string[]>} 音频文件绝对路径数组
  */
-async function scanDirectory(dirPath, onProgress) {
+async function scanDirectory(dirPath, onProgress, opts = {}) {
+  const signal = opts && opts.signal;
   const results = [];
   let scanned = 0;
   const seenReal = new Set();
 
   async function walk(dir) {
+    throwIfAborted(signal);
     let real;
     try {
       real = await fsp.realpath(dir);
@@ -61,6 +65,7 @@ async function scanDirectory(dirPath, onProgress) {
       return;
     }
     for (const entry of entries) {
+      throwIfAborted(signal);
       // 不跟随符号链接。Windows junction 在 Node 24 上也会报成 symbolic link。
       if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) continue;
       const fullPath = path.join(dir, entry.name);

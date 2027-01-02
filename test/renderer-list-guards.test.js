@@ -52,6 +52,37 @@ function flush() {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
 }
 
+// job 层推送事件（onJobProgress / onJobFinished）的假实现：与真主进程一样，
+// 先订阅、后 startJob，终态事件按 jobId 匹配到对应 store 的会话。
+const jobEvents = { progress: new Set(), finished: new Set() };
+handlers.onJobProgress = (cb) => {
+  jobEvents.progress.add(cb);
+  return () => jobEvents.progress.delete(cb);
+};
+handlers.onJobFinished = (cb) => {
+  jobEvents.finished.add(cb);
+  return () => jobEvents.finished.delete(cb);
+};
+
+function emitJobFinished(payload) {
+  for (const cb of [...jobEvents.finished]) cb(payload);
+}
+
+/** 扫描 job 的假 startJob：记录请求的目录，由用例手动推送终态 */
+function setupScanJobMock() {
+  const calls = [];
+  const jobs = [];
+  let id = 0;
+  handlers.startJob = (kind, params) => {
+    calls.push(params.dirPath);
+    const jobId = `scan-job-${++id}`;
+    jobs.push({ jobId, dir: params.dirPath });
+    return { jobId };
+  };
+  handlers.cancelJob = () => ({ ok: true });
+  return { calls, jobs };
+}
+
 function song(id, source = 'qq') {
   return { id, source, title: '歌' + id, artist: '人', album: '专', duration: 180000 };
 }
@@ -111,13 +142,15 @@ test('过期的下载历史不能覆盖较新的一页，也不能提前结束�
   assert.equal(downloads.history.loading, false);
 });
 
+function scanFinished(jobId, songs) {
+  emitJobFinished({
+    jobId, kind: 'library-scan', status: 'done', done: songs.length, total: songs.length,
+    error: null, result: { songs, count: songs.length, incremental: true },
+  });
+}
+
 test('扫描进行中再选目录：旧结果不写回，结束后扫用户最后选的目录', async () => {
-  const calls = [];
-  const pending = [];
-  handlers.scanLocalLibrary = (dir) => {
-    calls.push(dir);
-    return new Promise((resolve) => { pending.push(resolve); });
-  };
+  const { calls, jobs } = setupScanJobMock();
   const prefs = [];
   handlers.setPref = async (key, value) => { prefs.push([key, value]); return true; };
   handlers.selectDir = async () => 'D:/new';
@@ -128,6 +161,7 @@ test('扫描进行中再选目录：旧结果不写回，结束后扫用户最�
   const oldScan = scanLibrary('D:/old', true);
   await flush();
   assert.deepEqual(calls, ['D:/old']);
+  assert.equal(jobs.length, 1);
 
   const choosing = chooseDirectory();
   await flush();
@@ -135,14 +169,14 @@ test('扫描进行中再选目录：旧结果不写回，结束后扫用户最�
   assert.deepEqual(prefs.at(-1), ['localDirPath', 'D:/new']);
   assert.deepEqual(calls, ['D:/old']);
 
-  pending[0]({ songs: [{ title: 'old', filePath: 'o' }] });
+  scanFinished(jobs[0].jobId, [{ title: 'old', filePath: 'o' }]);
   await oldScan;
   await flush();
   assert.equal(library.dirPath, 'D:/new');
   assert.notEqual(library.songs[0] && library.songs[0].title, 'old');
   assert.deepEqual(calls, ['D:/old', 'D:/new']);
 
-  pending[1]({ songs: [{ title: 'new', filePath: 'n' }] });
+  scanFinished(jobs[1].jobId, [{ title: 'new', filePath: 'n' }]);
   await choosing;
   assert.equal(library.dirPath, 'D:/new');
   assert.equal(library.songs[0].title, 'new');
@@ -150,12 +184,7 @@ test('扫描进行中再选目录：旧结果不写回，结束后扫用户最�
 });
 
 test('排队中的中间目录不打进主进程，只扫最后一次', async () => {
-  const calls = [];
-  const pending = [];
-  handlers.scanLocalLibrary = (dir) => {
-    calls.push(dir);
-    return new Promise((resolve) => { pending.push(resolve); });
-  };
+  const { calls, jobs } = setupScanJobMock();
   library.dirPath = '';
   library.songs = [];
   const a = scanLibrary('D:/A', true);
@@ -164,7 +193,7 @@ test('排队中的中间目录不打进主进程，只扫最后一次', async ()
   await flush();
   // 还没打到主进程的前两次直接让路，只扫最后选的目录。
   assert.deepEqual(calls, ['D:/C']);
-  pending[0]({ songs: [{ title: 'C', filePath: 'c' }] });
+  scanFinished(jobs[0].jobId, [{ title: 'C', filePath: 'c' }]);
   await Promise.all([a, b, c]);
   assert.equal(library.dirPath, 'D:/C');
   assert.equal(library.songs[0].title, 'C');

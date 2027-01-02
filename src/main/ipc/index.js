@@ -46,7 +46,7 @@ function registerAllIpcHandlers(deps = {}) {
   const searchInfra = createSearchInfra();
   ipcSearch.register({ domain: searchDomain, infra: searchInfra });
   // 统一后台任务：job-start / job-cancel + job-progress / job-finished 推送
-  require('./jobs').register({
+  const jobManager = require('./jobs').register({
     logger,
     runners: {
       'probe-sources': ({ signal, report }) => searchDomain.probeSources({
@@ -55,6 +55,16 @@ function registerAllIpcHandlers(deps = {}) {
         signal,
         report,
       }),
+      'cloud-sync': async ({ signal, report }) => {
+        const result = await ipcCloudSync.runCloudSyncNow({ signal, report });
+        if (signal && signal.aborted) {
+          const err = new Error('任务已取消');
+          err.name = 'AbortError';
+          throw err;
+        }
+        if (result && result.success) return result;
+        throw new Error((result && result.error) || '同步失败');
+      },
     },
   });
   // M1.1-C：队列域能力在装配层一次性读取，handler 内不再 require context。
@@ -77,7 +87,10 @@ function registerAllIpcHandlers(deps = {}) {
   ipcPlaylist.register({ domain: playlistDomain, infra: playlistInfra });
   ipcCookie.register();
   // 曲库域：目录监听与投递通道显式注入（M2-T5 起不再经 context 中转）
-  ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
+  const libraryJobs = ipcLibrary.register({ port: { shell }, setLibraryWatchDir });
+  for (const [kind, run] of Object.entries((libraryJobs && libraryJobs.runners) || {})) {
+    jobManager.register(kind, run);
+  }
   require('./openFiles')({ openFiles });
   ipcPrefs.register();
   // 音源插件（内置源清单 + 用户音源导入/启停/删除）

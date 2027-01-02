@@ -2,6 +2,8 @@
  * stores/settings/webdav.ts —— WebDAV 云同步面板（R-05）
  */
 import { callSafe } from '../../core/bridge';
+import { startJobSession, jobErrorText } from '../../core/job';
+import type { JobSession } from '../../core/job';
 import { toast, errText } from '../../core/toast';
 import { t } from '../../core/i18n';
 import { settings } from './state';
@@ -57,41 +59,64 @@ export async function saveWebdav(): Promise<void> {
   }
 }
 
+function webdavErrorText(err: string): string {
+  const known: Record<string, string> = {
+    SECRET_STORAGE_UNAVAILABLE: t('settings.advanced.webdavSecretUnavailable'),
+    INSECURE_HTTP_NEEDS_GRANT: t('settings.advanced.webdavInsecureNeedsGrant'),
+    USER_DENIED_INSECURE_HTTP: t('settings.advanced.webdavInsecureDenied'),
+  };
+  return known[err] || t('settings.advanced.webdavSyncFailed', { msg: err || t('settings.advanced.webdavUnknownError') });
+}
+
+let syncSession: JobSession | null = null;
+
 /** 立即同步一次 WebDAV 快照；明文 HTTP 的非回环地址会由主进程弹原生确认框 */
 export async function syncWebdav(): Promise<void> {
   if (settings.webdavBusy) return;
   settings.webdavBusy = 'sync';
-  settings.webdavMsg = '';
-  try {
-    const r = await callSafe<{
-      success?: boolean;
-      error?: unknown;
-      summary?: { playlists?: unknown; templates?: unknown; historyTotal?: unknown };
-    } | null>('cloudSyncNow', [], null);
-    if (r && r.success === true) {
-      const sum = r.summary || {};
-      settings.webdavMsg = t('settings.advanced.webdavSynced', {
-        p: Number(sum.playlists) || 0,
-        t: Number(sum.templates) || 0,
-        h: Number(sum.historyTotal) || 0,
-      });
-      toast.success(settings.webdavMsg);
-      await loadWebdavConfig();
-    } else {
-      const err = String((r && r.error) || '');
-      const known: Record<string, string> = {
-        SECRET_STORAGE_UNAVAILABLE: t('settings.advanced.webdavSecretUnavailable'),
-        INSECURE_HTTP_NEEDS_GRANT: t('settings.advanced.webdavInsecureNeedsGrant'),
-        USER_DENIED_INSECURE_HTTP: t('settings.advanced.webdavInsecureDenied'),
-      };
-      settings.webdavMsg = known[err]
-        || t('settings.advanced.webdavSyncFailed', { msg: err || t('settings.advanced.webdavUnknownError') });
+  settings.webdavMsg = t('settings.advanced.webdavSyncing');
+  syncSession = null;
+  const session = await startJobSession('cloud-sync', {}, {
+    onProgress: (p) => {
+      settings.webdavMsg = p.total > 0
+        ? t('settings.advanced.webdavProgress', { done: p.done, total: p.total })
+        : t('settings.advanced.webdavSyncing');
+    },
+    onFinished: (p) => {
+      syncSession = null;
+      settings.webdavBusy = '';
+      if (p.status === 'cancelled') {
+        settings.webdavMsg = t('settings.advanced.webdavSyncCancelled');
+        toast.warn(settings.webdavMsg);
+      } else if (p.status === 'error') {
+        settings.webdavMsg = webdavErrorText(jobErrorText(p.error));
+        toast.error(settings.webdavMsg);
+      } else {
+        const view = (p.result && typeof p.result === 'object' ? p.result : {}) as {
+          summary?: { playlists?: unknown; templates?: unknown; historyTotal?: unknown };
+        };
+        const sum = view.summary || {};
+        settings.webdavMsg = t('settings.advanced.webdavSynced', {
+          p: Number(sum.playlists) || 0,
+          t: Number(sum.templates) || 0,
+          h: Number(sum.historyTotal) || 0,
+        });
+        toast.success(settings.webdavMsg);
+        void loadWebdavConfig();
+      }
+    },
+    onStartFailed: (err) => {
+      settings.webdavBusy = '';
+      const text = jobErrorText(err) || t('settings.advanced.webdavUnknownError');
+      settings.webdavMsg = t('settings.advanced.webdavSyncFailed', { msg: text });
       toast.error(settings.webdavMsg);
-    }
-  } catch (e) {
-    settings.webdavMsg = errText(e);
-    toast.error(settings.webdavMsg);
-  } finally {
-    settings.webdavBusy = '';
-  }
+    },
+  });
+  if (settings.webdavBusy) syncSession = session;
+}
+
+/** 取消正在进行的同步（job 层收到信号后不再推远端、不回写本地） */
+export async function cancelWebdavSync(): Promise<void> {
+  if (!syncSession) return;
+  await syncSession.cancel();
 }

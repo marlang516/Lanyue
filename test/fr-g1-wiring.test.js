@@ -35,7 +35,9 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
   const store = readSettingsStore();
   assert.match(store, /'cloudSyncConfigGet'/, 'store 未读 WebDAV 配置');
   assert.match(store, /'cloudSyncConfigSet'/, 'store 未保存 WebDAV 配置');
-  assert.match(store, /'cloudSyncNow'/, 'store 未触发立即同步');
+  assert.match(store, /startJobSession\(/, 'store 未通过统一 job 会话触发立即同步');
+  assert.match(store, /'cloud-sync'/, 'store 未请求 cloud-sync 任务');
+  assert.match(store, /cancelWebdavSync/, '同步进行中应提供取消入口');
   assert.match(store, /SECRET_STORAGE_UNAVAILABLE/, '密码安全存储不可用错误必须被识别并给用户可读文案');
   assert.match(store, /INSECURE_HTTP_NEEDS_GRANT|webdavInsecureNeedsGrant/, '明文 HTTP 需原生授权错误必须被识别');
   assert.match(store, /settings\.webdav\.passDraft/, '密码草稿字段必须存在（留空=保持原密码）');
@@ -45,6 +47,7 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
     'settings.advanced.webdavTitle',
     'saveWebdav',
     'syncWebdav',
+    'cancelWebdavSync',
     'v-model="settings.webdav.url"',
     'v-model="settings.webdav.user"',
     'v-model="settings.webdav.passDraft"',
@@ -59,10 +62,13 @@ test('R-05：WebDAV 面板接线（契约通道 + 设置 store + 高级页表单
 
 test('R-06：源可用性实测入口（按钮 → job 化 probe-sources → 逐源结果展示 + 取消）', () => {
   const store = readSettingsStore();
-  assert.match(store, /'startJob'/, 'settings store 未通过 job 层启动探测');
+  const jobCore = read('src/renderer/app/core/job.ts');
+  assert.match(store, /startJobSession\(/, 'settings store 未通过统一 job 会话启动探测');
   assert.match(store, /'probe-sources'/, 'settings store 未请求 probe-sources 任务');
-  assert.match(store, /'cancelJob'/, 'settings store 缺少取消任务入口');
-  assert.match(store, /onJobProgress|onJobFinished/, 'settings store 未订阅 job 进度/终态事件');
+  assert.match(jobCore, /'startJob'/, 'job 会话未调用 job-start');
+  assert.match(jobCore, /'cancelJob'/, 'job 会话缺少取消任务入口');
+  assert.match(jobCore, /onJobProgress/, 'job 会话未订阅进度事件');
+  assert.match(jobCore, /onJobFinished/, 'job 会话未订阅终态事件');
   assert.match(store, /runSourceProbe/);
   assert.match(store, /cancelSourceProbe/);
   const view = read('src/renderer/app/views/SettingsView.vue');

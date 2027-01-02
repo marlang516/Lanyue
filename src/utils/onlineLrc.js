@@ -13,10 +13,14 @@
  *   5. 超时控制：单次 10s 超时
  *   6. 副作用：拉到后写 sidecar `.lrc`（UTF-8 + BOM 兼容 Windows 旧播放器）
  *   7. 事件推送：通过回调通知 renderer（`local-lrc-fetched` 事件）
+ *
+ * fetchOnlineLrc(filePath, deps, { signal }) 是同一套拉取逻辑的 await 版本，
+ * 供批量歌词 job 顺序执行（可进度、可取消）；signal 取消后不写 sidecar。
  */
 
 const fs = require('fs');
 const { sidecarPathFor } = require('./relinkRefs');
+const { isAborted } = require('./abort');
 
 const ONLINE_LRC_TTL_MS = 30 * 60 * 1000;     // 失败结果缓存 30 分钟
 const ONLINE_LRC_TIMEOUT_MS = 10 * 1000;       // 单次拉取超时
@@ -57,50 +61,93 @@ function _drain() {
   }
 }
 
+/** 单次拉取加超时与取消竞速：超时/取消都解析为空串，取消时立刻收尾 */
+function lyricTextWithTimeout(promise, signal) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      settle(value);
+    };
+    const onAbort = () => finish(resolve, '');
+    const timer = setTimeout(() => finish(resolve, ''), ONLINE_LRC_TIMEOUT_MS);
+    if (signal) {
+      if (signal.aborted) { finish(resolve, ''); return; }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    Promise.resolve(promise).then(
+      (r) => finish(resolve, r && r.lrc ? r.lrc : ''),
+      (e) => finish(reject, e),
+    );
+  });
+}
+
+/**
+ * 拉取一首本地歌曲的在线歌词并写 sidecar。
+ * @param {string} filePath
+ * @param {{ readAudioMetadata?: Function, getLyrics?: Function }} [deps]
+ * @param {{ signal?: AbortSignal }} [opts]
+ * @returns {Promise<{ title: string, artist: string, lrc: string }>}
+ */
+async function fetchLyricText(filePath, deps = {}, opts = {}) {
+  const signal = opts && opts.signal;
+  const readMeta = deps.readAudioMetadata || (require('./localLibrary').readAudioMetadata);
+  const getLrc = deps.getLyrics || (require('../api/music').getLyrics);
+
+  const meta = await readMeta(filePath);
+  const title = (meta && meta.title) || '';
+  const artist = (meta && meta.artist) || '';
+  if (!title || isAborted(signal)) return { title, artist, lrc: '' };
+
+  const lrc = await lyricTextWithTimeout(getLrc(null, 'netease', title, artist), signal);
+  if (!lrc || !lrc.trim() || isAborted(signal)) return { title, artist, lrc: '' };
+
+  // 写 sidecar .lrc 文件（UTF-8 + BOM 兼容 Windows 旧播放器）；写失败不致命
+  try {
+    const lrcPath = sidecarPathFor(filePath);
+    const bom = Buffer.from([0xEF, 0xBB, 0xBF]);
+    const body = Buffer.from(lrc, 'utf8');
+    await fs.promises.writeFile(lrcPath, Buffer.concat([bom, body]));
+  } catch (_e) { /* 写文件失败不致命，UI 至少能立即用 */ }
+  return { title, artist, lrc };
+}
+
+/**
+ * 立即拉取并等待完成（批量歌词 job 用）。
+ * @param {string} filePath
+ * @param {{ readAudioMetadata?: Function, getLyrics?: Function }} [deps]
+ * @param {{ signal?: AbortSignal }} [opts]
+ */
+async function fetchOnlineLrc(filePath, deps = {}, opts = {}) {
+  const res = await fetchLyricText(filePath, deps, opts);
+  return { title: res.title, artist: res.artist, lrc: res.lrc };
+}
+
 async function _run({ filePath, deps }) {
   _running++;
   try {
-    // 1) 解析元数据拿 title/artist（依赖注入便于测试）
-    const readMeta = deps.readAudioMetadata || (require('./localLibrary').readAudioMetadata);
-    const getLrc = deps.getLyrics || (require('../api/music').getLyrics);
-
-    let title = '', artist = '';
+    let res;
     try {
-      const meta = await readMeta(filePath);
-      title = (meta && meta.title) || '';
-      artist = (meta && meta.artist) || '';
+      res = await fetchLyricText(filePath, deps);
     } catch (e) {
       // 修复 B18：文件已删 / 读失败 → 同样标记 done，避免反复尝试
       _done.set(filePath, Date.now());
       throw e;
     }
 
-    if (!title) {
+    if (!res.title) {
       // 没标题放弃（如纯数字命名的 .mp3）
       _done.set(filePath, Date.now());
       return;
     }
 
-    // 2) 调网易云拉歌词（带搜索兜底），加 10s 硬超时
-    const lrc = await Promise.race([
-      getLrc(null, 'netease', title, artist).then(r => r && r.lrc ? r.lrc : ''),
-      new Promise(resolve => setTimeout(() => resolve(''), ONLINE_LRC_TIMEOUT_MS)),
-    ]);
-
-    if (lrc && lrc.trim()) {
-      // 3) 写 sidecar .lrc 文件（UTF-8 + BOM 兼容 Windows 旧播放器）
-      try {
-        const lrcPath = sidecarPathFor(filePath);
-        const bom = Buffer.from([0xEF, 0xBB, 0xBF]);
-        const body = Buffer.from(lrc, 'utf8');
-        await fs.promises.writeFile(lrcPath, Buffer.concat([bom, body]));
-      } catch (_e) {
-        // 写文件失败不致命，UI 至少能立即用
-      }
-
-      // 4) 通知 renderer（成功）
+    if (res.lrc && res.lrc.trim()) {
+      // 通知 renderer（成功）
       if (_notify) {
-        try { _notify({ filePath, lrc, source: 'fetched' }); } catch (_e) { /* 回调失败忽略 */ }
+        try { _notify({ filePath, lrc: res.lrc, source: 'fetched' }); } catch (_e) { /* 回调失败忽略 */ }
       }
     } else {
       // 拉到空：30 分钟内不再尝试
@@ -137,6 +184,7 @@ function _reset() {
 
 module.exports = {
   scheduleOnlineLrcFetch,
+  fetchOnlineLrc,
   setOnlineLrcNotifier,
   _reset,
   ONLINE_LRC_TTL_MS,

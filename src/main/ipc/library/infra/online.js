@@ -5,11 +5,12 @@
  */
 
 const { fetchOnlineCover } = require('../../../../utils/onlineCover');
-const { scheduleOnlineLrcFetch } = require('../../../../utils/onlineLrc');
+const { scheduleOnlineLrcFetch, fetchOnlineLrc } = require('../../../../utils/onlineLrc');
 const api = require('../../../../api');
 
 module.exports = {
   fetchOnlineCover,
   scheduleOnlineLrcFetch,
+  fetchOnlineLrc,
   getLyrics: api.getLyrics,
 };

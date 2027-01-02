@@ -30,7 +30,7 @@ export {
 } from './updater';
 
 export {
-  loadWebdavConfig, saveWebdav, syncWebdav,
+  loadWebdavConfig, saveWebdav, syncWebdav, cancelWebdavSync,
 } from './webdav';
 
 export {

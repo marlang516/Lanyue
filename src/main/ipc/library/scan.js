@@ -5,17 +5,14 @@
  */
 
 const { handle } = require('../register');
-const { isValidPath, isInAllowedDir } = require('./sandbox');
 
 function register(deps) {
   const { scan } = deps;
 
   // 扫描本地目录（增量扫描：缓存索引 + 只处理变更文件）
+  // 参数沙箱与业务逻辑都在 domain 里：IPC 通道与 job runner 共用同一条实现。
   handle('scan-local-library', async (_, dirPath) => {
     try {
-      if (!isValidPath(dirPath)) return { error: '非法路径', songs: [] };
-      // C1: 未批准/未配置目录不可枚举（原实现可扫全盘任意目录）
-      if (!isInAllowedDir(dirPath)) return { error: '路径不可访问', songs: [] };
       return await scan.scanLocalLibrary(dirPath);
     } catch (e) {
       return { error: e.message, songs: [] };
