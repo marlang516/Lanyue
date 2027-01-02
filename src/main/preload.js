@@ -95,7 +95,7 @@ for (const [name, channel] of Object.entries(contract.events)) {
 
 contextBridge.exposeInMainWorld('musicAPI', _musicApiBase);
 
-// ── ipcRenderer 向后兼容（供 updater.js / settings.js 使用）────────
+// ── ipcRenderer 桥（src/renderer/app/core/bridge.ts 的 invoke 直连通道使用）────────
 contextBridge.exposeInMainWorld('ipcRenderer', {
   on(channel, callback) {
     if (!SAFE_CHANNELS_RECEIVE.has(channel)) return () => {};

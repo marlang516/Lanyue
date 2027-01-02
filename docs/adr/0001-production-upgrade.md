@@ -130,7 +130,7 @@
 | # | 动作 | 产出物 | 负责角色 | 截止 |
 |---|---|---|---|---|
 | 1 | 建立 ADR 模板与首个 ADR（本文） | `docs/adr/0001-production-upgrade.md` | 架构 | M0 第 1 周 |
-| 2 | 建立发布检查清单 | [`docs/RELEASE-CHECKLIST.md`](../RELEASE-CHECKLIST.md) | 质量/发布 | M0 第 1 周 |
+| 2 | 建立发布检查清单 | [`docs/archive/RELEASE-CHECKLIST.md`](../archive/RELEASE-CHECKLIST.md) | 质量/发布 | M0 第 1 周 |
 | 3 | 建立 CODEOWNERS 占位与真实账号替换 | [`.github/CODEOWNERS`](../../.github/CODEOWNERS) | 交付负责人 | M0 第 1 周 |
 | 4 | 治理全量测试挂起，固化超时与分片 | CI 配置 + 隔离目录 | 质量 | M0 第 2 周 |
 | 5 | 引入 TS 工具链，CI 加 `typecheck`（先 `src/shared`） | `tsconfig` + CI job | 架构/渲染 | M0 第 2 周 |

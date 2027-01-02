@@ -43,7 +43,7 @@
 
 ### 文档（面向用户与贡献者）
 - **来源证明本地复核记录**（`docs/RELEASING.md`）：补入 `v1.2.2-beta.1` 的 `gh attestation verify` 实测记录（产物 SHA256、签名 workflow、来源 ref 与 commit、否定对照），并记下下载限速与「静默输出不等于失败」两个操作坑。
-- **成熟度矩阵复评**（`docs/process/MATURITY-REVIEW-2026-12-28.md`）：按 PRD 10 维逐维证据化复评并登记台账，如实判为 M4 7/10、M3 3/10，五块短板中「数据迁移」仍 M3 ⇒ G-P3 判据 4 为 BLOCKED（已复评但未达标），附补齐路线；守卫测试钉住台账与文档一致。
+- **成熟度矩阵复评**（`docs/archive/process/MATURITY-REVIEW-2026-12-28.md`）：按 PRD 10 维逐维证据化复评并登记台账，如实判为 M4 7/10、M3 3/10，五块短板中「数据迁移」仍 M3 ⇒ G-P3 判据 4 为 BLOCKED（已复评但未达标），附补齐路线；守卫测试钉住台账与文档一致。
 - **G-P3 发布就绪判据与发版前巡检**（`docs/RELEASING.md`）：新增 `npm run ops:readiness`，用真实 GitHub 数据核算 beta 灰度 ≥48h / 无 P0·P1 / 无回滚、近 30 次 CI flaky 洗绿率 <5%、quarantine 巡检与连续 2 版/成熟度复评登记；每日巡检工作流留报告，未达标一律 fail-closed 不虚报。
 - **发版灰度与回滚 SOP**（`docs/RELEASING.md`）：新功能先发 `X.Y.Z-beta.N`（GitHub pre-release，仅 beta 开关用户收到）→ 灰度观察 ≥48h 无 P0/P1 → 同代码晋升 `X.Y.Z`；P0 崩溃/数据损坏 hotfix SLA ≤24h；紧急撤回写明 electron-updater 不支持远程卸载/回滚，回滚路径为发布 `X.Y.(Z+1)` 回滚版或引导手动安装上一稳定版。
 - **新增用户手册**（`docs/user/`）：安装与 SmartScreen、账号与音质、搜不到/播不了自查、数据位置与备份迁移；README 文档表已加入口。
@@ -515,4 +515,4 @@
   内置播放器（EQ / 桌面歌词 / Media Session）、用户歌单与收藏、订阅更新追踪、
   GitHub Releases 自动更新。
 
-完整的质量演进记录见 `docs/CODE_REVIEW_2026-10-13.md` 及其引用的两份历史复审报告。
+完整的质量演进记录见 `docs/archive/CODE_REVIEW_2026-10-13.md` 及其引用的两份历史复审报告。

@@ -150,7 +150,7 @@ Lanyue/
 | [更新日志](CHANGELOG.md) | 用户可感知的变化 |
 | [发版手册](docs/RELEASING.md) | 要发一个版本时（节奏、tag、打包、跨平台边界） |
 | [平台接入](docs/architecture/ADD-A-PLATFORM.md) · [插件契约](docs/architecture/platform-plugin-v3.md) | 接入新平台或修改插件接口 |
-| [代码复审](docs/CODE_REVIEW_2026-10-13.md) | 历史复审结论与修复对账（另见 2026-09-28 / 2026-09-17） |
+| [代码复审](docs/archive/CODE_REVIEW_2026-10-13.md) | 历史复审结论与修复对账（另见 2026-09-28 / 2026-09-17） |
 
 ## 声明
 

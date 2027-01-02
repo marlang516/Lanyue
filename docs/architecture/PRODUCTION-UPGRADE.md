@@ -262,7 +262,7 @@ release：
 - 验收：CI ≤ 10 分钟；typecheck 覆盖 `src/shared` 8/8；测试全量在 CI 稳定
 
 > **M0 实况（2026-11-07）**：**已验收通过（第四次验收 VERDICT: PASS）**。代码项：typecheck 覆盖 `src/shared` 全部 8 个文件（已验证）；CI Typecheck 已接入并本地实跑通过（远程 CI 首次 PR 待确认）；`LY_RENDERER_DIR` 仅允许 `dist/renderer` 与 `dist/renderer-legacy` 两个白名单目录（已验证）；test-stable 连续 3 次全量 exit 0（350/350、3549 用例；flaky 采用单文件重跑判绿）；沙箱 `sandbox: true`、权限允许列表仅 `fullscreen` + `clipboard-sanitized-write`、本地崩溃转储与 `[perf]` 日志已落地。文档口径已终同步（历史节显式标注为历史），asar 产物已按最新源码重打包并通过 18/18 冒烟。遗留项（CI 接入 test-stable、legacy 可加载性断言、行号漂移）移交 M1，均未写成已验证。
-> 状态、证据与修复项见 [`docs/process/M0-ACCEPTANCE.md`](../process/M0-ACCEPTANCE.md)。
+> 状态、证据与修复项见 [`docs/archive/process/M0-ACCEPTANCE.md`](../archive/process/M0-ACCEPTANCE.md)。
 
 ### M1 · 架构与类型（第 3–8 周）
 
