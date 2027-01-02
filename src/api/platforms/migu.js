@@ -248,6 +248,7 @@ module.exports = {
       'https://music.migu.cn',
     ],
   },
+  playReferer: 'https://music.migu.cn/',
   linkPatterns: [],
   policies: { order: 60, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },
 

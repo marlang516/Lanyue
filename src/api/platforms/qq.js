@@ -983,6 +983,18 @@ module.exports = {
   icon: '🎶',
   badge: { bg: 'rgba(255,204,0,.12)', fg: 'var(--c-warn)', border: 'rgba(255,204,0,.2)' },
   hosts: { origins: ['https://y.qq.com'] },
+  playReferer: 'https://y.qq.com/',
+  homeSections: [
+    { sec: 'qq.recommend', titleKey: 'home.section.recommend', kind: 'list', expand: 'playlist' },
+    { sec: 'qq.official', titleKey: 'home.section.official', kind: 'list', expand: 'playlist' },
+    { sec: 'qq.classic', titleKey: 'home.section.classic', kind: 'list', expand: 'playlist' },
+    { sec: 'qq.love', titleKey: 'home.section.love', kind: 'list', expand: 'playlist' },
+    { sec: 'qq.ktv', titleKey: 'home.section.ktv', kind: 'list', expand: 'playlist' },
+    { sec: 'qq.top', titleKey: 'home.subtab.hot', kind: 'list' },
+    { sec: 'qq.new', titleKey: 'home.section.mainlandNew', kind: 'list' },
+    // 热门电台只有台站列表，没有把一台电台收成歌曲的现成接口，发现页不放它。
+    { sec: 'qq.singers', titleKey: 'home.section.hotSingers', kind: 'list', expand: 'singer' },
+  ],
   linkPatterns: [
     // 单曲新版路由：/n/ryqq/songDetail/MID（mid 是 14 位字母数字）
     { type: 'song', re: /y\.qq\.com\/n\/ryqq\/(?:songDetail|player)\/([A-Za-z0-9]{10,18})(?:[?/]|$)/, extract: m => m[1] },

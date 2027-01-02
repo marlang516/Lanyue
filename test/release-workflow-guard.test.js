@@ -35,7 +35,8 @@ test('草稿闸门仍在：draft 必须是 true（人工确认后才 Publish）'
 });
 
 test('发版侧的漏洞审计不接受「没扫过就发」：退出码 2 必须失败', () => {
-  const auditStep = YML.slice(YML.indexOf('依赖漏洞审计'), YML.indexOf('Dead deps check'));
+  const ACTION = fs.readFileSync(path.join(ROOT, '.github', 'actions', 'quality-checks', 'action.yml'), 'utf8');
+  const auditStep = ACTION.slice(ACTION.indexOf('依赖漏洞审计'), ACTION.indexOf('Dead deps check'));
   assert.match(auditStep, /if \[ "\$status" -eq 2 \]/, '缺少对 AUDIT_UNVERIFIED（退出码 2）的显式分支');
-  assert.match(auditStep, /exit 2/, '退出码 2 必须以失败结束，而不是警告放行');
+  assert.match(auditStep, /AUDIT_MODE" = "fail"[\s\S]*exit 2/, '退出码 2 必须在发版模式（fail）下以失败结束，而不是警告放行');
 });

@@ -9,6 +9,16 @@
  * 帧长与 lyricMotion 的 STAGE_FULL_FRAME_MS / STAGE_PROJECTED_FRAME_MS 对齐。
  */
 
+import { clamp01 } from './num.js';
+import {
+  asOverlaySurface,
+  createFrameLoop,
+  hiddenOverlayPlan,
+  resolveFrameHost,
+  shouldPaintCheapFrame,
+} from './frameLoop.js';
+import { backingContext, clearBacking } from './canvas2d.js';
+
 /** @type {string} */
 export const SPECTRUM_ATMOSPHERE_PREF_KEY = 'spectrumAtmosphere';
 
@@ -47,43 +57,6 @@ const CREAM = 'rgb(255, 248, 236)';
  */
 
 /**
- * @param {number} value
- * @returns {number}
- */
-function clamp01(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n >= 1) return 1;
-  return n;
-}
-
-/**
- * @param {unknown} surface
- * @returns {SpectrumSurface}
- */
-function asSurface(surface) {
-  if (surface === 'desktop' || surface === 'fullscreen') return surface;
-  return 'main';
-}
-
-/**
- * @param {SpectrumSurface} surface
- * @returns {SpectrumPlan}
- */
-function hiddenPlan(surface) {
-  return {
-    visible: false,
-    tier: 'off',
-    count: 0,
-    frameMs: 0,
-    blocksPointer: false,
-    obstructsLyrics: false,
-    animate: false,
-    surface,
-  };
-}
-
-/**
  * 只有「开关开着，并且这首正在出声」才画。
  * 桌面那一份还要舞台投射开着。投射时主窗口改便宜档。
  * 减弱动效不把这一层藏起来：柱直接落到新的一帧，不再做缓动。
@@ -98,9 +71,9 @@ function hiddenPlan(surface) {
  */
 export function spectrumAtmospherePlan(opts) {
   const o = opts || {};
-  const surface = asSurface(o.surface);
-  if (!o.enabled || !o.playing) return hiddenPlan(surface);
-  if (surface === 'desktop' && !o.projecting) return hiddenPlan(surface);
+  const surface = asOverlaySurface(o.surface);
+  if (!o.enabled || !o.playing) return hiddenOverlayPlan(surface);
+  if (surface === 'desktop' && !o.projecting) return hiddenOverlayPlan(surface);
   const cheap = surface !== 'desktop' && !!o.projecting;
   return {
     visible: true,
@@ -242,14 +215,7 @@ export function paintSpectrumAtmosphere(ctx, bands, width, height) {
  * @returns {boolean}
  */
 export function shouldPaintSpectrum(lastPaintMs, nowMs, plan) {
-  if (!plan || !plan.visible) return false;
-  if (plan.tier !== 'cheap') return true;
-  const frame = plan.frameMs > 0 ? plan.frameMs : CHEAP_FRAME_MS;
-  const now = Number(nowMs);
-  const last = Number(lastPaintMs);
-  if (!Number.isFinite(now)) return false;
-  if (!Number.isFinite(last) || last < 0) return true;
-  return now - last >= frame;
+  return shouldPaintCheapFrame(lastPaintMs, nowMs, plan, CHEAP_FRAME_MS);
 }
 
 /**
@@ -335,14 +301,8 @@ export function paintSpectrumCanvas(canvas, bands) {
   if (!canvas || typeof canvas.getContext !== 'function') return -1;
   const box = spectrumCssBox(canvas);
   if (!box) return -1;
-  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-  const w = Math.floor(box.w * dpr);
-  const h = Math.floor(box.h * dpr);
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  const ctx = backingContext(canvas, box.w, box.h);
   if (!ctx) return -1;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return paintSpectrumAtmosphere(ctx, bands, box.w, box.h);
 }
 
@@ -364,14 +324,7 @@ export function paintSpectrumCanvas(canvas, bands) {
  */
 export function scheduleSpectrumFrame(plan, onFrame, host) {
   const h = host || {};
-  const requestFrame = h.requestFrame
-    || ((cb) => requestAnimationFrame(cb));
-  const cancelFrame = h.cancelFrame
-    || ((id) => cancelAnimationFrame(id));
-  const later = h.timeout
-    || ((cb, ms) => setTimeout(cb, ms));
-  const clearLater = h.clearTimer
-    || ((id) => clearTimeout(id));
+  const { requestFrame, cancelFrame, later, clearLater } = resolveFrameHost(h);
   const nowFn = h.now
     || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const hidden = typeof h.hidden === 'function'
@@ -418,17 +371,6 @@ export function scheduleSpectrumFrame(plan, onFrame, host) {
 }
 
 /**
- * @param {HTMLCanvasElement | null | undefined} canvas
- */
-function clearNode(canvas) {
-  if (!canvas || typeof canvas.getContext !== 'function') return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width || 0, canvas.height || 0);
-}
-
-/**
  * 桌面窗自己的循环。柱来自上一帧抽样，不在这扇窗里读音频。
  * @param {HTMLCanvasElement | null | undefined} canvas
  * @param {{
@@ -440,58 +382,20 @@ function clearNode(canvas) {
  * @returns {{ apply: (data: { spectrumAtmosphere?: boolean, stage?: boolean, playing?: boolean, spectrum?: number[] } | null | undefined) => SpectrumPlan, destroy: () => void }}
  */
 export function mountDesktopSpectrum(canvas, host) {
-  /** @type {(cb: (now: number) => void) => number} */
-  const requestFrame = host && host.requestFrame
-    ? host.requestFrame
-    : (cb) => requestAnimationFrame(cb);
-  /** @type {(id: number) => void} */
-  const cancelFrame = host && host.cancelFrame
-    ? host.cancelFrame
-    : (id) => cancelAnimationFrame(id);
-  /** @type {(cb: () => void, ms: number) => number} */
-  const later = host && host.timeout
-    ? host.timeout
-    : (cb, ms) => window.setTimeout(cb, ms);
-  /** @type {(id: number) => void} */
-  const clearLater = host && host.clearTimer
-    ? host.clearTimer
-    : (id) => window.clearTimeout(id);
-
   let frameState = foldSpectrumFrame(null, null);
   /** @type {number[]} */
   let shown = [];
   let last = -1;
-  let raf = 0;
-  let timer = 0;
-  let alive = true;
 
-  function stop() {
-    if (raf) cancelFrame(raf);
-    raf = 0;
-    if (timer) clearLater(timer);
-    timer = 0;
-  }
-
-  /**
-   * @param {number} now
-   */
-  function frame(now) {
-    raf = 0;
-    if (!alive || !frameState.plan.visible) return;
+  const loop = createFrameLoop(host, (now) => {
+    if (!frameState.plan.visible) return null;
     if (shouldPaintSpectrum(last, now, frameState.plan)) {
       last = now;
       shown = followBands(shown, frameState.bands, frameState.plan.animate ? 0.42 : 1);
       paintSpectrumCanvas(canvas, shown);
     }
-    if (frameState.plan.tier === 'cheap') {
-      timer = later(() => {
-        timer = 0;
-        if (alive) raf = requestFrame(frame);
-      }, frameState.plan.frameMs);
-      return;
-    }
-    raf = requestFrame(frame);
-  }
+    return frameState.plan.tier === 'cheap' ? frameState.plan.frameMs : 0;
+  });
 
   /**
    * @param {{ spectrumAtmosphere?: boolean, stage?: boolean, playing?: boolean, spectrum?: number[] } | null | undefined} data
@@ -505,22 +409,17 @@ export function mountDesktopSpectrum(canvas, host) {
       canvas.setAttribute('data-spectrum-atmosphere', plan.visible ? plan.tier : 'off');
     }
     if (!plan.visible) {
-      stop();
+      loop.stop();
       shown = [];
-      clearNode(canvas);
+      clearBacking(canvas);
       return plan;
     }
     // 抽样到了就画。动画帧只负责两笔之间的平滑；帧不来也不能停在 300×150。
     shown = followBands(shown, frameState.bands, plan.animate ? 0.42 : 1);
     paintSpectrumCanvas(canvas, shown);
-    if (!raf && !timer) raf = requestFrame(frame);
+    loop.start();
     return plan;
   }
 
-  function destroy() {
-    alive = false;
-    stop();
-  }
-
-  return { apply, destroy };
+  return { apply, destroy: () => loop.dispose() };
 }

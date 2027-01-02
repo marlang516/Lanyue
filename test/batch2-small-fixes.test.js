@@ -18,7 +18,7 @@ test('本地曲库筛选按 kbps 比较码率（主进程给的是 bps）', () =
   assert.doesNotMatch(src, /Number\(s\.bitrate\) >= 900/);
   assert.doesNotMatch(src, /Number\(s\.bitrate\) >= 320/);
   // 列表显示仍按 bps 除 1000，单位口径一致
-  assert.match(read('src/renderer/app/components/data/LocalSongTable.vue'), /s\.bitrate \/ 1000/);
+  assert.match(read('src/renderer/app/components/data/SongTable.vue'), /s\.bitrate \/ 1000/);
 });
 
 test('下载进度迟到：完成 / 失败的任务不被改回下载中', () => {

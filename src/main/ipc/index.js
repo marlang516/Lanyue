@@ -71,6 +71,8 @@ function registerAllIpcHandlers(deps = {}) {
   require('./sourcePlugins').register();
   // 听歌记录（Last.fm / ListenBrainz）：凭证与出网都留在主进程
   require('./scrobble').register();
+  // 渲染层未捕获错误：主进程落日志（崩溃归口与 crash.js / rejectionGuard.js 一致）
+  require('./rendererLog').register({ logger });
   ipcCheckLocal.register();
   ipcHistory.register();
   // 默认下载目录的解析留在组装根：downloadTemplates 不再 require('electron')

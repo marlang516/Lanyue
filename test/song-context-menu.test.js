@@ -9,58 +9,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { register } from 'node:module';
+import { registerEsmHook } from './helpers/esmHook.mjs';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
-const HOOK = `
-export async function resolve(specifier, context, nextResolve) {
-  if (specifier.endsWith('.json')) {
-    const r = await nextResolve(specifier, context);
-    return { ...r, format: 'module', shortCircuit: true };
-  }
-  const bare = specifier.startsWith('.') && !/\\.(?:js|mjs|cjs|ts|json|node)$/.test(specifier);
-  if (!bare) return nextResolve(specifier, context);
-  let lastErr;
-  for (const ext of ['.ts', '.js', '.mjs']) {
-    try { return await nextResolve(specifier + ext, context); } catch (e) { lastErr = e; }
-  }
-  throw lastErr;
-}
-export async function load(url, context, nextLoad) {
-  if (url.endsWith('.json')) {
-    const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
-    const text = await readFile(fileURLToPath(url), 'utf8');
-    return { format: 'module', shortCircuit: true, source: 'export default ' + text + ';' };
-  }
-  return nextLoad(url, context);
-}
-`;
-register('data:text/javascript,' + encodeURIComponent(HOOK), { parentURL: import.meta.url });
+registerEsmHook(import.meta.url);
 
 const g = globalThis;
 g.window = g;
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 180;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.preload = '';
-    this.readyState = 0;
-    this.error = null;
-    this.ended = false;
-  }
-  addEventListener() {}
-  removeEventListener() {}
-  play() { this.paused = false; return Promise.resolve(); }
-  pause() { this.paused = true; }
-  load() {}
-  removeAttribute(name) { if (name === 'src') this.src = ''; }
-}
+const FakeAudio = createFakeAudio({ events: false, countPlays: false, setsReadyOnPlay: false, loadResetsReady: false });
 g.Audio = FakeAudio;
 
 const savedQueues = [];
@@ -287,11 +244,11 @@ test('五类歌曲行入口都接了全局菜单，菜单本体挂载在 AppShel
 
   assert.match(table, /e\.target\.closest\('button, input, a, select, textarea'\)/);
 
-  const local = read('src/renderer/app/components/data/LocalSongTable.vue');
-  assert.match(local, /@contextmenu\.prevent="openRowMenu/);
-  assert.match(local, /openSongMenu\(/);
-  assert.match(local, /local: true/);
-  assert.match(local, /e\.target\.closest\('button, input, a, select, textarea'\)/);
+  // 本地曲库表已并入 SongTable 的 local 模式：同一个全局菜单，但必须带 local: true
+  // （本地条目没有在线源 id，菜单据此去掉收藏/加入歌单/下载）
+  assert.match(table, /song: s, local: true/);
+  assert.match(table, /emit\('open', s\)/);
+  assert.match(table, /emit\('delete', s\)/);
 
   const discover = read('src/renderer/app/components/data/DiscoverRankList.vue');
   assert.match(discover, /@contextmenu\.prevent="openMenu\(\$event, first, 0\)"/);

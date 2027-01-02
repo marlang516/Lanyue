@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { nextTick } from 'vue';
+import { createFakeAudio } from './helpers/fakeAudio.js';
 
 register(new URL('./esm-ts-resolve.mjs', import.meta.url).href, {
   parentURL: import.meta.url,
@@ -33,43 +34,7 @@ g.MediaMetadata = class MediaMetadata {
   constructor(init) { Object.assign(this, init); }
 };
 
-class FakeAudio {
-  constructor() {
-    this.src = '';
-    this.currentTime = 0;
-    this.duration = 0;
-    this.volume = 1;
-    this.muted = false;
-    this.playbackRate = 1;
-    this.paused = true;
-    this.preload = '';
-    this.error = null;
-    this.listeners = new Map();
-  }
-
-  addEventListener(type, fn) {
-    const list = this.listeners.get(type) || [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener() {}
-
-  play() {
-    this.paused = false;
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-  }
-
-  load() {}
-
-  removeAttribute(name) {
-    if (name === 'src') this.src = '';
-  }
-}
+const FakeAudio = createFakeAudio({ duration: 0, events: false, countPlays: false, setsReadyOnPlay: false, loadResetsReady: false });
 
 g.Audio = FakeAudio;
 

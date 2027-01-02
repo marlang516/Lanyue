@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { player } from '../../stores/player';
 import { lyrics } from '../../stores/lyrics';
 import { activeLineIndex, lyricDisplaySeconds } from '../../core/lyricMotion.js';
+import { backingContext } from '../../core/canvas2d.js';
+import { createFrameLoop } from '../../core/frameLoop.js';
 import {
   coverDustPlan,
   coverRhythm,
@@ -21,10 +23,7 @@ const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 const reduced = ref(motionMq.matches);
 
 let field = createCoverDust(0, props.surface === 'fullscreen' ? 5 : 3);
-let raf = 0;
-let wait = 0;
 let last = -1;
-let alive = true;
 let accent = 0;
 let lastLine = -2;
 
@@ -64,15 +63,8 @@ function draw(rhythm: number): void {
   if (!el) return;
   const cssW = el.clientWidth;
   const cssH = el.clientHeight;
-  if (cssW < 2 || cssH < 2) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.floor(cssW * dpr);
-  const h = Math.floor(cssH * dpr);
-  if (el.width !== w) el.width = w;
-  if (el.height !== h) el.height = h;
-  const ctx = el.getContext('2d');
+  const ctx = backingContext(el, cssW, cssH);
   if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   paintCoverDust(ctx, field, cssW, cssH, rhythm);
 }
 
@@ -82,32 +74,9 @@ function draw(rhythm: number): void {
  *   · 窗口不可见 —— 后台窗口不该烧 CPU
  * 其余情况一律停帧，靠 watch 把状态变化接回来。
  */
-function stopLoop(): void {
-  if (raf) {
-    cancelAnimationFrame(raf);
-    raf = 0;
-  }
-  if (wait) {
-    window.clearTimeout(wait);
-    wait = 0;
-  }
-}
-
-function startLoop(): void {
-  if (!alive || raf || wait) return;
-  if (document.visibilityState === 'hidden') return;
-  if (!planNow().visible) return;
-  raf = requestAnimationFrame(loop);
-}
-
-function loop(now: number): void {
-  raf = 0;
-  if (!alive) return;
+const loop = createFrameLoop(null, (now) => {
   const plan = planNow();
-  if (!plan.visible) {
-    stopLoop();
-    return;
-  }
+  if (!plan.visible) return null;
   if (field.motes.length !== plan.count) {
     field = createCoverDust(plan.count, props.surface === 'fullscreen' ? 5 : 3);
   }
@@ -118,19 +87,19 @@ function loop(now: number): void {
     stepCoverDust(field, now, rhythm, dt, plan.animate);
     draw(rhythm);
   }
-  if (plan.tier === 'cheap') {
-    wait = window.setTimeout(() => {
-      wait = 0;
-      if (alive) raf = requestAnimationFrame(loop);
-    }, plan.frameMs || 200);
-    return;
-  }
-  raf = requestAnimationFrame(loop);
+  return plan.tier === 'cheap' ? plan.frameMs || 200 : 0;
+});
+
+function startLoop(): void {
+  if (loop.running()) return;
+  if (document.visibilityState === 'hidden') return;
+  if (!planNow().visible) return;
+  loop.start();
 }
 
 function onVisibility(): void {
   if (document.visibilityState === 'hidden') {
-    stopLoop();
+    loop.stop();
     return;
   }
   startLoop();
@@ -147,13 +116,12 @@ watch(
   [() => player.coverParticles, () => player.desktopStage, reduced, () => props.surface],
   () => {
     if (planNow().visible) startLoop();
-    else stopLoop();
+    else loop.stop();
   },
 );
 
 onBeforeUnmount(() => {
-  alive = false;
-  stopLoop();
+  loop.dispose();
   document.removeEventListener('visibilitychange', onVisibility);
   motionMq.removeEventListener('change', onMotion);
 });

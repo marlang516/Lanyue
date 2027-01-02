@@ -53,6 +53,8 @@ const {
   encodeKugouId,
   decodeKugouId,
   kugouRankItemToSong,
+  kugouSongFromApi,
+  kugouAlbumFromApi,
   kugouNormalizeCover,
   KUGOU_RANK_PAGE_SIZE,
 } = kugou._internal;
@@ -662,4 +664,119 @@ test('getUrl: 降级链 lossless→hq→standard 全程 ext 跟随最终出流�
   const r = await kugou.getUrl(encodeKugouId('FILEHASH', 'SQHASH', 'HQHASH'), 'lossless');
   assert.ok(r.url, '降级链应最终拿到标准档直链');
   assert.strictEqual(r.ext, 'mp3', '降到标准档后 ext 必须是 mp3');
+});
+
+// ══════════════════════════════════════════════════════════
+// 9. 专辑/歌手歌曲与专辑映射器（去重后走 encodeKugouId + asSong）
+// ══════════════════════════════════════════════════════════
+
+/** 造一条 album/song 或 singer/song 接口的歌曲条目 */
+function apiSong(over = {}) {
+  return {
+    hash: 'FILEHASH0000000000000000000000000000',
+    sqhash: 'SQHASH0000000000000000000000000000000',
+    hqhash: 'HQHASH0000000000000000000000000000000',
+    filename: '周杰伦 - 晴天',
+    album_name: '叶惠美',
+    duration: 269,
+    imgurl: '',
+    ...over,
+  };
+}
+
+test('kugouSongFromApi: id 走 encodeKugouId（改分隔符不会漂移），字段走 asSong 收敛', () => {
+  const s = apiSong();
+  const song = kugouSongFromApi(s, s.filename);
+  assert.strictEqual(song.id, encodeKugouId(s.hash, s.sqhash, s.hqhash),
+    'id 必须由唯一入口编码，否则 decodeKugouId 按分隔符切开会静默取不到 hash');
+  assert.deepStrictEqual(decodeKugouId(song.id), {
+    fileHash: s.hash, sqHash: s.sqhash, hqHash: s.hqhash,
+  });
+  assert.strictEqual(song.title, '晴天');
+  assert.strictEqual(song.artist, '周杰伦');
+  assert.strictEqual(song.album, '叶惠美');
+  assert.strictEqual(song.duration, 269000, 'duration 必须由秒换算成毫秒');
+  assert.strictEqual(song.source, 'kugou');
+  assert.strictEqual(song.cover, `https://imgessl.kugou.com/stdmusic/FI/${s.hash}.jpg`);
+  for (const k of ['id', 'title', 'artist', 'album', 'cover', 'source']) {
+    assert.strictEqual(typeof song[k], 'string', `${k} 必须是字符串（asSong 契约）`);
+  }
+});
+
+test('kugouSongFromApi: 无分隔符的 filename 不硬切，歌手留空', () => {
+  const s = apiSong({ filename: '晴天' });
+  const song = kugouSongFromApi(s, s.filename);
+  assert.strictEqual(song.title, '晴天');
+  assert.strictEqual(song.artist, '');
+});
+
+test('kugouSongFromApi: 缺 sqhash/hqhash 时降级为空串（取流侧已有降级链）', () => {
+  const s = apiSong({ sqhash: undefined, hqhash: undefined });
+  const song = kugouSongFromApi(s, s.filename);
+  assert.strictEqual(song.id, encodeKugouId(s.hash, '', ''));
+});
+
+test('kugouGetAlbumSongs: 走同一映射器，filename 缺失时可回退 songname 切分', async () => {
+  resetStub(() => ({ data: { info: [apiSong({ filename: '', songname: '周杰伦 - 晴天' })] } }));
+  const out = await kugou.getAlbumSongs('123');
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].artist, '周杰伦');
+  assert.strictEqual(out[0].title, '晴天');
+  assert.strictEqual(out[0].id, encodeKugouId(
+    'FILEHASH0000000000000000000000000000',
+    'SQHASH0000000000000000000000000000000',
+    'HQHASH0000000000000000000000000000000',
+  ));
+});
+
+test('kugouGetSingerSongs: 走同一映射器并按 limit 切片', async () => {
+  resetStub(() => ({ data: { info: [apiSong(), apiSong({ filename: '周杰伦 - 七里香' })] } }));
+  const out = await kugou.getSingerSongs('456', 1);
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].title, '晴天');
+  assert.strictEqual(out[0].id, encodeKugouId(
+    'FILEHASH0000000000000000000000000000',
+    'SQHASH0000000000000000000000000000000',
+    'HQHASH0000000000000000000000000000000',
+  ));
+});
+
+test('kugouAlbumFromApi: 专辑字段映射（searchAlbum 与 getSingerAlbums 共用）', () => {
+  const a = {
+    albumid: 123456,
+    albumname: '叶惠美',
+    singername: '周杰伦',
+    imgurl: '',
+    songcount: 11,
+    publishtime: '2003-07-31 00:00:00',
+  };
+  assert.deepStrictEqual(kugouAlbumFromApi(a), {
+    id: '123456',
+    mid: '123456',
+    title: '叶惠美',
+    artist: '周杰伦',
+    cover: 'https://imgessl.kugou.com/album/12/123456.jpg',
+    songCount: 11,
+    publishTime: '2003-07-31',
+    source: 'kugou',
+  });
+});
+
+test('kugouSearchAlbum / kugouGetSingerAlbums 都用同一专辑映射器', async () => {
+  const raw = [{
+    albumid: 123456,
+    albumname: '叶惠美',
+    singername: '周杰伦',
+    songcount: 11,
+    publishtime: '2003-07-31 00:00:00',
+  }];
+  resetStub(() => ({ data: { info: raw, total: 1 } }));
+  const searched = await kugou.searchAlbum('周杰伦', 2);
+  assert.deepStrictEqual(searched.albums, raw.map(kugouAlbumFromApi));
+  assert.strictEqual(searched.page, 2);
+
+  resetStub(() => ({ data: { info: raw, total: 1 } }));
+  const singerAlbums = await kugou.getSingerAlbums('456', 3, 20);
+  assert.deepStrictEqual(singerAlbums.albums, raw.map(kugouAlbumFromApi));
+  assert.strictEqual(singerAlbums.page, 3);
 });

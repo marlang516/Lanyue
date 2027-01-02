@@ -19,6 +19,7 @@ const vm = require('vm');
 const { scanScript, validateManifest } = require('./validator');
 const { createHostApi } = require('./hostBridge');
 const { asSong } = require('../songShape');
+const { fail } = require('../../shared/errors');
 
 const LOAD_TIMEOUT_MS = 2000;
 const CALL_SYNC_TIMEOUT_MS = 8000;
@@ -238,9 +239,9 @@ function buildRuntimePlugin({ script, request, hostVersion = '0.0.0', logger = n
       const q = capStr(quality || 'standard', 16);
       const raw = cloneJson(await callScript('getUrl', sid, q));
       const obj = typeof raw === 'string' ? { url: raw } : raw;
-      if (!obj || typeof obj !== 'object') return { error: '用户音源未返回有效地址' };
+      if (!obj || typeof obj !== 'object') return fail('BAD_RESPONSE', '用户音源未返回有效地址');
       const url = capStr(obj.url, 4000).trim();
-      if (!/^https?:\/\//i.test(url)) return { error: '用户音源返回的地址非法' };
+      if (!/^https?:\/\//i.test(url)) return fail('BAD_RESPONSE', '用户音源返回的地址非法');
       const ext = capStr(obj.ext, 8).replace(/[^a-z0-9]/gi, '') || 'mp3';
       return { url, ext };
     },

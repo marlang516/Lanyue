@@ -75,7 +75,7 @@ test('audit:deps 脚本仍保留（漏洞扫描不能消失，只是换了位置
 });
 
 test('CI 里 audit 步骤能区分「有漏洞」与「查不到」', () => {
-  const ci = read(path.join('.github', 'workflows', 'ci.yml'));
+  const ci = read(path.join('.github', 'actions', 'quality-checks', 'action.yml'));
   // 与 release.yml / npm 脚本同口径：都走 audit-gate.cjs，
   // 否则 CI 会因为「已评估并豁免」而红，而发版流水线却放行 —— 两处口径分叉最坏。
   assert.match(ci, /npm run audit:deps/, 'CI 里的 audit 步骤不见了，或与 npm 脚本口径不一致');

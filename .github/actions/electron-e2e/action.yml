@@ -1,0 +1,36 @@
+name: Electron E2E
+description: >-
+  构建产物后拉起真实 Electron 跑离线 Playwright E2E，并留存失败产物。
+  CI 与发版共用同一份步骤体，避免一处修了另一处还漏着。
+
+runs:
+  using: composite
+  steps:
+    - name: Build app bundles
+      shell: bash
+      run: npm run build
+
+    # GitHub windows runner 镜像全局预置 ELECTRON_SKIP_BINARY_DOWNLOAD=1，会让
+    # npm ci 跳过 electron 二进制下载，这里兜底补齐（空字符串才是真值判断的关闭）。
+    - name: Ensure Electron binary present
+      shell: bash
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+      run: |
+        if [ ! -f node_modules/electron/dist/electron.exe ]; then
+          node node_modules/electron/install.js
+        fi
+        ./node_modules/electron/dist/electron.exe --version
+
+    - name: Run Playwright Electron E2E
+      shell: bash
+      run: npm run test:e2e
+
+    - name: Upload E2E failure artifacts
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: e2e-artifacts-${{ github.sha }}
+        path: .preview/e2e-artifacts
+        if-no-files-found: warn
+        retention-days: 7

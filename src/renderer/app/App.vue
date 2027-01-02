@@ -6,7 +6,11 @@ import { initOutputSync, restorePlaybackPrefs, restoreQueue } from './stores/pla
 import { loadLyricLook, loadOffset } from './stores/lyrics';
 import { initImportFiles, fileDrop } from './stores/importFiles';
 import { t } from './core/i18n';
+import { callSafe } from './core/bridge';
+import { rememberPlatformNames } from './core/format';
+import type { PlatformInfo } from './stores/types';
 import AppShell from './components/shell/AppShell.vue';
+import ErrorBoundary from './components/shell/ErrorBoundary.vue';
 import DiscoverView from './views/DiscoverView.vue';
 import SearchView from './views/SearchView.vue';
 import RadioView from './views/RadioView.vue';
@@ -26,6 +30,10 @@ onMounted(async () => {
   // 桌面歌词 / 迷你播放器同理：窗口打开后来要全量状态，订晚了首帧是空的。
   initDownloads();
   initOutputSync();
+  // 平台元数据（显示名 / 播放来源页）由主进程下发；先拿到再恢复播放，
+  // 避免从本地库直接播放时还缺 referer。
+  const platforms = await callSafe<PlatformInfo[], PlatformInfo[]>('getPlatforms', [], []);
+  rememberPlatformNames(platforms);
   await bootUi();
   await restorePlaybackPrefs();
   await Promise.all([restoreQueue(), loadOffset(), loadLyricLook()]);
@@ -36,23 +44,27 @@ onMounted(async () => {
 
 <template>
   <AppShell>
-    <Transition name="ly-fade" mode="out-in">
-      <DiscoverView v-if="ui.view === 'home'" key="home" />
-      <SearchView v-else-if="ui.view === 'search'" key="search" />
-      <RadioView v-else-if="ui.view === 'radio'" key="radio" />
-      <LibraryView v-else-if="ui.view === 'library'" key="library" />
-      <DownloadView v-else-if="ui.view === 'download'" key="download" />
-      <RecentView v-else-if="ui.view === 'recent'" key="recent" />
-      <PlaylistView v-else-if="ui.view === 'playlist'" key="playlist" />
-      <SettingsView v-else-if="ui.view === 'settings'" key="settings" />
-      <PlaceholderView v-else :id="ui.view" :key="ui.view" />
-    </Transition>
+    <ErrorBoundary :key="ui.view">
+      <Transition name="ly-fade" mode="out-in">
+        <DiscoverView v-if="ui.view === 'home'" key="home" />
+        <SearchView v-else-if="ui.view === 'search'" key="search" />
+        <RadioView v-else-if="ui.view === 'radio'" key="radio" />
+        <LibraryView v-else-if="ui.view === 'library'" key="library" />
+        <DownloadView v-else-if="ui.view === 'download'" key="download" />
+        <RecentView v-else-if="ui.view === 'recent'" key="recent" />
+        <PlaylistView v-else-if="ui.view === 'playlist'" key="playlist" />
+        <SettingsView v-else-if="ui.view === 'settings'" key="settings" />
+        <PlaceholderView v-else :id="ui.view" :key="ui.view" />
+      </Transition>
+    </ErrorBoundary>
 
     <PlayQueueDrawer />
     <NowPlayingView />
 
     <template #player>
-      <PlayerBar />
+      <ErrorBoundary>
+        <PlayerBar />
+      </ErrorBoundary>
     </template>
   </AppShell>
 

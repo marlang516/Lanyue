@@ -110,7 +110,9 @@ test('星尘舞台组件：Canvas 2D、画布层不拦指针、生命周期接�
   assert.match(vue, /document\.removeEventListener\('visibilitychange', onVisibility\)/);
   assert.match(vue, /emit\('palette',/);
   assert.match(vue, /paletteFromPixels\(/);
-  assert.match(vue, /Math\.min\(1\.5, window\.devicePixelRatio/);
+  // dpr 封顶 1.5：改缓冲区那段搬进共用的 backingContext，数值与传参仍钉在这里
+  assert.match(vue, /STARLIGHT_MAX_DPR = 1\.5/);
+  assert.match(vue, /backingContext\(el, cssW, cssH, STARLIGHT_MAX_DPR\)/);
   // 暂停 / 减弱动效时不占逐帧循环
   assert.match(vue, /if \(!plan\.animate\) \{[\s\S]*?draw\(now\);\s*return;/);
 });

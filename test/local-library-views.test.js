@@ -11,15 +11,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { register } from 'node:module';
+import { registerEsmHook } from './helpers/esmHook.mjs';
 
-const hookSrc = readFileSync(new URL('./search-failed-notice.test.js', import.meta.url), 'utf8');
-const hookMatch = hookSrc.match(/const HOOK = (`[\s\S]*?`)\s*;/);
-if (!hookMatch) throw new Error('找不到 JSON/TS 加载钩子');
-const HOOK = vm.runInNewContext(hookMatch[1]);
-register('data:text/javascript,' + encodeURIComponent(HOOK), { parentURL: import.meta.url });
+registerEsmHook(import.meta.url);
 
 const { scanDirectory, estimateDuration } = await import('../src/utils/localLibrary.js');
 const formats = await import('../src/shared/audioFormats.mjs');
@@ -274,7 +269,7 @@ test('曲库视图接线了四视图切换、网格组件与不支持格式提�
   assert.match(store, /buildGroups/);
   assert.match(store, /visibleSongs/);
 
-  const table = read('../src/renderer/app/components/data/LocalSongTable.vue');
+  const table = read('../src/renderer/app/components/data/SongTable.vue');
   assert.match(table, /isUndecodableExt/);
   assert.match(table, /local\.unsupportedFormat/);
 

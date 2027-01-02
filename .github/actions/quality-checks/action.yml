@@ -1,0 +1,166 @@
+name: Quality checks
+description: >-
+  CI 与发版的共用质量闸门：lint / typecheck / 依赖漏洞审计 / 死依赖 / 攻击面 /
+  SDK 活跃度 / 单测重试与归因 / 归因自检。两份 workflow 都只在这里维护一份步骤体，
+  避免 ci.yml 修了而 release.yml 没修的分叉。
+
+inputs:
+  audit-mode:
+    description: 'warn（CI 允许告警放行）或 fail（发版必须完成漏洞扫描，失败退出 2）'
+    required: false
+    default: warn
+
+runs:
+  using: composite
+  steps:
+    - name: ESLint
+      shell: bash
+      run: npm run lint
+
+    - name: Typecheck (JSDoc)
+      shell: bash
+      run: npm run typecheck
+
+    # 渲染层 strict 基线（M1.1 新增，2026-11-07；M1.2 起转为阻断门禁）。
+    - name: Typecheck (Renderer)
+      shell: bash
+      run: npm run typecheck:renderer
+
+    # FR-F1：主进程/shared 分批 strict（批次清单只增不减，守卫见 test/tsconfig-strict-batch*.test.js）
+    - name: Typecheck (Strict batch 1)
+      shell: bash
+      run: npm run typecheck:strict-batch1
+
+    - name: Typecheck (Strict batch 2)
+      shell: bash
+      run: npm run typecheck:strict-batch2
+
+    # 依赖漏洞：走 scripts/audit-gate.cjs（读 audit-allowlist.json 的显式豁免），
+    # 剩余的 high/critical 仍然阻断。退出码 2 = 审计数据不可用（registry 未实现
+    # audit 端点 / 限流 / 返回残缺 JSON）：
+    #   audit-mode=warn  → CI 告警放行（基础设施故障不该让代码质量变红）
+    #   audit-mode=fail  → 发版不接受「没扫过就发」，退出 2
+    # 「真有漏洞」在任何模式下都按原退出码红灯。
+    - name: 依赖漏洞审计（显式豁免清单）
+      shell: bash
+      env:
+        AUDIT_MODE: ${{ inputs.audit-mode }}
+      run: |
+        set +e
+        out=$(npm run audit:deps 2>&1)
+        status=$?
+        set -e
+        echo "$out"
+        if [ "$status" -eq 2 ]; then
+          if [ "$AUDIT_MODE" = "fail" ]; then
+            echo "::error::本次 npm audit 未取得数据（退出码 2），发版要求完成过漏洞扫描；请在官方 registry 下重跑 npm run audit:deps"
+            exit 2
+          fi
+          echo "::warning::本次 npm audit 未取得数据（退出码 2），本次提交未完成漏洞扫描；发版前必须在官方 registry 下重跑 npm run audit:deps"
+          exit 0
+        fi
+        if [ "$status" -ne 0 ] && echo "$out" | grep -qiE \
+          'AUDIT_UNVERIFIED|audit endpoint returned an error|NOT_IMPLEMENTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ETIMEOUT|socket hang up'; then
+          if [ "$AUDIT_MODE" = "fail" ]; then
+            echo "::error::npm audit 端点不可用，发版要求完成过漏洞扫描；请排查 registry/网络后重跑"
+            exit 2
+          fi
+          echo "::warning::npm audit 端点不可用（registry 未实现 audit 端点或网络故障），本次跳过；漏洞扫描需在官方 registry 下重跑"
+          exit 0
+        fi
+        exit "$status"
+
+    # asar 排除项是否仍安全（死依赖误排除只在打包后爆）
+    - name: Dead deps check
+      shell: bash
+      run: npm run check:dead-deps
+
+    # 「server 从未启动」豁免理由的机器复核（ADR-20261017-01 方案 A，2026-10-17）
+    - name: Attack surface check
+      shell: bash
+      run: npm run check:attack-surface
+
+    # SDK 上游活跃度（ADR-20261017-01 方案 C 核实清单第 3 条，2026-11-12）：
+    # 只 warn 不阻断，触网，所以不进离线 verify 链（test/verify-chain.test.js 守着分工）。
+    - name: SDK activity check (warn only)
+      shell: bash
+      run: npm run check:sdk-activity
+
+    # 并发 2 + 重试 3 次 + 失败用例以 annotation 暴露。
+    #
+    # 并发判据（本地已复现）：默认并发全量跑是 2818 pass / 2 fail（export-scrub 与
+    # import-whitelist，单独跑各 196ms、全量下 5~7 秒 —— 资源竞争），并发降到 4 即
+    # 2828 全绿。这里再降到 2：CI runner 的 vCPU 远少于本地，且要同时跑打包任务。
+    #
+    # 为什么带 annotation 输出：GitHub 的 job 日志页需要登录才能看，脚本无法读取，
+    # 于是「单测红了」这件事查不出红在哪 —— 只能靠猜着改测试。`::error::` 会进
+    # check-runs 的 annotations，那里无需 token 即可读，于是排查不再需要人肉爬网页。
+    #
+    # 边界：真失败重试 3 次仍会红，仍会阻断 —— 这是容忍 flaky，不是放水。
+    #
+    # 每轮的 TAP 落盘成 attempt-N.tap.txt，红满 3 次后交给 scripts/ci-doctor.cjs 定性。
+    # 详情窗口取 not ok 前 3 行：node 把「用例结束后才落地的异步活动」报成整文件级
+    # not ok，真凶写在前面那行 `# Error: ...` 里（实测见 test/ciDoctor.test.js）。
+    # 落盘前强令控制台码页为 UTF-8：PowerShell 捕获原生命令 stdout 按
+    # [Console]::OutputEncoding 解码，Windows runner 默认码页不是 UTF-8，不设会静默烂中文。
+    - name: Unit tests
+      shell: powershell
+      run: |
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        for ($i = 1; $i -le 3; $i++) {
+          $out = node --test --test-concurrency=2 "test/*.test.js" "test/!(quarantine)/**/*.test.js" 2>&1
+          $code = $LASTEXITCODE
+          $out | Out-File -FilePath "attempt-$i.tap.txt" -Encoding utf8
+          Set-Content -Path "attempt-$i.exit" -Value $code -Encoding ascii
+          if ($code -eq 0) { Write-Output "passed on attempt $i"; exit 0 }
+          $hits = @($out | Select-String -Pattern 'not ok \d+' -Context 3,26 | Select-Object -First 4)
+          Write-Output "::error::matched $($hits.Count) failing tests"
+          foreach ($h in $hits) {
+            $body = (@($h.Context.PreContext) + @($h.Line) + @($h.Context.PostContext)) -join ' | '
+            $body = ($body -replace '%', '%25' -replace '#', '%23') -replace "`r", ''
+            $body = $body -replace "`n", ' ' -replace ' +', ' '
+            if ($body.Length -gt 1400) { $body = $body.Substring(0, 1400) }
+            Write-Output "::error::FAIL-DETAIL $body"
+          }
+          Start-Sleep -Seconds 10
+        }
+        node scripts/ci-doctor.cjs --tap-dir . --summary
+        Write-Output "::error::Unit tests failed 3 attempts in a row"
+        exit 1
+
+    # 归因引擎的 FAIL 分支自检（合成红 TAP，每次绿跑都走一遍）。
+    # ① 归因输出必须捕获、不许裸回显（裸跑会在绿跑上伪造真红 annotation）。
+    # ② GITHUB_STEP_SUMMARY 必须在步骤内改指临时文件（不把假红写进真实 job summary）。
+    # 断言里不出现中文字面量：run 块会被原样写进 PowerShell 脚本文件，编码由 runner 决定。
+    - name: CI doctor self-check
+      shell: powershell
+      run: |
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $work = Join-Path $env:RUNNER_TEMP ("ci-doctor-selfcheck-" + $env:GITHUB_RUN_ID)
+        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+        for ($i = 1; $i -le 3; $i++) {
+          Copy-Item test/fixtures/ci-doctor-red.tap (Join-Path $work ("attempt-$i.tap.txt"))
+          Set-Content -Path (Join-Path $work ("attempt-$i.exit")) -Value 1 -Encoding ascii
+        }
+        $env:GITHUB_STEP_SUMMARY = Join-Path $work 'step-summary.md'
+        $out = node scripts/ci-doctor.cjs --tap-dir $work --summary 2>&1
+        $code = $LASTEXITCODE
+        $text = ($out | Out-String)
+        $fffd = [string][char]0xFFFD
+        $bad = @()
+        if ($code -ne 0) { $bad += "exit=$code" }
+        if ($text -notmatch 'CI-DOCTOR category=DETERMINISTIC_REGRESSION') { $bad += 'no annotation' }
+        if ($text -match $fffd) { $bad += 'annotation mojibake' }
+        if ($text -notmatch 'name=[^\u0000-\u007f]') { $bad += 'test name lost' }
+        $sum = ''
+        if (Test-Path $env:GITHUB_STEP_SUMMARY) { $sum = Get-Content -Raw -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+        if ($sum -notmatch '## CI') { $bad += 'no step summary' }
+        if ($sum -match $fffd) { $bad += 'summary mojibake' }
+        if ($sum -notmatch '\| DETERMINISTIC_REGRESSION \| [^\u0000-\u007f]') { $bad += 'summary test name lost' }
+        if ($bad.Count -gt 0) {
+          ($text -replace '::error::', 'DOC-ERR ') | Write-Output
+          Write-Output ('CI-DOCTOR-SELFCHECK-FAILED ' + ($bad -join '; '))
+          exit 1
+        }
+        Write-Output 'CI-DOCTOR-SELFCHECK-OK'

@@ -102,11 +102,11 @@ test('通道数量钉死（意外增删即失败，逼迫改动者过目契约�
   //   smart-playlist-generate / playlist-audit）、订阅 6（subscribe-*）、转码 2（convert-audio /
   //   cancel-convert-audio）、AI 自然语言找歌 1（nl-search-music）。
   assert.strictEqual(MAIN_INVOKE.size, 112); // 2026-12-31：+5 source-plugins-* +2 catalog-* +1 set-proxy-search
-  assert.strictEqual(MAIN_SEND.size, 17); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
+  assert.strictEqual(MAIN_SEND.size, 18); // 2027-01-01：+renderer-error（渲染层全局错误上报）
   assert.strictEqual(MAIN_RECEIVE.size, 25); // 2026-12-31：+desktop-lyric-font-step（转发桌面歌词窗字号档位）
   assert.strictEqual(SEC_SEND.size, 9); // 2026-12-31：+desktop-lyric-font-step（桌面歌词窗 A-/A+ 字号档位）
   assert.strictEqual(SEC_RECEIVE.size, 2);
-  assert.strictEqual(Object.keys(METHODS).length, 116); // 2026-12-31：+5 sourcePlugins* +2 sourcePluginsCatalog* +1 sourcePluginsSetProxySearch
+  assert.strictEqual(Object.keys(METHODS).length, 117); // 2027-01-01：+reportRendererError（renderer-error）
 });
 
 test('僵尸通道已清除：flush 走 main 直调，扫描进度无人订阅不再空发', () => {
