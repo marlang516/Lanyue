@@ -80,6 +80,16 @@ import {
 } from '../core/replayGain';
 import type { ReplayGainMode } from '../core/replayGain';
 import { normalizeSong, songKey } from '../core/song';
+import {
+  clampQueueIndex,
+  findQueueIndexByKey,
+  normalizeQueueSongs,
+  playNextInsertIndex,
+  playNextUndoCount,
+  queueIdxAfterAppend,
+  restoreQueueSnapshot,
+  serializeQueueForSave,
+} from './player/queue';
 import { applyAltSourceToQueue } from '../../../shared/altSource.mjs';
 import type { Song } from '../core/song';
 import { addRecent } from '../core/recent';
@@ -1239,8 +1249,8 @@ output.installWatches({
 export function setQueue(list: unknown, index = 0): void {
   playNextKey = '';
   cancelGapless();
-  player.queue = (Array.isArray(list) ? list : []).map(normalizeSong).filter((s): s is Song => s !== null);
-  player.queueIdx = Math.max(0, Math.min(index, player.queue.length - 1));
+  player.queue = Array.isArray(list) ? normalizeQueueSongs(list) : [];
+  player.queueIdx = clampQueueIndex(index, player.queue.length);
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
 }
 
@@ -1254,7 +1264,7 @@ export async function playFromList(list: unknown, index = 0): Promise<void> {
     await playSong(song, { index: player.queueIdx });
     return;
   }
-  const nextQueue = list.map(normalizeSong).filter((s): s is Song => s !== null);
+  const nextQueue = normalizeQueueSongs(list);
   if (!nextQueue.length) {
     setQueue(nextQueue, 0);
     return;
@@ -2334,7 +2344,7 @@ export function next(auto = false): void {
   if (playNextKey) {
     const key = playNextKey;
     playNextKey = '';
-    const at = player.queue.findIndex((s) => songKey(s) === key);
+    const at = findQueueIndexByKey(player.queue, key);
     if (at >= 0) { void playSong(player.queue[at], { index: at }); return; }
   }
   // 单曲循环播完：同一条已经打开的流回到开头，不再取一次 URL。
@@ -2488,12 +2498,10 @@ function clearCurrent(): void {
 /** 把歌曲追加到队列（不打断当前播放） */
 export function appendToQueue(songs: unknown): number {
   cancelGapless();
-  const list = (Array.isArray(songs) ? songs : [songs])
-    .map(normalizeSong)
-    .filter((s): s is Song => s !== null);
+  const list = normalizeQueueSongs(songs);
   if (!list.length) return 0;
   player.queue.push(...list);
-  if (player.queueIdx < 0) player.queueIdx = 0;
+  player.queueIdx = queueIdxAfterAppend(player.queueIdx, list.length);
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
   return list.length;
 }
@@ -2516,11 +2524,9 @@ let playNextKey = '';
  */
 export function playNext(songs: unknown): PlayNextResult | null {
   cancelGapless();
-  const list = (Array.isArray(songs) ? songs : [songs])
-    .map(normalizeSong)
-    .filter((s): s is Song => s !== null);
+  const list = normalizeQueueSongs(songs);
   if (!list.length) return null;
-  const at = Math.max(0, player.queueIdx + 1);
+  const at = playNextInsertIndex(player.queueIdx);
   player.queue.splice(at, 0, ...list);
   coldSwitch.shiftPending((idx) => (idx >= at ? idx + list.length : idx));
   if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
@@ -2531,22 +2537,18 @@ export function playNext(songs: unknown): PlayNextResult | null {
     undo: () => {
       // 正在播的就是刚插入的那首：撤销会把当前项抽走，直接拒绝。
       if (player.queueIdx === at) return false;
-      let removed = 0;
-      for (let i = 0; i < wanted.length; i++) {
-        const cur = player.queue[at];
-        if (!cur || songKey(cur) !== wanted[i]) break;
-        player.queue.splice(at, 1);
-        // 播放已经推进过插入点：指针和待播下标一起前移，避免指向错误的歌。
-        if (at < player.queueIdx) {
-          player.queueIdx -= 1;
-          coldSwitch.shiftPending((idx) => (idx > at ? idx - 1 : idx));
-        }
-        removed += 1;
+      const removed = playNextUndoCount(player.queue, at, wanted);
+      if (removed <= 0) return false;
+      player.queue.splice(at, removed);
+      // 播放已经推进过插入点：指针和待播下标一起前移，避免指向错误的歌。
+      if (at < player.queueIdx) {
+        player.queueIdx -= removed;
+        coldSwitch.shiftPending((idx) => (idx > at ? idx - removed : idx));
       }
-      if (removed > 0 && playNextKey && wanted.includes(playNextKey)) playNextKey = '';
-      if (removed > 0) cancelGapless();
-      if (removed > 0 && activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
-      return removed > 0;
+      if (playNextKey && wanted.includes(playNextKey)) playNextKey = '';
+      cancelGapless();
+      if (activeEl && activeEl.src) armNeighbors(player.queue[player.queueIdx] || null);
+      return true;
     },
   };
 }
@@ -2554,27 +2556,7 @@ export function playNext(songs: unknown): PlayNextResult | null {
 /** 队列持久化：主进程 save-play-queue / load-play-queue */
 export async function persistQueue(): Promise<void> {
   await callSafe('savePlayQueue', [{
-    queue: player.queue.map((s) => {
-      const alt = s._altSource;
-      const altOk = alt && typeof alt === 'object'
-        && (alt as { source?: unknown }).source != null
-        && (alt as { id?: unknown }).id != null;
-      return {
-        id: s.id, source: s.source, title: s.title, artist: s.artist,
-        album: s.album, duration: s.duration, cover: s.cover,
-        ...(s.filePath ? { filePath: s.filePath } : {}),
-        ...(s.replayGainTrackDb != null ? { replayGainTrackDb: s.replayGainTrackDb } : {}),
-        ...(s.replayGainAlbumDb != null ? { replayGainAlbumDb: s.replayGainAlbumDb } : {}),
-        ...(s.replayGainTrackPeak != null ? { replayGainTrackPeak: s.replayGainTrackPeak } : {}),
-        ...(s.replayGainAlbumPeak != null ? { replayGainAlbumPeak: s.replayGainAlbumPeak } : {}),
-        ...(altOk ? {
-          _altSource: {
-            source: String((alt as { source?: unknown }).source),
-            id: String((alt as { id?: unknown }).id),
-          },
-        } : {}),
-      };
-    }),
+    queue: serializeQueueForSave(player.queue),
     playIdx: player.queueIdx,
     progressSec: clampProgressSec(player.progress),
   }], null);
@@ -2583,14 +2565,11 @@ export async function persistQueue(): Promise<void> {
 /** 启动恢复播放队列（不自动播放，只还原队列与当前项） */
 export async function restoreQueue(): Promise<void> {
   const r = await callSafe<PlayQueueSnapshot | null>('loadPlayQueue', [], null);
-  const list: unknown[] = r && Array.isArray(r.queue) ? r.queue : [];
-  if (!list.length) return;
-  player.queue = list.map(normalizeSong).filter((s): s is Song => s !== null);
-  player.queueIdx = Math.min(
-    Math.max(0, Number(r && r.playIdx) || 0),
-    Math.max(0, player.queue.length - 1),
-  );
-  const cur = player.queue[player.queueIdx];
+  const restored = restoreQueueSnapshot(r);
+  if (!restored) return;
+  player.queue = restored.queue;
+  player.queueIdx = restored.queueIdx;
+  const cur = restored.current;
   if (cur) {
     player.current = cur;
     publishNotedSource(cur);
