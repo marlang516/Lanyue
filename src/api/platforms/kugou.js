@@ -11,6 +11,7 @@ const request = require('../request');
 const { readSearchJson } = require('../services/searchJson');
 const logger = require('../../utils/logger');
 const { asSong } = require('../songShape');
+const { fail } = require('../../shared/errors');
 const { decodeKrc } = require('../../utils/krcCodec');
 
 /**
@@ -33,6 +34,45 @@ function decodeKugouId(encodedId) {
     fileHash: parts[0] || '',
     sqHash: parts[1] || '',
     hqHash: parts[2] || '',
+  };
+}
+
+/**
+ * 专辑曲目 / 歌手热门歌曲接口的条目 → 标准歌曲对象。
+ *
+ * 两个接口字段一致（hash / sqhash / hqhash / filename / album_name / imgurl /
+ * duration），只差标题回退来源：album/song 在 filename 缺失时还能摊到
+ * songname，singer/song 没有这个字段。id 统一走 encodeKugouId，字段收敛走 asSong。
+ *
+ * @param {object} s 接口条目
+ * @param {string} splitText 用来切「歌手 - 歌名」的原始串
+ */
+function kugouSongFromApi(s, splitText) {
+  const parts = (splitText || '').split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : (s.filename || '');
+  const artist = parts.length > 1 ? parts[0] : '';
+  return asSong({
+    id: encodeKugouId(s.hash || '', s.sqhash || '', s.hqhash || ''),
+    title,
+    artist,
+    album: s.album_name || '',
+    cover: s.imgurl || (s.hash ? `https://imgessl.kugou.com/stdmusic/${s.hash.slice(0, 2)}/${s.hash}.jpg` : ''),
+    duration: (s.duration || 0) * 1000,
+    source: 'kugou',
+  });
+}
+
+/** 专辑接口条目 → 专辑对象（搜索专辑与歌手专辑共用，字段口径一致） */
+function kugouAlbumFromApi(a) {
+  return {
+    id: String(a.albumid || a.albumID || ''),
+    mid: String(a.albumid || a.albumID || ''),
+    title: a.albumname || a.albumName || '',
+    artist: a.singername || a.singerName || '',
+    cover: a.imgurl || (a.albumid ? `https://imgessl.kugou.com/album/${String(a.albumid).slice(0, 2)}/${a.albumid}.jpg` : ''),
+    songCount: a.songcount || a.songCount || 0,
+    publishTime: (a.publishtime || a.publishTime || '').replace(/\s.*$/, ''),
+    source: 'kugou',
   };
 }
 
@@ -86,7 +126,7 @@ async function kugouGetUrl(id, quality = 'standard') {
   if (quality === 'lossless' && sqHash) { hash = sqHash; ext = 'flac'; }
   else if (quality === 'hq' && hqHash) { hash = hqHash; }
 
-  if (!hash) return { error: '缺少歌曲 hash', fatal: true };
+  if (!hash) return fail('BAD_PARAMS', '缺少歌曲 hash');
 
   try {
     // 主链路：m.kugou.com 移动端 playInfo（免费曲直接返回 sharefs URL，
@@ -120,17 +160,9 @@ async function kugouGetUrl(id, quality = 'standard') {
       // 跨源换源自af84b70 起默认关闭（fallbackPolicy.crossSourceEnabled），
       // 这里再写「已自动尝试其他源」就是在撒谎。
       if (payError && /付费|VIP|版权/.test(payError)) {
-        return {
-          error: `酷狗：${payError}（该曲需付费或会员，本源无整曲音源）`,
-          code: 'COPYRIGHT_RESTRICTED',
-          fatal: false,
-        };
+        return fail('COPYRIGHT_RESTRICTED', `酷狗：${payError}（该曲需付费或会员，本源无整曲音源）`, { fatal: false });
       }
-      return {
-        error: '酷狗音源获取受限（反爬保护），请改用网易云/QQ音乐/B站搜索相同歌曲下载',
-        code: 'PLATFORM_CHANGED',
-        fatal: true,
-      };
+      return fail('PLATFORM_CHANGED', '酷狗音源获取受限（反爬保护），请改用网易云/QQ音乐/B站搜索相同歌曲下载');
     }
 
     return { url: playUrl, ext };
@@ -151,17 +183,16 @@ async function kugouGetUrl(id, quality = 'standard') {
     })();
     if (status === 403) {
       // 实测形态：取流直链签名过期时上游一律 403。换个源通常能拿到新链。
-      return { error: '酷狗：直链已过期或需要鉴权', code: 'AUTH_EXPIRED', status, fatal: false };
+      return fail('AUTH_EXPIRED', '酷狗：直链已过期或需要鉴权', { status, fatal: false });
     }
     if (status === 404 || status === 410) {
-      return { error: '酷狗：音源不存在或已移除', code: 'UNAVAILABLE', status, fatal: false };
+      return fail('UNAVAILABLE', '酷狗：音源不存在或已移除', { status, fatal: false });
     }
-    return {
-      error: e.message || '请求失败',
-      code: isTransport ? 'NETWORK_ERROR' : 'PLATFORM_CHANGED',
-      status,
-      fatal: !isTransport,
-    };
+    return fail(
+      isTransport ? 'NETWORK_ERROR' : 'PLATFORM_CHANGED',
+      e.message || '请求失败',
+      { status, fatal: !isTransport },
+    );
   }
 }
 
@@ -254,16 +285,7 @@ async function kugouSearchAlbum(keyword, page = 1) {
   const list = result?.data?.info || [];
   const total = result?.data?.total || 0;
   return {
-    albums: list.map(a => ({
-      id: String(a.albumid || a.albumID || ''),
-      mid: String(a.albumid || a.albumID || ''),
-      title: a.albumname || a.albumName || '',
-      artist: a.singername || a.singerName || '',
-      cover: a.imgurl || (a.albumid ? `https://imgessl.kugou.com/album/${String(a.albumid).slice(0, 2)}/${a.albumid}.jpg` : ''),
-      songCount: a.songcount || a.songCount || 0,
-      publishTime: (a.publishtime || a.publishTime || '').replace(/\s.*$/, ''),
-      source: 'kugou',
-    })),
+    albums: list.map(kugouAlbumFromApi),
     total,
     page,
   };
@@ -304,20 +326,7 @@ async function kugouGetAlbumSongs(albumId, limit = 999) {
   const url = `https://mobilecdn.kugou.com/api/v3/album/song?albumid=${encodeURIComponent(albumId)}&page=1&pagesize=${encodeURIComponent(limit)}`;
   const result = await request(url, { timeout: 10000 });
   const list = result?.data?.info || [];
-  return list.map(s => {
-    const parts = (s.filename || s.songname || '').split(' - ');
-    const title = parts.length > 1 ? parts.slice(1).join(' - ') : (s.filename || '');
-    const artist = parts.length > 1 ? parts[0] : '';
-    return {
-      id: (s.hash || '') + '::' + (s.sqhash || '') + '::' + (s.hqhash || ''),
-      title,
-      artist,
-      album: s.album_name || '',
-      cover: s.imgurl || (s.hash ? `https://imgessl.kugou.com/stdmusic/${s.hash.slice(0, 2)}/${s.hash}.jpg` : ''),
-      duration: (s.duration || 0) * 1000,
-      source: 'kugou',
-    };
-  });
+  return list.map(s => kugouSongFromApi(s, s.filename || s.songname || ''));
 }
 
 /**
@@ -327,20 +336,7 @@ async function kugouGetSingerSongs(singerId, limit = 50) {
   const url = `https://mobilecdn.kugou.com/api/v3/singer/song?singerid=${encodeURIComponent(singerId)}&page=1&pagesize=${encodeURIComponent(Math.min(limit, 100))}`;
   const result = await request(url, { timeout: 10000 });
   const list = result?.data?.info || [];
-  return list.slice(0, limit).map(s => {
-    const parts = (s.filename || '').split(' - ');
-    const title = parts.length > 1 ? parts.slice(1).join(' - ') : (s.filename || '');
-    const artist = parts.length > 1 ? parts[0] : '';
-    return {
-      id: (s.hash || '') + '::' + (s.sqhash || '') + '::' + (s.hqhash || ''),
-      title,
-      artist,
-      album: s.album_name || '',
-      cover: s.imgurl || (s.hash ? `https://imgessl.kugou.com/stdmusic/${s.hash.slice(0, 2)}/${s.hash}.jpg` : ''),
-      duration: (s.duration || 0) * 1000,
-      source: 'kugou',
-    };
-  });
+  return list.slice(0, limit).map(s => kugouSongFromApi(s, s.filename || ''));
 }
 
 /**
@@ -352,16 +348,7 @@ async function kugouGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
   const list = result?.data?.info || [];
   const total = result?.data?.total || 0;
   return {
-    albums: list.map(a => ({
-      id: String(a.albumid || a.albumID || ''),
-      mid: String(a.albumid || a.albumID || ''),
-      title: a.albumname || a.albumName || '',
-      artist: a.singername || a.singerName || '',
-      cover: a.imgurl || (a.albumid ? `https://imgessl.kugou.com/album/${String(a.albumid).slice(0, 2)}/${a.albumid}.jpg` : ''),
-      songCount: a.songcount || a.songCount || 0,
-      publishTime: (a.publishtime || a.publishTime || '').replace(/\s.*$/, ''),
-      source: 'kugou',
-    })),
+    albums: list.map(kugouAlbumFromApi),
     total,
     page: pageNo,
   };
@@ -682,6 +669,8 @@ module.exports = {
     encodeKugouId,
     decodeKugouId,
     kugouRankItemToSong,
+    kugouSongFromApi,
+    kugouAlbumFromApi,
     kugouNormalizeCover,
     KUGOU_TOP_MAP,
     KUGOU_RANK_PAGE_SIZE,

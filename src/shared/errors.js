@@ -107,6 +107,23 @@ function createRetryableError(code, platform, extra = {}) {
   return { ...createError(code, platform, extra), fatal: false };
 }
 
+/**
+ * 构造取流失败对象：全仓唯一入口，产出 `{ error, code, fatal }`。
+ *
+ * 为什么不直接用 createError：createError 的文案来自 ERROR_MESSAGES 模板，
+ * 而平台/插件的失败文案是各自的具体原因（品牌名、上游原话），不能替换。
+ * `opts` 里的额外字段（如 status）一并展开到返回值上。
+ *
+ * @param {string} code - ERROR_CODES 或 streamFailure.EXTRA_CODE_CATEGORY 里的码
+ * @param {string} message - 面向用户的文案
+ * @param {{ fatal?: boolean } & Record<string, any>} [opts] - fatal 缺省 true（重试无意义）
+ * @returns {{ error: string, code: string, fatal: boolean }}
+ */
+function fail(code, message, opts = {}) {
+  const { fatal = true, ...extra } = opts || {};
+  return { error: message, code, fatal: !!fatal, ...extra };
+}
+
 // ── 快捷工厂方法 ──────────────────────────────────────────
 
 const AppError = {
@@ -139,5 +156,6 @@ module.exports = {
   ERROR_MESSAGES,
   createError,
   createRetryableError,
+  fail,
   AppError,
 };
