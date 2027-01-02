@@ -85,6 +85,10 @@ const EXTRA_CODE_CATEGORY = new Map([
  */
 const FALLBACK_HTTP_STATUSES = new Set([403, 404, 410]);
 
+/**
+ * @param {string|null} code
+ * @returns {string|null}
+ */
 function categoryOfCode(code) {
   if (!code) return null;
   return CODE_CATEGORY.get(code) || EXTRA_CODE_CATEGORY.get(code) || null;
@@ -100,7 +104,7 @@ function categoryOfStatus(status) {
   if (status === 404 || status === 410) return CATEGORY.DEAD;
   if (status === 401) return CATEGORY.AUTH;
   if (status === 429) return CATEGORY.NETWORK;   // 限流：等一下就好，换源也限流
-  if (status >= 500) return CATEGORY.NETWORK;
+  if (status != null && status >= 500) return CATEGORY.NETWORK;
   return null;
 }
 
@@ -133,7 +137,11 @@ const CATEGORY_CODE = new Map([
   [CATEGORY.NETWORK, ERROR_CODES.NETWORK_ERROR],
 ]);
 
-/** 该类别下「重试是否可能成功」 */
+/**
+ * 该类别下「重试是否可能成功」
+ * @param {string|null} category
+ * @returns {boolean}
+ */
 function retryableOf(category) {
   return category === CATEGORY.NETWORK;
 }
@@ -145,21 +153,34 @@ function retryableOf(category) {
  * （HTTP 403/404/410）。VIP 墙、地区限制、接口变更、网络故障——换 URL 重试
  * 都不会变好，与其白跑 maxAttempts 次，不如立刻告诉用户真正的原因。
  */
+/**
+ * @param {string|null} category
+ * @returns {boolean}
+ */
 function defaultFatalOf(category) {
   return category !== CATEGORY.NETWORK && category !== CATEGORY.UNKNOWN;
 }
 
 /**
+ * @typedef {Object} StreamFailureShape
+ * @property {unknown} [url]
+ * @property {unknown} [error]
+ * @property {unknown} [code]
+ * @property {unknown} [status]
+ * @property {unknown} [fatal]
+ */
+
+/**
  * 归一化一次取流失败。
  *
- * @param {Object} result 平台返回的原始结果（{error?, code?, fatal?, status?, url?}）
+ * @param {unknown} result 平台返回的原始结果（{error?, code?, fatal?, status?, url?}）
  * @param {{platform?:string, httpStatus?:number|null}} [opts]
  *        httpStatus：调用方若已知道 HTTP 状态（如预检拿到的 probe.status）可传入
- * @returns {{code:?string, status:?number, category:string, fatal:boolean,
+ * @returns {{code:string|null, status:number|null, category:string, fatal:boolean,
  *            retryable:boolean, expiredLink:boolean, isFailure:boolean}}
  */
 function classifyStreamError(result, opts = {}) {
-  const raw = (result && typeof result === 'object') ? result : {};
+  const raw = /** @type {StreamFailureShape} */ ((result && typeof result === 'object') ? result : {});
   const hasUrl = typeof raw.url === 'string' && raw.url.length > 0;
   const hasError = typeof raw.error === 'string' && raw.error.length > 0;
   if (hasUrl && !hasError) {
@@ -193,7 +214,11 @@ function classifyStreamError(result, opts = {}) {
   };
 }
 
-/** 平台错误文案兜底分类（只有 code 与 status 都缺失时才用） */
+/**
+ * 平台错误文案兜底分类（只有 code 与 status 都缺失时才用）
+ * @param {unknown} error
+ * @returns {string|null}
+ */
 function categoryOfText(error) {
   const s = String(error || '');
   if (!s) return null;
@@ -205,6 +230,10 @@ function categoryOfText(error) {
   return null;
 }
 
+/**
+ * @param {unknown} v
+ * @returns {number|null}
+ */
 function toStatus(v) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 100 && n <= 599 ? n : null;
@@ -212,13 +241,13 @@ function toStatus(v) {
 
 /**
  * 把分类结果**附加**到平台返回值上（不覆盖任何既有字段）。
- * @param {Object} result
+ * @param {unknown} result
  * @param {{platform?:string, httpStatus?:number|null}} [opts]
  */
 function annotateStreamError(result, opts = {}) {
   const info = classifyStreamError(result, opts);
   if (!info.isFailure) return result;
-  const out = (result && typeof result === 'object') ? { ...result } : {};
+  const out = /** @type {Record<string, unknown>} */ ((result && typeof result === 'object') ? { ...result } : {});
   out.category = info.category;
   if (info.status != null && out.status == null) out.status = info.status;
   // fatal 只在平台**没给**时才补（平台的显式判断优先，避免改变既有行为）

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/api/gateway.js",
+    "src/api/sourcePlugins/lxCompat.js",
+    "src/utils/downloader.js",
+    "src/utils/history.js"
+  ]
+}

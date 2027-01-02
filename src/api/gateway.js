@@ -42,6 +42,7 @@ const { runWithHttpStatusContext } = require('./request');
  * 空返回值约定：与既有消费方历史行为逐条对齐。
  * ⚠️ 改这些值等于改上层 UI 行为，务必同时确认所有调用方。
  */
+/** @type {{list: () => unknown[], albumResult: () => {albums: unknown[], total: number}, singerResult: (page?: number) => {singers: unknown[], total: number, page: number}}} */
 const EMPTY = Object.freeze({
   list: () => [],
   albumResult: () => ({ albums: [], total: 0 }),
@@ -52,12 +53,17 @@ const EMPTY = Object.freeze({
  * 歌词返回值归一化：平台可返回旧契约的纯字符串，或 { lrc, karaoke? } 对象
  * （karaoke = 逐字歌词结构，见 utils/krcCodec）。未知形态一律折叠为空。
  */
+/**
+ * @param {unknown} raw
+ * @returns {{lrc: string, karaoke?: unknown}}
+ */
 function normalizeLyricResult(raw) {
   if (typeof raw === 'string') return { lrc: raw };
   if (raw && typeof raw === 'object') {
-    return typeof raw.karaoke === 'object' && raw.karaoke !== null
-      ? { ...raw, lrc: typeof raw.lrc === 'string' ? raw.lrc : '' }
-      : { lrc: typeof raw.lrc === 'string' ? raw.lrc : '' };
+    const r = /** @type {{lrc?: unknown, karaoke?: unknown}} */ (raw);
+    return typeof r.karaoke === 'object' && r.karaoke !== null
+      ? { ...r, lrc: typeof r.lrc === 'string' ? r.lrc : '' }
+      : { lrc: typeof r.lrc === 'string' ? r.lrc : '' };
   }
   return { lrc: '' };
 }
@@ -76,8 +82,13 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   if (!registry) {
     throw new Error('[gateway] 必须注入 registry');
   }
+  const reg = registry;
 
-  /** 统一取 cookie，容错：getCookie 抛错不应让整个调用失败 */
+  /**
+   * 统一取 cookie，容错：getCookie 抛错不应让整个调用失败
+   * @param {string} platformId
+   * @returns {string}
+   */
   function cookieFor(platformId) {
     try {
       return getCookie(platformId) || '';
@@ -108,7 +119,7 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    */
   function pluginOf(platformId) {
     if (!platformId || typeof platformId !== 'string') return null;
-    return registry.get(platformId) || null;
+    return reg.get(platformId) || null;
   }
 
   /**
@@ -117,8 +128,8 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * @param {string} capability
    */
   function supports(platformId, capability) {
-    const caps = registry.getCapabilities(platformId);
-    return !!(caps && caps[capability]);
+    const caps = reg.getCapabilities(platformId);
+    return !!(caps && /** @type {Record<string, unknown>} */ (caps)[capability]);
   }
 
   /**
@@ -128,15 +139,17 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 「单点失败不影响其它平台」），gateway 把这个约定固定下来，
    * 避免每个消费方各写一遍 try/catch 且行为不一致。
    *
+   * @template T
    * @param {string} label 日志前缀与错误定位
-   * @param {Function} fn
-   * @param {*} fallback 失败时的返回值
+   * @param {() => T|Promise<T>} fn
+   * @param {T} fallback 失败时的返回值
+   * @returns {Promise<T>}
    */
   async function safeRun(label, fn, fallback) {
     try {
       return await fn();
     } catch (e) {
-      logger.warn(`[gateway] ${label} 失败:`, (e && e.message) || e);
+      logger.warn(`[gateway] ${label} 失败:`, e instanceof Error ? e.message : e);
       return fallback;
     }
   }
@@ -147,13 +160,20 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 搜索单曲。
    * 返回：歌曲数组（失败 / 平台不存在 / 无能力 ⇒ []）
    */
+  /**
+   * @param {string} platformId
+   * @param {string} keyword
+   * @param {number} [page]
+   * @returns {Promise<unknown[]>}
+   */
   async function search(platformId, keyword, page = 1) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.search !== 'function') {
       logger.warn(`[gateway] search: 平台 ${platformId} 不存在或无 search 能力`);
       return EMPTY.list();
     }
-    return safeRun(`${platformId}.search`, () => plugin.search(keyword, page, cookieFor(platformId)), EMPTY.list());
+    const fn = plugin.search;
+    return safeRun(`${platformId}.search`, () => fn.call(plugin, keyword, page, cookieFor(platformId)), EMPTY.list());
   }
 
   /**
@@ -163,6 +183,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 「全部平台」搜索的 failed[] 因此永远是空的（M1）。聚合路径需要
    * 区分「0 条结果」与「这个源挂了」，错误必须传到 fanOut 的 catch。
    * 单源搜索仍走 search，兜底 UX 不变。
+   */
+  /**
+   * @param {string} platformId
+   * @param {string} keyword
+   * @param {number} [page]
+   * @returns {Promise<unknown>}
    */
   async function searchRaw(platformId, keyword, page = 1) {
     const plugin = pluginOf(platformId);
@@ -178,18 +204,25 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * ⚠️ 与 search 不同，此处**保留平台的原始错误对象** ——
    *    换源机制依赖 result.code 做「是否值得换源」判断，不能吞成空值。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} id
+   * @param {string} quality
+   * @returns {Promise<unknown>}
+   */
   async function getUrl(platformId, id, quality) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.getUrl !== 'function') {
       return fail('UNKNOWN_SOURCE', `未知数据源: ${platformId}`);
     }
+    const getUrlFn = plugin.getUrl;
     // safeRun 的 fallback 形态与原 getDownloadUrl 的 catch 分支保持一致。
     //
     // runWithHttpStatusContext 包住整条插件调用链（含降级链里的多次请求），
     // 于是出口处能知道「这条链最后一次响应是什么状态」，而平台本身不用改一行。
     const { result: raw, lastStatus } = await runWithHttpStatusContext(() => safeRun(
       `${plugin.name} 获取下载URL`,
-      () => plugin.getUrl(id, quality, cookieFor(platformId)),
+      () => getUrlFn.call(plugin, id, quality, cookieFor(platformId)),
       fail('INTERNAL_ERROR', `平台 ${platformId} 取流异常`),
     ));
     // 2026-10-13：出口统一挂上 category / status（见 services/streamFailure.js 头注）。
@@ -202,10 +235,16 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 平台可返回字符串（旧契约）或 { lrc, karaoke } 对象（逐字歌词平台，如酷狗 KRC）。
    * 调用方（api/index.js getLyrics）负责 fallback 链，gateway 只做单次调用。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} id
+   * @returns {Promise<{lrc: string, karaoke?: unknown}>}
+   */
   async function getLyrics(platformId, id) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.getLyrics !== 'function') return { lrc: '' };
-    const raw = await safeRun(`${platformId}.getLyrics`, () => plugin.getLyrics(id), '');
+    const fn = plugin.getLyrics;
+    const raw = await safeRun(`${platformId}.getLyrics`, () => fn.call(plugin, id), '');
     return normalizeLyricResult(raw);
   }
 
@@ -213,12 +252,19 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 按「歌名 + 歌手」取歌词（部分平台实现的兜底能力）。
    * 返回：{ lrc, karaoke? }，无能力 / 失败 ⇒ { lrc: '' }
    */
+  /**
+   * @param {string} platformId
+   * @param {string} title
+   * @param {string} artist
+   * @returns {Promise<{lrc: string, karaoke?: unknown}>}
+   */
   async function getLyricsByTitle(platformId, title, artist) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.getLyricsByTitle !== 'function') return { lrc: '' };
+    const fn = plugin.getLyricsByTitle;
     const raw = await safeRun(
       `${platformId}.getLyricsByTitle`,
-      () => plugin.getLyricsByTitle(title, artist),
+      () => fn.call(plugin, title, artist),
       '',
     );
     return normalizeLyricResult(raw);
@@ -227,20 +273,32 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   /**
    * 取单曲详情（链接识别用）。无能力 / 失败 ⇒ null
    */
+  /**
+   * @param {string} platformId
+   * @param {string} id
+   * @returns {Promise<unknown>}
+   */
   async function getSongDetail(platformId, id) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.getSongDetail !== 'function') return null;
-    return safeRun(`${platformId}.getSongDetail`, () => plugin.getSongDetail(id, cookieFor(platformId)), null);
+    const fn = plugin.getSongDetail;
+    return safeRun(`${platformId}.getSongDetail`, () => fn.call(plugin, id, cookieFor(platformId)), null);
   }
 
   /**
    * 验证平台 Cookie。返回 { valid:boolean, ... }。
    * 无能力 ⇒ { valid:false }（与 api/index.js 原行为一致）
    */
+  /**
+   * @param {string} platformId
+   * @param {string} cookie
+   * @returns {Promise<unknown>}
+   */
   async function verifyCookie(platformId, cookie) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.verifyCookie !== 'function') return { valid: false };
-    return safeRun(`${platformId}.verifyCookie`, () => plugin.verifyCookie(cookie), {
+    const fn = plugin.verifyCookie;
+    return safeRun(`${platformId}.verifyCookie`, () => fn.call(plugin, cookie), {
       valid: false,
     });
   }
@@ -250,18 +308,31 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   /**
    * 搜索专辑。返回 { albums, total }。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} keyword
+   * @param {number} [page]
+   * @returns {Promise<{albums: unknown[], total: number}>}
+   */
   async function searchAlbum(platformId, keyword, page = 1) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.searchAlbum !== 'function') return EMPTY.albumResult();
+    const fn = plugin.searchAlbum;
     const r = await safeRun(
       `${platformId}.searchAlbum`,
-      () => plugin.searchAlbum(keyword, page),
+      () => fn.call(plugin, keyword, page),
       EMPTY.albumResult(),
     );
     return r && Array.isArray(r.albums) ? r : EMPTY.albumResult();
   }
 
   /** 专辑搜索不吞错。聚合路径靠它区分「没有专辑」和「这个源挂了」。 */
+  /**
+   * @param {string} platformId
+   * @param {string} keyword
+   * @param {number} [page]
+   * @returns {Promise<unknown>}
+   */
   async function searchAlbumRaw(platformId, keyword, page = 1) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.searchAlbum !== 'function') {
@@ -274,6 +345,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 取专辑曲目。返回歌曲数组。
    * 走统一入口以便带上登录态（见 COOKIE_LAST_ARG_METHODS）。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} albumMid
+   * @param {number} [limit]
+   * @returns {Promise<unknown[]>}
+   */
   function getAlbumSongs(platformId, albumMid, limit = 999) {
     return recommendCall(platformId, 'getAlbumSongs', [albumMid, limit]);
   }
@@ -282,12 +359,19 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 搜索歌手。返回 { singers, total, page }。
    * 注意：total 由调用方按合并结果重算，此处只保证形态。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} keyword
+   * @param {number} [page]
+   * @returns {Promise<{singers: unknown[], total: number, page: number}>}
+   */
   async function searchSinger(platformId, keyword, page = 1) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.searchSinger !== 'function') return EMPTY.singerResult(page);
+    const fn = plugin.searchSinger;
     const r = await safeRun(
       `${platformId}.searchSinger`,
-      () => plugin.searchSinger(keyword, page),
+      () => fn.call(plugin, keyword, page),
       EMPTY.singerResult(page),
     );
     if (!r || !Array.isArray(r.singers)) return EMPTY.singerResult(page);
@@ -298,6 +382,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 取歌手歌曲。返回歌曲数组。
    * 走统一入口以便带上登录态（见 COOKIE_LAST_ARG_METHODS）。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} singerMid
+   * @param {number} [limit]
+   * @returns {Promise<unknown[]>}
+   */
   function getSingerSongs(platformId, singerMid, limit = 30) {
     return recommendCall(platformId, 'getSingerSongs', [singerMid, limit]);
   }
@@ -305,12 +395,20 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   /**
    * 取歌手专辑。返回 { albums, total }。
    */
+  /**
+   * @param {string} platformId
+   * @param {string} singerMid
+   * @param {number} [pageNo]
+   * @param {number} [pageSize]
+   * @returns {Promise<{albums: unknown[], total: number}>}
+   */
   async function getSingerAlbums(platformId, singerMid, pageNo = 1, pageSize = 20) {
     const plugin = pluginOf(platformId);
     if (!plugin || typeof plugin.getSingerAlbums !== 'function') return EMPTY.albumResult();
+    const fn = plugin.getSingerAlbums;
     const r = await safeRun(
       `${platformId}.getSingerAlbums`,
-      () => plugin.getSingerAlbums(singerMid, pageNo, pageSize),
+      () => fn.call(plugin, singerMid, pageNo, pageSize),
       EMPTY.albumResult(),
     );
     return r && Array.isArray(r.albums) ? r : EMPTY.albumResult();
@@ -319,6 +417,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   /**
    * 取歌单曲目。返回歌曲数组。
    * 走统一入口以便带上登录态（见 COOKIE_LAST_ARG_METHODS）。
+   */
+  /**
+   * @param {string} platformId
+   * @param {string} id
+   * @param {number} [limit]
+   * @returns {Promise<unknown[]>}
    */
   function getPlaylistSongs(platformId, id, limit = 200) {
     return recommendCall(platformId, 'getPlaylistSongs', [id, limit]);
@@ -347,57 +451,98 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    *
    * @param {string} platformId
    * @param {string} method    manifest 标准方法名（getTopList / getRanking …）
-   * @param {Array}  args      透传给平台实现的参数
-   * @returns {Promise<Array>} 失败 / 无能力 ⇒ []
+   * @param {unknown[]}  [args] 透传给平台实现的参数
+   * @returns {Promise<unknown[]>} 失败 / 无能力 ⇒ []
    */
   async function recommendCall(platformId, method, args = []) {
     const plugin = pluginOf(platformId);
-    if (!plugin || typeof plugin[method] !== 'function') {
+    const manifest = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (plugin));
+    if (!plugin || typeof manifest[method] !== 'function') {
       logger.warn(`[gateway] ${platformId}.${method}: 平台未实现该方法`);
       return EMPTY.list();
     }
+    const fn = /** @type {Function} */ (manifest[method]);
     const finalArgs = COOKIE_LAST_ARG_METHODS.has(method)
       ? [...args, cookieFor(platformId)]
       : args;
     const r = await safeRun(
       `${platformId}.${method}`,
-      () => plugin[method](...finalArgs),
+      () => fn.call(plugin, ...finalArgs),
       EMPTY.list(),
     );
     return Array.isArray(r) ? r : EMPTY.list();
   }
 
   /** 榜单。netease: (name, limit)；qq: (topId, limit) */
+  /**
+   * @param {string} platformId
+   * @param {unknown} a
+   * @param {unknown} b
+   * @returns {Promise<unknown[]>}
+   */
   function getTopList(platformId, a, b) {
     return recommendCall(platformId, 'getTopList', [a, b]);
   }
 
   /** 个性化推荐歌单。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getRecommendPlaylists(platformId, limit) {
     return recommendCall(platformId, 'getRecommendPlaylists', [limit]);
   }
 
   /** 分类歌单。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} categoryId
+   * @param {unknown} page
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getCategoryPlaylists(platformId, categoryId, page, limit) {
     return recommendCall(platformId, 'getCategoryPlaylists', [categoryId, page, limit]);
   }
 
   /** 新歌。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} areaId
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getNewSongs(platformId, areaId, limit) {
     return recommendCall(platformId, 'getNewSongs', [areaId, limit]);
   }
 
   /** 电台。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getRadioStations(platformId, limit) {
     return recommendCall(platformId, 'getRadioStations', [limit]);
   }
 
   /** 热门歌手。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getHotSingers(platformId, limit) {
     return recommendCall(platformId, 'getHotSingers', [limit]);
   }
 
   /** 排行榜（B 站）。需要 cookie，由 recommendCall 按 COOKIE_LAST_ARG_METHODS 末位注入。 */
+  /**
+   * @param {string} platformId
+   * @param {unknown} limit
+   * @returns {Promise<unknown[]>}
+   */
   function getRanking(platformId, limit) {
     return recommendCall(platformId, 'getRanking', [limit]);
   }
@@ -421,7 +566,13 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
   /** 单源截止。不低于 request 默认空闲超时，并盖住一次搜索的重试与重定向预算。 */
   const FANOUT_ITEM_TIMEOUT_MS = 48000;
 
+  /**
+   * @param {Promise<unknown>|unknown} promise
+   * @param {number} ms
+   * @returns {Promise<unknown>}
+   */
   function withItemTimeout(promise, ms) {
+    /** @type {ReturnType<typeof setTimeout>|null} */
     let timer = null;
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => {
@@ -435,6 +586,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
     return Promise.race([work, timeout]);
   }
 
+  /**
+   * @param {string[]} platformIds
+   * @param {(platformId: string) => Promise<unknown>} fn
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<Array<{platform: string, ok: boolean, value: unknown}>>}
+   */
   async function fanOut(platformIds, fn, opts) {
     const ids = Array.isArray(platformIds) ? platformIds : [];
     const itemMs = opts && Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : FANOUT_ITEM_TIMEOUT_MS;
@@ -447,7 +604,7 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
         try {
           results[i] = { platform: id, ok: true, value: await withItemTimeout(fn(id), itemMs) };
         } catch (e) {
-          logger.warn(`[gateway] fanOut ${id} 失败:`, (e && e.message) || e);
+          logger.warn(`[gateway] fanOut ${id} 失败:`, e instanceof Error ? e.message : e);
           results[i] = { platform: id, ok: false, value: null };
         }
       }
@@ -462,8 +619,12 @@ function createPlatformGateway({ registry, getCookie = () => '' } = {}) {
    * 筛选出具备指定能力的平台 id。
    * 替代消费方手写的「支持 X 的平台」清单。
    */
+  /**
+   * @param {string} capability
+   * @returns {string[]}
+   */
   function platformsWith(capability) {
-    return registry.getIds().filter((id) => supports(id, capability));
+    return reg.getIds().filter((id) => supports(id, capability));
   }
 
   return Object.freeze({

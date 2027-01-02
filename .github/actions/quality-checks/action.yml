@@ -43,6 +43,10 @@ runs:
       shell: bash
       run: npm run typecheck:strict-batch4
 
+    - name: Typecheck (Strict batch 5)
+      shell: bash
+      run: npm run typecheck:strict-batch5
+
     # 依赖漏洞：走 scripts/audit-gate.cjs（读 audit-allowlist.json 的显式豁免），
     # 剩余的 high/critical 仍然阻断。退出码 2 = 审计数据不可用（registry 未实现
     # audit 端点 / 限流 / 返回残缺 JSON）：

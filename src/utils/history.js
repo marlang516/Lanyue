@@ -35,6 +35,7 @@ const MAX_ENTRIES = 5000;
 /** schema 版本 —— 加表/加列时在 MIGRATIONS 追加一步并 +1 */
 const SCHEMA_VERSION = 1;
 
+/** @type {Array<(db: import('node:sqlite').DatabaseSync) => void>} */
 const MIGRATIONS = [
   // v1：初始双表
   (db) => {
@@ -65,16 +66,25 @@ const MIGRATIONS = [
   },
 ];
 
+/** @type {import('node:sqlite').DatabaseSync|null} */
 let _db = null;
+/** @type {string|null} */
 let _userDataPath = null;
 let _count = 0; // history 行数缓存（避免每次 add 都全表 count）
 let _volatile = false; // 当前句柄是内存库（本次会话不落盘），见 _openDb
 
-/** 主键归一：数字/字符串 id 视为同一条（B 站 id 可能是数字） */
+/**
+ * 主键归一：数字/字符串 id 视为同一条（B 站 id 可能是数字）
+ * @param {unknown} id
+ * @returns {string}
+ */
 function _keyId(id) {
   return id == null ? '' : String(id);
 }
 
+/**
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
 function _migrate(db) {
   const row = db.prepare('PRAGMA user_version').get();
   let v = Number(row && row.user_version) || 0;
@@ -92,6 +102,10 @@ function _migrate(db) {
   }
 }
 
+/**
+ * @param {string} file
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
 function _openDb(file) {
   _volatile = (file === ':memory:');
   const db = new DatabaseSync(file);
@@ -111,8 +125,13 @@ function _openDb(file) {
   return db;
 }
 
-/** 迁移后对历史数据库做快照备份（主文件 + WAL/SHM），方便回滚或抢救。
- *  使用 fs.promises（异步），避免同步 copyFileSync 冻结主进程 UI 线程。 */
+/**
+ * 迁移后对历史数据库做快照备份（主文件 + WAL/SHM），方便回滚或抢救。
+ * 使用 fs.promises（异步），避免同步 copyFileSync 冻结主进程 UI 线程。
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} file
+ * @returns {Promise<void>}
+ */
 async function _backupHistoryDb(db, file) {
   const stamp = Date.now();
   const fsp = require('fs').promises;
@@ -126,7 +145,11 @@ async function _backupHistoryDb(db, file) {
   }
 }
 
-/** 单条写入（迁移/常规共用）：cols 派生 + data 原文保真 */
+/**
+ * 单条写入（迁移/常规共用）：cols 派生 + data 原文保真
+ * @param {Record<string, unknown>} entry
+ * @returns {Array<string|number>}
+ */
 function _rowOf(entry) {
   return [
     _keyId(entry.id), String(entry.source ?? ''),
@@ -136,6 +159,12 @@ function _rowOf(entry) {
   ];
 }
 
+/**
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} kid
+ * @param {string} ks
+ * @param {Record<string, unknown>} entry
+ */
 function _syncAsset(db, kid, ks, entry) {
   if (entry.status === 'done' && entry.savePath) {
     db.prepare('INSERT OR REPLACE INTO assets(key_id, key_source, save_path, finished_at) VALUES (?, ?, ?, ?)')
@@ -149,6 +178,10 @@ function _syncAsset(db, kid, ks, entry) {
  * 旧版 history.json 一次性迁移。
  * 成功：按旧数组顺序导入（首元素最新，显式降序 seq）后改名 .imported；
  * 损坏：safeReadJson 已备份 .bak，不再处理（与 JSON 时代行为一致）。
+ */
+/**
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} jsonPath
  */
 function _importLegacy(db, jsonPath) {
   let arr;
@@ -173,7 +206,7 @@ function _importLegacy(db, jsonPath) {
     if (res.empty || !Array.isArray(res.data)) return;
     arr = res.data;
   } catch (e) {
-    logger.warn('[history] 旧历史读取失败（不影响新库使用）:', e.message);
+    logger.warn('[history] 旧历史读取失败（不影响新库使用）:', e instanceof Error ? e.message : e);
     return;
   }
   try {
@@ -192,7 +225,7 @@ function _importLegacy(db, jsonPath) {
         seq -= 1;
         const row = _rowOf(entry);
         ins.run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], seq, row[8]);
-        _syncAsset(db, row[0], row[1], entry);
+        _syncAsset(db, String(row[0]), String(row[1]), entry);
       }
       db.exec('COMMIT');
     } catch (e) {
@@ -202,35 +235,42 @@ function _importLegacy(db, jsonPath) {
     fs.renameSync(jsonPath, `${jsonPath}.imported`);
     logger.log(`[history] 已从 history.json 迁移 ${arr.length} 条到 history.db`);
   } catch (e) {
-    logger.warn('[history] 旧历史迁移失败（不影响新库使用）:', e.message);
+    logger.warn('[history] 旧历史迁移失败（不影响新库使用）:', e instanceof Error ? e.message : e);
   }
 }
 
+/**
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
 function _ensure() {
-  if (_db) return;
+  if (_db) return _db;
+  /** @type {import('node:sqlite').DatabaseSync} */
+  let db;
   if (!_userDataPath) {
-    _db = _openDb(':memory:');
+    db = _openDb(':memory:');
+    _db = db;
     _count = 0;
-    return;
+    return db;
   }
   const file = path.join(_userDataPath, 'history.db');
   try {
-    _db = _openDb(file);
+    db = _openDb(file);
   } catch (e) {
     // db 损坏/被占用 → 备份重建（与 JSON 时代 .bak 约定一致），仍失败则退内存库
-    logger.warn('[history] history.db 打不开，备份重建:', e.message);
+    logger.warn('[history] history.db 打不开，备份重建:', e instanceof Error ? e.message : e);
     try { fs.renameSync(file, `${file}.bak`); } catch (_e) { /* 可能本就不存在 */ }
     // 伴生的 WAL/SHM 若留着，会与重建出的新库错配，必须一并清走
     for (const suffix of ['-wal', '-shm']) {
       try { fs.renameSync(file + suffix, `${file}.bak${suffix}`); } catch (_e) { /* 本就不存在 */ }
     }
     try {
-      _db = _openDb(file);
+      db = _openDb(file);
     } catch (e2) {
-      logger.warn('[history] 重建仍失败，退化为内存历史（本次会话不落盘）:', e2.message);
-      _db = _openDb(':memory:');
+      logger.warn('[history] 重建仍失败，退化为内存历史（本次会话不落盘）:', e2 instanceof Error ? e2.message : e2);
+      db = _openDb(':memory:');
     }
   }
+  _db = db;
   // P1-2（2026-10-13 复审）：内存库这一态**不迁移**旧 history.json。
   //
   // 旧实现无条件调 _importLegacy，而它末尾会把 history.json 改名成 .imported。
@@ -243,11 +283,16 @@ function _ensure() {
     logger.warn('[history] 当前退化为内存历史，本次会话不落盘；'
       + '旧 history.json 保持原样（不改名），以便环境恢复后仍可迁移');
   } else {
-    _importLegacy(_db, path.join(_userDataPath, 'history.json'));
+    _importLegacy(db, path.join(/** @type {string} */ (_userDataPath), 'history.json'));
   }
-  _count = Number(_db.prepare('SELECT count(*) AS c FROM history').get().c);
+  const countRow = db.prepare('SELECT count(*) AS c FROM history').get();
+  _count = Number(countRow && countRow.c);
+  return db;
 }
 
+/**
+ * @param {string} userDataPath
+ */
 function init(userDataPath) {
   if (_db) {
     try { _db.close(); } catch (_e) { /* 已关闭 */ }
@@ -260,10 +305,13 @@ function init(userDataPath) {
 /** 淘汰超出上限的最旧展示记录（assets 去重索引不淘汰） */
 function _trim() {
   if (_count <= MAX_ENTRIES) return;
-  const cutoff = _db.prepare('SELECT seq FROM history ORDER BY seq DESC LIMIT 1 OFFSET ?').get(MAX_ENTRIES - 1);
+  const db = _ensure();
+  const cutoff = /** @type {{seq: number}|undefined} */ (
+    db.prepare('SELECT seq FROM history ORDER BY seq DESC LIMIT 1 OFFSET ?').get(MAX_ENTRIES - 1)
+  );
   if (!cutoff) return;
-  const r = _db.prepare('DELETE FROM history WHERE seq < ?').run(cutoff.seq);
-  _count -= r.changes;
+  const r = db.prepare('DELETE FROM history WHERE seq < ?').run(cutoff.seq);
+  _count -= Number(r.changes);
 }
 
 /**
@@ -274,50 +322,57 @@ function _trim() {
  * 一起废掉（2026-12-12 评审 M-9）。坏行只跳过并记 warn，其余照常显示。
  *
  * @param {string} text
- * @returns {Object|null}
+ * @returns {Record<string, unknown>|null}
  */
 function _parseEntry(text) {
   try {
     const v = JSON.parse(text);
     return v && typeof v === 'object' ? v : null;
   } catch (e) {
-    logger.warn('[history] 跳过损坏的 data 行:', e.message);
+    logger.warn('[history] 跳过损坏的 data 行:', e instanceof Error ? e.message : e);
     return null;
   }
 }
 
 /**
  * 添加/更新一条历史记录（同 id+source 合并更新，保持原位置）。
- * @param {Object} entry
+ * @param {unknown} entry
  */
 function add(entry) {
   if (!entry || typeof entry !== 'object') return;
-  _ensure();
-  const kid = _keyId(entry.id);
-  const ks = String(entry.source ?? '');
+  const db = _ensure();
+  const e = /** @type {Record<string, unknown>} */ (entry);
+  const kid = _keyId(e.id);
+  const ks = String(e.source ?? '');
 
-  const existing = _db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
+  const existing = /** @type {{seq: number, data: string}|undefined} */ (
+    db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks)
+  );
   const prev = existing ? _parseEntry(existing.data) : null;
   // 坏行按「没有旧内容」处理：新写入的数据仍然完整，不因一条旧坏行阻断。
-  const merged = prev ? { ...prev, ...entry } : { ...entry };
+  const merged = prev ? { ...prev, ...e } : { ...e };
   const row = _rowOf(merged);
 
   if (existing) {
-    _db.prepare(`
+    db.prepare(`
       UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?
     `).run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
   } else {
-    _db.prepare(`
+    db.prepare(`
       INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, data)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(...row);
     _count += 1;
   }
-  _syncAsset(_db, kid, ks, merged);
+  _syncAsset(db, kid, ks, merged);
   _trim();
 }
 
 /** LIKE 模式串：转义 % _ \，其余按字面（与旧版 JS includes 语义对齐） */
+/**
+ * @param {unknown} keyword
+ * @returns {string}
+ */
 function _likePattern(keyword) {
   return `%${String(keyword).toLowerCase().replace(/[\\%_]/g, (m) => '\\' + m)}%`;
 }
@@ -335,12 +390,13 @@ function _likePattern(keyword) {
 function findDownloaded(id, source) {
   const hit = _findDownloadedRow(id, source);
   if (!hit) return null;
+  const db = _ensure();
   // P2-9：这里原本是 fs.existsSync。逐首同步判活放进批量循环（批量入队、订阅轮询）
   // 后，网络盘/离线 NAS 上一次 stat 可达数十毫秒，几百首批量时窗口直接卡住 ——
   // 而仓库自己的规矩就写在 src/main/ipc/history.js:14：「主进程即 UI 线程：判活必须
   // 异步 stat」。批量路径请改用 findDownloadedAsync。
   if (!hit.asset.save_path || !fs.existsSync(hit.asset.save_path)) {
-    _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
+    db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
     return null;
   }
   const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
@@ -358,14 +414,17 @@ function findDownloaded(id, source) {
  * 与同步版语义完全一致，只把「文件还在吗」换成 fsa.exists —— 同样的自愈逻辑
  * （文件已不在 ⇒ 回收 assets 行，让徽标与去重随之失效）。SQLite 侧同步查询保留：
  * 那是内存内的库，不占事件循环。
+ * @param {string|number|null|undefined} id
+ * @param {string|undefined} source
  * @returns {Promise<Object|null>}
  */
 async function findDownloadedAsync(id, source) {
   const hit = _findDownloadedRow(id, source);
   if (!hit) return null;
+  const db = _ensure();
   const fsa = require('./fsAsync');
   if (!hit.asset.save_path || !(await fsa.exists(hit.asset.save_path))) {
-    _db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
+    db.prepare('DELETE FROM assets WHERE key_id = ? AND key_source = ?').run(hit.kid, hit.ks);
     return null;
   }
   const parsed = hit.hist ? _parseEntry(hit.hist.data) : null;
@@ -376,21 +435,35 @@ async function findDownloadedAsync(id, source) {
   };
 }
 
-/** 两版共用的查库部分（同步 SQLite 查询，不碰事件循环） */
+/**
+ * 两版共用的查库部分（同步 SQLite 查询，不碰事件循环）
+ * @param {string|number|null|undefined} id
+ * @param {string|undefined} source
+ * @returns {{kid: string, ks: string, asset: {save_path: string, finished_at: number}, hist: {data: string}|undefined}|null}
+ */
 function _findDownloadedRow(id, source) {
   if (id == null || id === '' || !source) return null;
-  _ensure();
+  const db = _ensure();
   const kid = _keyId(id);
   const ks = String(source);
-  const asset = _db.prepare('SELECT save_path, finished_at FROM assets WHERE key_id = ? AND key_source = ?').get(kid, ks);
+  const asset = /** @type {{save_path: string, finished_at: number}|undefined} */ (
+    db.prepare('SELECT save_path, finished_at FROM assets WHERE key_id = ? AND key_source = ?').get(kid, ks)
+  );
   if (!asset) return null;
-  const hist = _db.prepare('SELECT data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks);
+  const hist = /** @type {{data: string}|undefined} */ (
+    db.prepare('SELECT data FROM history WHERE key_id = ? AND key_source = ?').get(kid, ks)
+  );
   return { kid, ks, asset, hist };
 }
 
-/** 组装查询条件（列过滤走索引，keyword 对 title/artist/album 做小写 LIKE） */
+/**
+ * 组装查询条件（列过滤走索引，keyword 对 title/artist/album 做小写 LIKE）
+ * @param {{source?: string, status?: string, keyword?: string}} opts
+ * @returns {{ws: string, params: string[]}}
+ */
 function _where(opts) {
   const parts = [];
+  /** @type {string[]} */
   const params = [];
   if (opts.source) { parts.push('key_source = ?'); params.push(String(opts.source)); }
   if (opts.status) { parts.push('status = ?'); params.push(String(opts.status)); }
@@ -404,17 +477,20 @@ function _where(opts) {
 
 /**
  * 查询历史
- * @param {Object} opts - { limit, offset, source, status, keyword, sort }
+ * @param {{limit?: number, offset?: number, source?: string, status?: string, keyword?: string, sort?: unknown}} [opts]
  */
 function query(opts = {}) {
-  _ensure();
+  const db = _ensure();
   const { limit = 50, offset = 0 } = opts;
   const { ws, params } = _where(opts);
   const orderBy = resolveSortOrder(opts.sort);
-  const total = _db.prepare(`SELECT count(*) AS c FROM history${ws}`).get(...params).c;
-  const rows = _db
+  const totalRow = /** @type {{c: number}|undefined} */ (
+    db.prepare(`SELECT count(*) AS c FROM history${ws}`).get(...params)
+  );
+  const total = totalRow ? totalRow.c : 0;
+  const rows = /** @type {Array<{data: string}>} */ (db
     .prepare(`SELECT data FROM history${ws} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
-    .all(...params, Number(limit) || 50, Number(offset) || 0);
+    .all(...params, Number(limit) || 50, Number(offset) || 0));
   return { items: rows.map(r => _parseEntry(r.data)).filter(Boolean), total };
 }
 
@@ -422,14 +498,25 @@ function query(opts = {}) {
  * 统计
  */
 function stats() {
-  _ensure();
-  const { total } = _db.prepare('SELECT count(*) AS total FROM history').get();
+  const db = _ensure();
+  const totalRow = /** @type {{total: number}|undefined} */ (
+    db.prepare('SELECT count(*) AS total FROM history').get()
+  );
+  const total = totalRow ? totalRow.total : 0;
+  /** @type {Record<string, {count: number, size: number}>} */
   const byStatus = {};
-  for (const r of _db.prepare('SELECT status, count(*) AS c, sum(json_extract(data, \'$.size\')) AS s FROM history GROUP BY status').all()) {
+  const statusRows = /** @type {Array<{status: string, c: number, s: number|null}>} */ (
+    db.prepare('SELECT status, count(*) AS c, sum(json_extract(data, \'$.size\')) AS s FROM history GROUP BY status').all()
+  );
+  for (const r of statusRows) {
     byStatus[r.status] = { count: r.c, size: r.s || 0 };
   }
+  /** @type {Record<string, Record<string, number>>} */
   const bySource = {};
-  for (const r of _db.prepare('SELECT key_source AS source, status, count(*) AS c FROM history GROUP BY key_source, status').all()) {
+  const sourceRows = /** @type {Array<{source: string, status: string, c: number}>} */ (
+    db.prepare('SELECT key_source AS source, status, count(*) AS c FROM history GROUP BY key_source, status').all()
+  );
+  for (const r of sourceRows) {
     if (!bySource[r.source]) bySource[r.source] = {};
     bySource[r.source][r.status] = r.c;
   }
@@ -445,13 +532,17 @@ function stats() {
 /**
  * 导入历史（备份恢复用）：合并去重；新条目排在现有历史之后（保持旧实现
  * 「当前记录在前、导入记录垫底」的顺序语义）。
- * @param {Array} entries - 备份文件里的历史数组
+ * @param {unknown} entries - 备份文件里的历史数组
  * @returns {number} 实际新增条数
  */
 function importEntries(entries) {
-  _ensure();
+  const db = _ensure();
   if (!Array.isArray(entries)) return 0;
-  const valid = entries.filter(e => e && typeof e === 'object' && (e.id || e.title));
+  const valid = entries.filter((e) => {
+    if (!e || typeof e !== 'object') return false;
+    const r = /** @type {Record<string, unknown>} */ (e);
+    return Boolean(r.id || r.title);
+  });
   let added = 0;
   // P2-5（2026-10-13 复审）：导入的新条目必须排在**当前最大 seq 之后**。
   //
@@ -462,28 +553,31 @@ function importEntries(entries) {
   //
   // 顺带一个好处：sqlite 的 AUTOINCREMENT 只增不减，显式写入比当前最大值还大
   // 的 seq 之后，后续正常 add() 的自增值仍然稳定大于所有导入条目。
-  const maxRow = _db.prepare('SELECT max(seq) AS m FROM history').get();
+  const maxRow = /** @type {{m: number|null}|undefined} */ (
+    db.prepare('SELECT max(seq) AS m FROM history').get()
+  );
   let above = (maxRow && Number(maxRow.m)) || 0;
-  const sel = _db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?');
-  for (const e of valid) {
+  const sel = db.prepare('SELECT seq, data FROM history WHERE key_id = ? AND key_source = ?');
+  for (const entry of valid) {
+    const e = /** @type {Record<string, unknown>} */ (entry);
     const kid = _keyId(e.id);
     const ks = String(e.source ?? '');
-    const existing = sel.get(kid, ks);
+    const existing = /** @type {{seq: number, data: string}|undefined} */ (sel.get(kid, ks));
     if (existing) {
       const prev = _parseEntry(existing.data);
       const merged = prev ? { ...prev, ...e } : { ...e };
       const row = _rowOf(merged);
-      _db.prepare('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?')
+      db.prepare('UPDATE history SET title=?, artist=?, album=?, status=?, save_path=?, finished_at=?, data=? WHERE seq=?')
         .run(row[2], row[3], row[4], row[5], row[6], row[7], row[8], existing.seq);
-      _syncAsset(_db, kid, ks, merged);
+      _syncAsset(db, kid, ks, merged);
     } else {
       above += 1;
       const row = _rowOf(e);
-      _db.prepare(`
+      db.prepare(`
         INSERT INTO history(key_id, key_source, title, artist, album, status, save_path, finished_at, seq, data)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], above, row[8]);
-      _syncAsset(_db, kid, ks, e);
+      _syncAsset(db, kid, ks, e);
       _count += 1;
       added += 1;
     }
@@ -497,14 +591,14 @@ function importEntries(entries) {
 /** WAL 落盘检查点（SQLite 每条写已即时提交，此处仅收敛 -wal 文件；退出时调用） */
 function flush() {
   if (!_db) return;
-  try { _db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (e) { logger.warn('[history] checkpoint 失败:', e.message); }
+  try { _db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (e) { logger.warn('[history] checkpoint 失败:', e instanceof Error ? e.message : e); }
 }
 
 /** 清空历史与去重索引 */
 function clear() {
-  _ensure();
-  _db.exec('DELETE FROM history');
-  _db.exec('DELETE FROM assets');
+  const db = _ensure();
+  db.exec('DELETE FROM history');
+  db.exec('DELETE FROM assets');
   _count = 0;
 }
 
@@ -512,19 +606,20 @@ function clear() {
  * 按 {id, source} 删除历史展示记录（不动磁盘文件）。
  * 刻意保留 assets 去重索引：徽标语义是「文件还在」而非「有历史记录」，
  * findDownloaded 对已删文件自愈回收，删记录不应把仍存在的文件的下载状态抹掉。
- * @param {Array<{id:string|number, source:string}>} entries
+ * @param {unknown} entries
  * @returns {number} 实际删除的历史行数
  */
 function remove(entries) {
-  _ensure();
+  const db = _ensure();
   if (!Array.isArray(entries) || !entries.length) return 0;
-  const del = _db.prepare('DELETE FROM history WHERE key_id = ? AND key_source = ?');
+  const del = db.prepare('DELETE FROM history WHERE key_id = ? AND key_source = ?');
   let removed = 0;
-  for (const e of entries) {
-    if (!e || typeof e !== 'object') continue;
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue;
+    const e = /** @type {Record<string, unknown>} */ (item);
     const kid = _keyId(e.id);
     if (!kid) continue;
-    removed += del.run(kid, String(e.source ?? '')).changes;
+    removed += Number(del.run(kid, String(e.source ?? '')).changes);
   }
   _count = Math.max(0, _count - removed);
   return removed;
@@ -539,19 +634,21 @@ function remove(entries) {
  *
  * 匹配用 REPLACE(save_path, '\', '/') 而不是等值比较：同一条记录可能由
  * path.join（反斜杠）或渲染层字符串（正斜杠）写入，判等太严会漏掉一半。
+ * @param {string} oldPath
+ * @param {string} newPath
  * @returns {number} 改写的历史行数（未命中为 0）
  */
 function relinkPath(oldPath, newPath) {
-  _ensure();
+  const db = _ensure();
   const like = typeof oldPath === 'string' ? oldPath.trim().replace(/\\/g, '/') : '';
   if (!like || typeof newPath !== 'string' || !newPath.trim()) return 0;
   const nocase = process.platform === 'win32' ? ' COLLATE NOCASE' : '';
   const param = process.platform === 'win32' ? like.toLowerCase() : like;
 
-  const rows = _db.prepare(
+  const rows = /** @type {Array<{seq: number, key_id: string, key_source: string, data: string}>} */ (db.prepare(
     `SELECT seq, key_id, key_source, data FROM history WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`,
-  ).all(param);
-  const upd = _db.prepare('UPDATE history SET save_path=?, data=? WHERE seq=?');
+  ).all(param));
+  const upd = db.prepare('UPDATE history SET save_path=?, data=? WHERE seq=?');
   let changed = 0;
   for (const r of rows) {
     let entry = null;
@@ -562,11 +659,11 @@ function relinkPath(oldPath, newPath) {
       }
     }
     upd.run(newPath, entry ? JSON.stringify(entry) : r.data, r.seq);
-    if (entry) _syncAsset(_db, r.key_id, r.key_source, entry);
+    if (entry) _syncAsset(db, r.key_id, r.key_source, entry);
     changed += 1;
   }
   // 展示行已被 _trim 淘汰、只剩去重索引的孤儿：单独扫一遍 assets
-  _db.prepare(`UPDATE assets SET save_path=? WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`)
+  db.prepare(`UPDATE assets SET save_path=? WHERE REPLACE(save_path, '\\', '/') = ?${nocase}`)
     .run(newPath, param);
   return changed;
 }
@@ -581,10 +678,10 @@ function relinkPath(oldPath, newPath) {
  * @returns {Array<{id:string,source:string,title:string,artist:string,savePath:string}>}
  */
 function donePathRefs() {
-  _ensure();
-  const rows = _db.prepare(
+  const db = _ensure();
+  const rows = /** @type {Array<{key_id: string, key_source: string, title: string, artist: string, save_path: string}>} */ (db.prepare(
     "SELECT key_id, key_source, title, artist, save_path FROM history WHERE status = 'done' AND save_path <> ''",
-  ).all();
+  ).all());
   return rows.map(r => ({
     id: r.key_id, source: r.key_source, title: r.title, artist: r.artist, savePath: r.save_path,
   }));
