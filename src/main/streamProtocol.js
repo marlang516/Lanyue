@@ -58,6 +58,14 @@ const logger = require('../utils/logger');
 const registry = require('./streamRegistry');
 const { createGate } = require('../utils/concurrencyGate');
 
+/** @typedef {import('http').IncomingMessage & { statusCode: number }} HttpRes */
+/** @typedef {import('./streamRegistry').StreamEntry} StreamEntry */
+/** @typedef {{
+ *   canRefresh: (entry: StreamEntry) => boolean,
+ *   markRefreshed: (entry: StreamEntry|null, next: {url?:string|URL, referer?:string}|null) => StreamEntry|null,
+ *   assertUrl: (url: unknown) => Promise<{ok:boolean, reason?:string, url:URL, ips:string[]}>,
+ * }} RefreshDeps */
+
 /**
  * 同时最多几条上游取流握手。
  *
@@ -174,7 +182,7 @@ function contentTypeOf(res) {
 
 /**
  * 把上游 http(s) 响应的头转成给 audio 元素的 Response 头
- * @param {import('http').IncomingMessage} res
+ * @param {HttpRes} res
  * @param {boolean} partial 是否 206
  * @param {number} contentLength
  * @returns {Record<string, string>}
@@ -202,7 +210,7 @@ function buildResponseHeaders(res, partial, contentLength) {
  * @param {string[]} ips
  * @param {string} referer
  * @param {string|null} rangeHeader
- * @returns {Promise<import('http').IncomingMessage>} 失败时 reject
+ * @returns {Promise<HttpRes>} 失败时 reject
  */
 function requestUpstream(u, ips, referer, rangeHeader) {
   const lib = u.protocol === 'https:' ? require('https') : require('http');
@@ -228,7 +236,7 @@ function requestUpstream(u, ips, referer, rangeHeader) {
       // （缓冲满 / 暂停播放）停读 30 秒就会掐断健康连接。看门狗只守
       // 「等第一个字节」阶段，响应一到达就解除。
       req.setTimeout(0);
-      resolve(res);
+      resolve(/** @type {HttpRes} */ (res));
     });
     req.on('error', reject);
     // 等第一个字节的耐心（不是整首的时限，也不覆盖响应体阶段，见上）
@@ -243,14 +251,13 @@ function requestUpstream(u, ips, referer, rangeHeader) {
  * @param {string} referer
  * @param {string|null} rangeHeader
  * @param {number} [depth]
- * @returns {Promise<import('http').IncomingMessage>}
+ * @returns {Promise<HttpRes>}
  */
 async function requestUpstreamFollowing(u0, ips0, referer, rangeHeader, depth = 5) {
   if (depth <= 0) throw new Error('too many redirects');
   const res = await requestUpstream(u0, ips0, referer, rangeHeader);
   const loc = res.headers && res.headers.location;
-  const status = res.statusCode || 0;
-  if (status >= 300 && status < 400 && loc) {
+  if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
     res.resume();
     const next = new URL(loc, u0.toString()).toString();
     let nextReferer = referer;
@@ -261,20 +268,11 @@ async function requestUpstreamFollowing(u0, ips0, referer, rangeHeader, depth = 
     } catch (_e) { /* 解析失败保持原 referer */ }
     // 重定向目标同样要过 SSRF 校验，否则第一跳的校验形同虚设
     const check = await assertPublicHttpUrl(next);
-    if (!check.ok || !check.url || !check.ips) throw new Error(`URL 校验失败: ${check.reason}`);
-    return requestUpstreamFollowing(check.url, check.ips, nextReferer, rangeHeader, depth - 1);
+    if (!check.ok) throw new Error(`URL 校验失败: ${check.reason}`);
+    return requestUpstreamFollowing(/** @type {URL} */ (check.url), /** @type {string[]} */ (check.ips), nextReferer, rangeHeader, depth - 1);
   }
   return res;
 }
-
-/**
- * @typedef {import('./streamRegistry').StreamEntry} StreamEntry
- * @typedef {{
- *   canRefresh: (entry: StreamEntry) => boolean,
- *   markRefreshed: (entry: StreamEntry|null, next: {url?:string|URL, referer?:string}|null) => StreamEntry|null,
- *   assertUrl: (url: unknown) => Promise<{ok:boolean, reason?:string, url?:URL, ips?:string[]}>,
- * }} RefreshDeps
- */
 
 /**
  * 签名 URL 过期后的回源重取（D-35）
@@ -287,7 +285,7 @@ async function requestUpstreamFollowing(u0, ips0, referer, rangeHeader, depth = 
  * @param {RefreshDeps} deps  { canRefresh, markRefreshed, assertUrl }
  * @param {string} referer 原请求的 referer
  * @param {string|null} rangeHeader 原请求的 Range 头，重放时原样沿用
- * @returns {Promise<import('http').IncomingMessage|null>}
+ * @returns {Promise<HttpRes|null>}
  */
 async function refreshUpstreamOn403(entry, deps, referer, rangeHeader) {
   const { canRefresh, markRefreshed, assertUrl } = deps;
@@ -313,7 +311,7 @@ async function refreshUpstreamOn403(entry, deps, referer, rangeHeader) {
 
   // 关键：新 URL 也要过 SSRF 校验。它来自渲染层/平台插件，
   // 不能因为「是自己解析出来的」就当作可信输入。
-  /** @type {{ok:boolean, reason?:string, url?:URL, ips?:string[]}|null} */
+  /** @type {{ok:boolean, reason?:string, url:URL, ips:string[]}|null} */
   let check = null;
   try {
     check = await assertUrl(next.url);
@@ -321,7 +319,7 @@ async function refreshUpstreamOn403(entry, deps, referer, rangeHeader) {
     logger.warn('[stream] 重取 URL 校验异常:', e instanceof Error ? e.message : e);
     return null;
   }
-  if (!check || !check.ok || !check.url || !check.ips) {
+  if (!check || !check.ok) {
     logger.warn('[stream] 重取 URL 被 SSRF 校验拒绝:', check && check.reason);
     return null;
   }
@@ -451,14 +449,10 @@ function registerStreamScheme(protocol, resolveMeta) {
       check = meta.check;
     } else {
       check = await assertPublicHttpUrl(meta.url);
-      if (!check.ok || !check.url || !check.ips) {
+      if (!check.ok) {
         logger.warn('[stream] URL 校验失败:', check.reason);
         return new Response('URL rejected', { status: 403 });
       }
-    }
-    if (!check || !check.url || !check.ips || !check.ips.length) {
-      logger.warn('[stream] URL 校验结果不完整，拒绝本次请求:', request.url);
-      return new Response('URL rejected', { status: 403 });
     }
 
     // Range 头**只透传上游给的值**，且必须先过 normalizeRangeHeader。
@@ -477,7 +471,8 @@ function registerStreamScheme(protocol, resolveMeta) {
       return new Response('too many streams', { status: 503, headers: { 'Retry-After': '1' } });
     }
     try {
-      res = await requestUpstreamFollowing(check.url instanceof URL ? check.url : new URL(String(check.url)), check.ips, meta.referer || '', rangeHeader);
+      const verified = /** @type {{ url?: URL, ips?: string[] }} */ (check);
+      res = await requestUpstreamFollowing(/** @type {URL} */ (verified.url), /** @type {string[]} */ (verified.ips), meta.referer || '', rangeHeader);
     } catch (e) {
       logger.warn('[stream] 上游请求失败:', e instanceof Error ? e.message : e);
       return new Response('upstream failed', { status: 502 });
@@ -493,23 +488,21 @@ function registerStreamScheme(protocol, resolveMeta) {
       const deps = {
         canRefresh: registry.canRefreshStream,
         markRefreshed: registry.markStreamRefreshed,
-        assertUrl: assertPublicHttpUrl,
+        assertUrl: /** @type {RefreshDeps['assertUrl']} */ (/** @type {unknown} */ (assertPublicHttpUrl)),
       };
       const refreshed = await refreshUpstreamOn403(meta, deps, meta.referer || '', rangeHeader);
       if (!refreshed) return new Response('upstream 403', { status: 403 });
       res = refreshed;
       // 重取成功不代表这一次请求就成立：越界 Range 仍会拿到 416。
       // 如实透传，落到下面那条 partial 判定之外，绝不伪造成 206/200。
-      const refreshedStatus = res.statusCode || 0;
-      if (refreshedStatus >= 400) {
+      if (res.statusCode >= 400) {
         res.resume();
-        return new Response('upstream ' + refreshedStatus, { status: refreshedStatus });
+        return new Response('upstream ' + res.statusCode, { status: res.statusCode });
       }
-    } else if ((res.statusCode || 0) >= 400) {
+    } else if (res.statusCode >= 400) {
       // 非 403 的 4xx/5xx 如实透传状态码，不伪装成音频，也不浪费一次重取
-      const errStatus = res.statusCode || 0;
       res.resume();
-      return new Response('upstream ' + errStatus, { status: errStatus });
+      return new Response('upstream ' + res.statusCode, { status: res.statusCode });
     }
 
     const declared = parseInt(res.headers['content-length'] || '0', 10);
@@ -541,8 +534,11 @@ function registerStreamScheme(protocol, resolveMeta) {
   return STREAM_SCHEME;
 }
 
-/** 从 Content-Range 解析这一段的长度（206 必有 Content-Range） */
-/** @param {import('http').IncomingHttpHeaders} headers @returns {number} */
+/**
+ * 从 Content-Range 解析这一段的长度（206 必有 Content-Range）
+ * @param {import('http').IncomingHttpHeaders} headers
+ * @returns {number}
+ */
 function contentLengthOfRange(headers) {
   const cr = headers['content-range'];
   if (cr) {
