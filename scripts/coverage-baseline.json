@@ -1,14 +1,21 @@
 {
-  "generatedAt": "2026-12-26",
-  "measuredCommand": "node --test --test-concurrency=4 --experimental-test-coverage --test-coverage-include=src/** test/*.test.js test/!(quarantine)/**/*.test.js",
-  "measuredOverallLine": 75.61,
-  "overallLineMin": 75,
+  "generatedAt": "2027-01-02",
+  "measuredCommand": "node --test --test-concurrency=4 --experimental-test-coverage --test-coverage-include=src/** test/*.test.js 'test/!(quarantine)/**/*.test.js'",
+  "measuredOverallLine": 77.97,
+  "overallLineMin": 76,
   "coreLineMin": 90,
   "coreFiles": [
-    "urlGuard.js",
-    "webdavGrants.js",
-    "dataMigration.js",
-    "crossSourceAggregate.js",
-    "ipcContract.js"
-  ]
+    "src/utils/urlGuard.js",
+    "src/main/webdavGrants.js",
+    "src/utils/dataMigration.js",
+    "src/utils/crossSourceAggregate.js",
+    "src/shared/ipcContract.js"
+  ],
+  "watchFiles": {
+    "src/renderer/app/stores/player.ts": { "lineMin": 85, "measuredLine": 91.25 },
+    "src/renderer/app/stores/settings.ts": { "lineMin": 38, "measuredLine": 43.73 },
+    "src/renderer/app/core/outputSync.ts": { "lineMin": 78, "measuredLine": 84.96 }
+  },
+  "minMeasuredFiles": 200,
+  "scopeNote": "measuredOverallLine 是 Node 内置覆盖率对『被测试加载过的 src 文件』的 all files 行覆盖率：子进程（16 个 spawnSync runner）的覆盖率由 Node 自动合并，不从分母漏掉；未加载的 31 个 .vue（node --test 编译不了模板）与 46 个只在 Electron 主进程/独立窗口跑的脚本不进分子也不进分母，门禁每次运行都会打印这条账目。"
 }

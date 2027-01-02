@@ -3,13 +3,17 @@
 /**
  * FR-A3：覆盖率基线防倒退门禁的守卫与自测
  *
- * 钉四件事：
- *   1. 解析器认得 Node 内置覆盖率报告表（# all files 汇总 + 每文件行%）；
- *   2. 判定器对「整体低于基线 / 核心模块低于 90% / 核心文件缺失 / 无汇总行」都真的会红
- *      （带否定对照，避免写成恒真式）；
- *   3. 基线配置与实际相符：核心模块清单里的每个名字在 src 下有唯一落点、门槛为 90、
- *      基线不高于首测实测值；
- *   4. 接线：ci.yml 有 coverage-gate 独立 job 调 npm run test:coverage:gate；
+ * 钉这几件事：
+ *   1. 解析器认得 Node 内置覆盖率报告表（TAP `#` 与 spec `ℹ` 两种前缀），并按目录树把文件
+ *      还原成仓库相对路径（不同目录的同名文件不许合并）；
+ *   2. 判定器对「整体低于基线 / 核心模块低于 90% / 核心文件缺失 / 观察名单缺失或低于下限 /
+ *      报告里文件数过少 / 无汇总行」都真的会红（带否定对照，避免写成恒真式）；
+ *   3. 统计账目：报告只给「被加载过的文件」计分，未加载的 .vue 与主进程脚本不进分母，
+ *      summarizeScope 要把账算清；
+ *   4. 基线配置与实际相符：核心模块与观察名单都是 src 下的真实相对路径、门槛不高于实测；
+ *   5. 子进程（spawnSync 起的 runner）覆盖率确实进了报告——这是本仓 16 个 runner 的代码
+ *      （stores/player.ts 等）能被门禁看见的前提，不能被静默改坏；
+ *   6. 接线：ci.yml 有 coverage-gate 独立 job 调 npm run test:coverage:gate；
  *      该门禁不进离线 verify 链（避免拖慢本地验证）。
  */
 
@@ -17,12 +21,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const {
   parseCoverageReport,
+  summarizeScope,
   readBaseline,
   evaluateCoverage,
 } = require('../scripts/check-coverage-gate.cjs');
@@ -35,33 +41,63 @@ const SAMPLE = `
 # src              |        |          |         |
 #  utils           |        |          |         |
 #   urlGuard.js    |  96.99 |    84.40 |   97.50 | 387
-#  main            |        |          |         |
-#   webdavGrants.js | 100.00 |    90.48 |  100.00 |
 #   dataMigration.js | 97.60 |    87.50 |  100.00 | 55-60
 #   crossSourceAggregate.js | 100.00 |    95.54 |  100.00 |
+#  main            |        |          |         |
+#   webdavGrants.js | 100.00 |    90.48 |  100.00 |
+#   ipc            |        |          |         |
+#    prefs.js      |  78.00 |   100.00 |    0.00 | 116-148
 #  shared          |        |          |         |
 #   ipcContract.js |  99.31 |    90.74 |  100.00 | 467-470
+#   prefs.js       |  90.00 |   100.00 |  100.00 |
 # --------------------------------
 # all files        |  75.77 |    79.83 |   62.83 |
 # --------------------------------
 # end of coverage report
 `;
 
+/** 同一份报告的 spec reporter 形态（Node 26 本地输出：`ℹ` 前缀，缩进多一格） */
+const SAMPLE_SPEC = SAMPLE.split('\n')
+  .map((l) => (l.startsWith('# ') ? `ℹ${l.slice(1)}` : l))
+  .join('\n');
+
+const CORE = [
+  'src/utils/urlGuard.js',
+  'src/main/webdavGrants.js',
+  'src/utils/dataMigration.js',
+  'src/utils/crossSourceAggregate.js',
+  'src/shared/ipcContract.js',
+];
+
 const BASELINE = {
   overallLineMin: 75,
   coreLineMin: 90,
-  coreFiles: ['urlGuard.js', 'webdavGrants.js', 'dataMigration.js', 'crossSourceAggregate.js', 'ipcContract.js'],
+  coreFiles: CORE,
+  watchFiles: { 'src/main/ipc/prefs.js': { lineMin: 70, measuredLine: 78 } },
+  minMeasuredFiles: 3,
 };
 
-test('parseCoverageReport：解析 all files 与各文件行覆盖率（忽略目录/表头行）', () => {
+test('parseCoverageReport：按目录树还原相对路径，同名文件不同目录不合并', () => {
   const r = parseCoverageReport(SAMPLE);
   assert.equal(r.overall, 75.77);
-  assert.equal(r.files['urlGuard.js'], 96.99);
-  assert.equal(r.files['webdavGrants.js'], 100);
-  assert.equal(r.files['dataMigration.js'], 97.6);
-  assert.equal(r.files['crossSourceAggregate.js'], 100);
-  assert.equal(r.files['ipcContract.js'], 99.31);
-  assert.ok(!('src' in r.files) && !('utils' in r.files), '目录辅助行不许当成文件覆盖率');
+  assert.equal(r.files['src/utils/urlGuard.js'], 96.99);
+  assert.equal(r.files['src/main/webdavGrants.js'], 100);
+  assert.equal(r.files['src/utils/dataMigration.js'], 97.6);
+  assert.equal(r.files['src/utils/crossSourceAggregate.js'], 100);
+  assert.equal(r.files['src/shared/ipcContract.js'], 99.31);
+  assert.equal(r.files['src/main/ipc/prefs.js'], 78);
+  assert.equal(r.files['src/shared/prefs.js'], 90, '同名不同目录的 prefs.js 必须各算各的');
+  const keys = Object.keys(r.files);
+  assert.ok(!keys.includes('src') && !keys.includes('src/utils'), '目录辅助行不许当成文件覆盖率');
+  assert.equal(keys.length, 7);
+});
+
+test('parseCoverageReport：spec reporter 的 ℹ 前缀报告也能解析出同样的结果', () => {
+  const r = parseCoverageReport(SAMPLE_SPEC);
+  assert.equal(r.overall, 75.77);
+  assert.equal(r.files['src/utils/urlGuard.js'], 96.99);
+  assert.equal(r.files['src/main/ipc/prefs.js'], 78);
+  assert.equal(Object.keys(r.files).length, 7);
 });
 
 test('parseCoverageReport：没有报告表的输出解析为空（不是假绿）', () => {
@@ -70,13 +106,32 @@ test('parseCoverageReport：没有报告表的输出解析为空（不是假绿�
   assert.deepEqual(r.files, {});
 });
 
-test('evaluateCoverage：全部达标时通过并返回各核心模块判定', () => {
-  const v = evaluateCoverage(parseCoverageReport(SAMPLE), BASELINE);
+test('summarizeScope：未加载的文件单独记账（.vue 与只在 Electron 里跑的脚本分开数）', () => {
+  const disk = [
+    { rel: 'src/utils/urlGuard.js', kind: 'script' },
+    { rel: 'src/renderer/App.vue', kind: 'vue' },
+    { rel: 'src/main/preload.js', kind: 'script' },
+    { rel: 'src/renderer/main.ts', kind: 'script' },
+  ];
+  const report = parseCoverageReport(SAMPLE);
+  const s = summarizeScope(disk, report.files);
+  assert.equal(s.total, 4);
+  assert.deepEqual(s.measured.map((f) => f.rel), ['src/utils/urlGuard.js']);
+  assert.deepEqual(s.unloadedVue.map((f) => f.rel), ['src/renderer/App.vue']);
+  assert.deepEqual(s.unloadedScript.map((f) => f.rel), ['src/main/preload.js', 'src/renderer/main.ts']);
+  // 否定对照：报告里没有该路径时它不被算作已加载
+  assert.equal(summarizeScope([{ rel: 'src/utils/urlGuard.js', kind: 'script' }], { urlGuard: 90 }).measured.length, 0);
+});
+
+test('evaluateCoverage：全部达标时通过并返回核心模块与观察名单判定', () => {
+  const v = evaluateCoverage(parseCoverageReport(SAMPLE), BASELINE, { measuredCount: 7 });
   assert.equal(v.ok, true);
   assert.deepEqual(v.errors, []);
   assert.equal(v.overall, 75.77);
   assert.equal(v.core.length, 5);
   assert.ok(v.core.every((c) => c.ok));
+  assert.equal(v.watch.length, 1);
+  assert.equal(v.watch[0].ok, true);
 });
 
 test('evaluateCoverage：整体低于基线 → 失败并列出基线差值', () => {
@@ -90,18 +145,36 @@ test('evaluateCoverage：核心模块低于 90% → 失败并点名该文件（�
   const report = parseCoverageReport(SAMPLE.replace('96.99', '89.99'));
   const v = evaluateCoverage(report, BASELINE);
   assert.equal(v.ok, false);
-  const hit = v.errors.find((e) => /urlGuard\.js 行覆盖率 89\.99% 低于门槛 90%/.test(e));
+  const hit = v.errors.find((e) => /src\/utils\/urlGuard\.js 行覆盖率 89\.99% 低于门槛 90%/.test(e));
   assert.ok(hit, 'urlGuard 89.99% 必须被门槛拦下:\n' + v.errors.join('\n'));
-  assert.equal(v.core.find((c) => c.file === 'urlGuard.js').ok, false);
+  assert.equal(v.core.find((c) => c.file === 'src/utils/urlGuard.js').ok, false);
   // 否定对照：只差 0.01 但改成 90.00 就应通过
   assert.equal(evaluateCoverage(parseCoverageReport(SAMPLE.replace('96.99', '90.00')), BASELINE).ok, true);
 });
 
-test('evaluateCoverage：核心文件从报告消失 / 缺 all files 行 → 一律 fail-closed', () => {
+test('evaluateCoverage：观察名单的文件低于下限或从报告消失 → 一律失败', () => {
+  const low = parseCoverageReport(SAMPLE.replace('78.00', '69.50'));
+  const v1 = evaluateCoverage(low, BASELINE);
+  assert.equal(v1.ok, false);
+  assert.ok(v1.errors.some((e) => /观察名单 src\/main\/ipc\/prefs\.js 行覆盖率 69\.5% 低于下限 70%/.test(e)), v1.errors.join('\n'));
+
+  const missing = parseCoverageReport(SAMPLE.replace(/#\s+prefs\.js\s+\|\s+78\.00.*\n/, ''));
+  const v2 = evaluateCoverage(missing, BASELINE);
+  assert.equal(v2.ok, false);
+  assert.ok(v2.errors.some((e) => /观察名单 src\/main\/ipc\/prefs\.js 未出现在覆盖率报告中/.test(e)), v2.errors.join('\n'));
+  // 同基名的另一目录文件在报告里，不能顶替它
+  assert.ok(missing.files['src/shared/prefs.js'] === 90);
+});
+
+test('evaluateCoverage：核心文件从报告消失 / 报告里文件太少 / 缺 all files 行 → 一律 fail-closed', () => {
   const missingCore = parseCoverageReport(SAMPLE.replace(/#\s+ipcContract\.js.*\n/, ''));
   const v1 = evaluateCoverage(missingCore, BASELINE);
   assert.equal(v1.ok, false);
-  assert.ok(v1.errors.some((e) => /ipcContract\.js 未出现在覆盖率报告中/.test(e)));
+  assert.ok(v1.errors.some((e) => /src\/shared\/ipcContract\.js 未出现在覆盖率报告中/.test(e)));
+
+  const tooFew = evaluateCoverage(parseCoverageReport(SAMPLE), BASELINE, { measuredCount: 2 });
+  assert.equal(tooFew.ok, false);
+  assert.ok(tooFew.errors.some((e) => /src 文件只有 2 个，低于下限 3/.test(e)), tooFew.errors.join('\n'));
 
   const noSummary = parseCoverageReport(SAMPLE.replace(/# all files.*\n/, ''));
   const v2 = evaluateCoverage(noSummary, BASELINE);
@@ -109,32 +182,52 @@ test('evaluateCoverage：核心文件从报告消失 / 缺 all files 行 → 一
   assert.ok(v2.errors.some((e) => /缺少 "# all files" 汇总行/.test(e)));
 });
 
-test('基线配置与实际仓库对齐：核心模块在 src 下唯一落点、门槛=90、基线不高于实测值', () => {
+test('基线配置与实际仓库对齐：核心模块/观察名单是真实相对路径、门槛不高于实测值', () => {
   const b = readBaseline();
   assert.equal(b.coreLineMin, 90, 'FR-A3 要求核心纯逻辑模块行覆盖率 ≥90%');
   assert.deepEqual(
     [...b.coreFiles].sort(),
-    ['crossSourceAggregate.js', 'dataMigration.js', 'ipcContract.js', 'urlGuard.js', 'webdavGrants.js'],
-    '核心模块清单必须与 PRD FR-A3 点名的五个模块一致',
+    [
+      'src/main/webdavGrants.js',
+      'src/shared/ipcContract.js',
+      'src/utils/crossSourceAggregate.js',
+      'src/utils/dataMigration.js',
+      'src/utils/urlGuard.js',
+    ],
+    '核心模块清单必须与 PRD FR-A3 点名的五个模块一致（写仓库相对路径）',
   );
-  const allSrcFiles = [];
-  (function walk(dir) {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, ent.name);
-      if (ent.isDirectory()) walk(p);
-      else if (/\.(js|mjs|cjs|ts)$/.test(ent.name)) allSrcFiles.push(ent.name);
-    }
-  })(path.join(ROOT, 'src'));
-  for (const name of b.coreFiles) {
-    const hits = allSrcFiles.filter((n) => n === name);
-    assert.equal(hits.length, 1, `${name} 在 src 下应恰好 1 个落点（覆盖率表按基名匹配），实际 ${hits.length} 个`);
+  for (const rel of b.coreFiles) assert.ok(fs.existsSync(path.join(ROOT, rel)), `核心模块路径不存在: ${rel}`);
+  for (const [rel, cfg] of Object.entries(b.watchFiles)) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `观察名单路径不存在: ${rel}`);
+    assert.ok(cfg.lineMin <= cfg.measuredLine, `${rel} 的下限不得高于实测`);
   }
+  assert.ok(b.watchFiles['src/renderer/app/stores/player.ts'], '全仓最大的 player.ts 必须在观察名单里');
+  assert.ok(b.minMeasuredFiles >= 1, 'minMeasuredFiles 必须是正整数');
+
   const raw = JSON.parse(read('scripts/coverage-baseline.json'));
-  assert.ok(Number.isFinite(raw.measuredOverallLine), '基线文件必须记录首测实测值');
+  assert.ok(Number.isFinite(raw.measuredOverallLine), '基线文件必须记录实测值');
   assert.ok(b.overallLineMin <= raw.measuredOverallLine,
-    '门槛不得高于首测实测值（否则首跑必红，等于假配置）');
+    '门槛不得高于实测值（否则首跑必红，等于假配置）');
   assert.ok(raw.measuredOverallLine - b.overallLineMin <= 3,
-    '门槛离实测值太远会放过真实倒退，基线须邻近首测值');
+    '门槛离实测值太远会放过真实倒退，基线须邻近实测值');
+  assert.match(String(raw.scopeNote), /被测试加载过/, '基线文件要写清统计口径（分母只含被加载过的文件）');
+});
+
+test('子进程覆盖率进报告：spawnSync 起的 runner 覆盖的 player.ts 必须出现在报告里', { timeout: 180000 }, () => {
+  // 在测试子进程里再起 node --test 要清掉 NODE_TEST_CONTEXT，否则 Node 视作递归调用直接跳过
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [
+    '--test',
+    '--experimental-test-coverage',
+    '--test-coverage-include=src/**',
+    'test/player-gapless.test.js',
+  ], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env });
+  assert.equal(r.status, 0, `${r.stdout || ''}\n${r.stderr || ''}`);
+  const report = parseCoverageReport(`${r.stdout || ''}${r.stderr || ''}`);
+  const line = report.files['src/renderer/app/stores/player.ts'];
+  assert.ok(typeof line === 'number' && line > 0,
+    'player-gapless.test.js 用 spawnSync 起 runner 跑 stores/player.ts，它必须计进覆盖率报告（子进程覆盖率由 Node 自动合并）');
 });
 
 test('接线守卫：CI 独立 job 跑覆盖率门禁，且不拖慢离线 verify 链', () => {
