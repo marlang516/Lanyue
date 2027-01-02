@@ -34,6 +34,27 @@ const MAX_QUEUE_ATTEMPTS = 10;
 const RETRY_BASE_MS = 60 * 1000;
 const RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * @typedef {Object} ScrobbleEvent
+ * @property {string} type
+ * @property {string} title
+ * @property {string} artist
+ * @property {string} album
+ * @property {string} albumArtist
+ * @property {number} duration
+ * @property {number} timestamp
+ */
+
+/**
+ * @typedef {Object} QueueItem
+ * @property {string} id
+ * @property {string} provider
+ * @property {ScrobbleEvent} event
+ * @property {number} attempts
+ * @property {number} retryAt
+ * @property {number} addedAt
+ */
+
 /** @param {string} code @param {unknown} [detail] */
 function scrobbleError(code, detail) {
   /** @type {Error & { code?: string, detail?: unknown }} */
@@ -43,12 +64,27 @@ function scrobbleError(code, detail) {
   return e;
 }
 
+/**
+ * @param {unknown} e
+ * @returns {Record<string, unknown>}
+ */
 function errorReply(e) {
-  const code = e && e.code ? String(e.code) : 'ERROR';
-  const detail = e && e.detail ? e.detail : null;
+  const err = /** @type {{code?: string, detail?: unknown}} */ (e || {});
+  const code = err.code ? String(err.code) : 'ERROR';
+  const detail = err.detail ? err.detail : null;
+  /** @type {Record<string, unknown>} */
   const out = { ok: false, error: code };
   if (detail) out.detail = detail;
   return out;
+}
+
+/**
+ * @param {unknown} e
+ * @returns {string|undefined}
+ */
+function codeOrMessage(e) {
+  const err = /** @type {{code?: string, message?: string}} */ (e || {});
+  return err.code || err.message;
 }
 
 /**
@@ -59,26 +95,32 @@ function createScrobbleService(deps) {
   const log = logger || { warn: () => {} };
   const fetchImpl = deps.fetchImpl || (typeof fetch === 'function' ? fetch : null);
   const userAgent = version ? `Lanyue/${version}` : 'Lanyue';
-  const nowMs = typeof deps.now === 'function' ? () => Number(deps.now()) : () => Date.now();
+  const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
+  const nowMs = () => Number(nowFn());
   let queueSeq = 0;
+  /** @type {Promise<{sent: number, remaining: number}>|null} */
   let flushPromise = null;
 
+  /** @param {number} attempts */
   function retryDelay(attempts) {
     return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * Math.pow(2, Math.max(0, attempts - 1)));
   }
 
+  /** @returns {QueueItem[]} */
   function readQueue() {
     const raw = prefs.get(PREF.queue);
     if (!Array.isArray(raw)) return [];
-    return raw.filter((item) => item && typeof item === 'object'
+    return /** @type {QueueItem[]} */ (raw.filter((item) => item && typeof item === 'object'
       && (item.provider === 'lastfm' || item.provider === 'listenbrainz')
-      && item.event && typeof item.event === 'object');
+      && item.event && typeof item.event === 'object'));
   }
 
+  /** @param {QueueItem[]} list */
   function writeQueue(list) {
     prefs.set(PREF.queue, list.slice(-QUEUE_MAX));
   }
 
+  /** @param {string} provider */
   function providerActive(provider) {
     if (provider === 'lastfm') {
       return prefs.get(PREF.lastfmEnabled) === true && prefs.hasSecret(PREF.lastfmSessionKey);
@@ -86,6 +128,10 @@ function createScrobbleService(deps) {
     return prefs.get(PREF.listenbrainzEnabled) === true && prefs.hasSecret(PREF.listenbrainzToken);
   }
 
+  /**
+   * @param {string} provider
+   * @param {ScrobbleEvent} event
+   */
   function enqueueScrobble(provider, event) {
     const list = readQueue();
     const dup = list.some((i) => i.provider === provider
@@ -106,13 +152,18 @@ function createScrobbleService(deps) {
     writeQueue(list);
   }
 
+  /** @param {string} provider */
   function dropQueued(provider) {
     const list = readQueue();
     const next = provider ? list.filter((i) => i.provider !== provider) : [];
     if (next.length !== list.length) writeQueue(next);
   }
 
-  /** @param {string} url @param {RequestInit} init */
+  /**
+   * @param {string} url
+   * @param {RequestInit} init
+   * @returns {Promise<{ok: boolean, status: number, data: unknown}>}
+   */
   async function requestJson(url, init) {
     const f = deps.fetchImpl || fetchImpl;
     if (typeof f !== 'function') throw scrobbleError('HTTP_ERROR', 'fetch unavailable');
@@ -125,13 +176,14 @@ function createScrobbleService(deps) {
     try {
       res = await f(url, opts);
     } catch (e) {
-      throw scrobbleError('HTTP_ERROR', e && e.message ? String(e.message) : 'network');
+      throw scrobbleError('HTTP_ERROR', e instanceof Error && e.message ? String(e.message) : 'network');
     }
     let data = null;
     try { data = await res.json(); } catch (_e) { data = null; }
     return { ok: !!res.ok, status: Number(res.status) || 0, data };
   }
 
+  /** @param {string} key */
   function readPlain(key) {
     const v = prefs.get(key);
     return typeof v === 'string' ? v : '';
@@ -152,7 +204,13 @@ function createScrobbleService(deps) {
     return readPlain(PREF.listenbrainzToken).trim();
   }
 
-  /** 调用 Last.fm Web API（POST 表单 + api_sig）。 */
+  /**
+   * 调用 Last.fm Web API（POST 表单 + api_sig）。
+   * @param {string} method
+   * @param {Record<string, string|number>} params
+   * @param {{needsSession?: boolean}} [opts]
+   * @returns {Promise<Record<string, unknown>>}
+   */
   async function lastfmCall(method, params, { needsSession = false } = {}) {
     const { apiKey, apiSecret } = readLastfmCredentials();
     if (!apiKey || !apiSecret) throw scrobbleError('LASTFM_NOT_CONFIGURED');
@@ -165,7 +223,7 @@ function createScrobbleService(deps) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
-    const data = res.data && typeof res.data === 'object' ? res.data : {};
+    const data = /** @type {Record<string, unknown>} */ (res.data && typeof res.data === 'object' ? res.data : {});
     // Last.fm 错误体：{ error: 6, message: '...' }；HTTP 状态码不总是可靠
     if (data.error !== undefined) {
       throw scrobbleError('LASTFM_API_ERROR', {
@@ -177,7 +235,12 @@ function createScrobbleService(deps) {
     return data;
   }
 
-  /** 调用 ListenBrainz API（Authorization: Token）。 */
+  /**
+   * 调用 ListenBrainz API（Authorization: Token）。
+   * @param {string} url
+   * @param {RequestInit} init
+   * @param {string} token
+   */
   async function listenbrainzCall(url, init, token) {
     if (!token) throw scrobbleError('LISTENBRAINZ_NOT_CONNECTED');
     const res = await requestJson(url, {
@@ -257,7 +320,7 @@ function createScrobbleService(deps) {
       prefs.set(PREF.lastfmPendingToken, token);
       return { ok: true, url: protocol.buildLastfmAuthUrl(apiKey, token) };
     } catch (e) {
-      log.warn('[scrobble] Last.fm 授权发起失败:', e.code || e.message);
+      log.warn('[scrobble] Last.fm 授权发起失败:', codeOrMessage(e));
       return errorReply(e);
     }
   }
@@ -267,7 +330,7 @@ function createScrobbleService(deps) {
       const token = readPlain(PREF.lastfmPendingToken).trim();
       if (!token) throw scrobbleError('NO_PENDING_AUTH');
       const data = await lastfmCall('auth.getSession', { token });
-      const session = data && data.session && typeof data.session === 'object' ? data.session : {};
+      const session = /** @type {{key?: unknown, name?: unknown}} */ (data && data.session && typeof data.session === 'object' ? data.session : {});
       const sessionKey = typeof session.key === 'string' ? session.key.trim() : '';
       if (!sessionKey) throw scrobbleError('LASTFM_API_ERROR', { message: 'missing session' });
       if (prefs.set(PREF.lastfmSessionKey, sessionKey) === false) {
@@ -277,7 +340,7 @@ function createScrobbleService(deps) {
       prefs.set(PREF.lastfmPendingToken, null);
       return { ok: true, username: typeof session.name === 'string' ? session.name : '', status: status() };
     } catch (e) {
-      log.warn('[scrobble] Last.fm 授权完成失败:', e.code || e.message);
+      log.warn('[scrobble] Last.fm 授权完成失败:', codeOrMessage(e));
       return errorReply(e);
     }
   }
@@ -290,12 +353,13 @@ function createScrobbleService(deps) {
     return { ok: true, status: status() };
   }
 
+  /** @param {unknown} rawToken */
   async function listenbrainzConnect(rawToken) {
     try {
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       if (!token) throw scrobbleError('LISTENBRAINZ_INVALID_TOKEN');
       const res = await listenbrainzCall(`${protocol.LISTENBRAINZ_BASE}/1/validate-token`, { method: 'GET' }, token);
-      const data = res.data && typeof res.data === 'object' ? res.data : {};
+      const data = /** @type {{valid?: unknown, user_name?: unknown}} */ (res.data && typeof res.data === 'object' ? res.data : {});
       if (!res.ok || data.valid !== true) throw scrobbleError('LISTENBRAINZ_INVALID_TOKEN');
       if (prefs.set(PREF.listenbrainzToken, token) === false) {
         throw scrobbleError('SECRET_STORAGE_UNAVAILABLE');
@@ -304,7 +368,7 @@ function createScrobbleService(deps) {
       prefs.set(PREF.listenbrainzUsername, username);
       return { ok: true, username, status: status() };
     } catch (e) {
-      log.warn('[scrobble] ListenBrainz 连接失败:', e.code || e.message);
+      log.warn('[scrobble] ListenBrainz 连接失败:', codeOrMessage(e));
       return errorReply(e);
     }
   }
@@ -316,11 +380,13 @@ function createScrobbleService(deps) {
     return { ok: true, status: status() };
   }
 
+  /** @param {ScrobbleEvent} event */
   async function lastfmReport(event) {
     const method = event.type === 'scrobble' ? 'track.scrobble' : 'track.updateNowPlaying';
     await lastfmCall(method, protocol.lastfmTrackParams(event), { needsSession: true });
   }
 
+  /** @param {ScrobbleEvent} event */
   async function listenbrainzReport(event) {
     const token = readListenbrainzToken();
     const body = JSON.stringify(protocol.listenbrainzPayload(event, { version }));
@@ -332,18 +398,28 @@ function createScrobbleService(deps) {
     if (!res.ok) throw scrobbleError('HTTP_ERROR', res.status);
   }
 
+  /**
+   * @param {string} provider
+   * @param {ScrobbleEvent} event
+   */
   function reportFor(provider, event) {
     return provider === 'lastfm' ? lastfmReport(event) : listenbrainzReport(event);
   }
 
+  /**
+   * @param {string} provider
+   * @param {ScrobbleEvent} event
+   * @param {{queueOnFail: boolean}} opts
+   */
   async function sendScrobble(provider, event, { queueOnFail }) {
     try {
       await reportFor(provider, event);
       return { provider, ok: true };
     } catch (e) {
-      log.warn(`[scrobble] ${provider} 上报失败:`, e.code || e.message);
+      log.warn(`[scrobble] ${provider} 上报失败:`, codeOrMessage(e));
       if (queueOnFail && providerActive(provider)) enqueueScrobble(provider, event);
-      return { provider, ok: false, error: e.code || 'ERROR', detail: e.detail || null };
+      const err = /** @type {{code?: string, detail?: unknown}} */ (e || {});
+      return { provider, ok: false, error: err.code || 'ERROR', detail: err.detail || null };
     }
   }
 
@@ -351,6 +427,7 @@ function createScrobbleService(deps) {
    * 重放持久化的离线队列。默认只发到期的条目；force=true 时忽略退避时间。
    * 每条独立成功/失败：成功即删，失败指数退避，超过上限放弃。
    */
+  /** @param {{force?: boolean}} [opts] */
   async function flushQueue({ force = false } = {}) {
     if (flushPromise) return flushPromise;
     flushPromise = (async () => {
@@ -367,7 +444,7 @@ function createScrobbleService(deps) {
           sent++;
           writeQueue(readQueue().filter((i) => i.id !== item.id));
         } catch (e) {
-          log.warn(`[scrobble] 离线重试失败 (${item.provider}):`, e.code || e.message);
+          log.warn(`[scrobble] 离线重试失败 (${item.provider}):`, codeOrMessage(e));
           const latest = readQueue();
           const idx = latest.findIndex((i) => i.id === item.id);
           if (idx >= 0) {

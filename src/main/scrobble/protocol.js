@@ -57,7 +57,11 @@ function lastfmSignedParams(method, params, credentials) {
   return out;
 }
 
-/** Last.fm 授权页地址（用户在浏览器里登录并批准后，再调用 auth.getSession）。 */
+/**
+ * Last.fm 授权页地址（用户在浏览器里登录并批准后，再调用 auth.getSession）。
+ * @param {unknown} apiKey
+ * @param {unknown} token
+ */
 function buildLastfmAuthUrl(apiKey, token) {
   const u = new URL(LASTFM_AUTH_URL);
   u.searchParams.set('api_key', String(apiKey || ''));
@@ -95,6 +99,7 @@ function normalizeTrackEvent(raw) {
 /**
  * Last.fm 曲目参数（track.updateNowPlaying / track.scrobble 共用）。
  * 注意 Last.fm 用 `track` 作为「曲名」参数名，不是类型名。
+ * @param {NonNullable<ReturnType<typeof normalizeTrackEvent>>} track
  */
 function lastfmTrackParams(track) {
   /** @type {Record<string, string>} */
@@ -113,7 +118,7 @@ function lastfmTrackParams(track) {
  * ListenBrainz submit-listens 请求体。
  *
  * playing_now 不携带 listened_at；scrobble 必须带。
- * @param {ReturnType<typeof normalizeTrackEvent>} track
+ * @param {NonNullable<ReturnType<typeof normalizeTrackEvent>>} track
  * @param {{ version?: string }} [opts]
  */
 function listenbrainzPayload(track, opts = {}) {

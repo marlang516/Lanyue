@@ -65,7 +65,7 @@ async function readLogTail(filePath, maxBytes = MAX_LOG_BYTES_PER_FILE) {
  * @param {Object} input
  * @param {string} [input.generatedAt] ISO 时间
  * @param {Object} [input.appInfo] 版本与运行环境（无凭据）
- * @param {Array} [input.platforms] [{ id, name }]
+ * @param {Array<{id?: string, platform?: string, name?: string, label?: string}>} [input.platforms] [{ id, name }]
  * @param {string[]} [input.loggedInSources] 已登录平台 id（小写）
  * @param {Object} [input.prefsAll] 全量偏好（函数内部只挑白名单）
  * @param {Object} [input.historyStats] 下载历史统计数值
@@ -88,7 +88,8 @@ function buildDiagnosticsText(input = {}) {
     return { id, name, loggedIn: loggedSet.has(id) };
   });
 
-  const rawPrefs = (input.prefsAll && typeof input.prefsAll === 'object') ? input.prefsAll : {};
+  const rawPrefs = /** @type {Record<string, unknown>} */ ((input.prefsAll && typeof input.prefsAll === 'object') ? input.prefsAll : {});
+  /** @type {Record<string, unknown>} */
   const prefSummary = {};
   for (const k of SAFE_PREF_SUMMARY_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(rawPrefs, k)) continue;
@@ -101,18 +102,23 @@ function buildDiagnosticsText(input = {}) {
   );
 
   // FR-E2：崩溃摘要只保留计数、文件名、大小与时间；文件路径一律不出现。
-  const rawCrash = (input.crashInfo && typeof input.crashInfo === 'object') ? input.crashInfo : {};
+  const rawCrash = /** @type {{bootCount?: unknown, unexpectedExits?: unknown, lastUncleanAt?: string|null, lastCleanExitAt?: string|null, dumpCount?: unknown, dumps?: unknown}} */ (
+    (input.crashInfo && typeof input.crashInfo === 'object') ? input.crashInfo : {}
+  );
   const crashSummary = redactValue({
     bootCount: Number(rawCrash.bootCount) || 0,
     unexpectedExits: Number(rawCrash.unexpectedExits) || 0,
     lastUncleanAt: rawCrash.lastUncleanAt || null,
     lastCleanExitAt: rawCrash.lastCleanExitAt || null,
     dumpCount: Number(rawCrash.dumpCount) || 0,
-    dumps: (Array.isArray(rawCrash.dumps) ? rawCrash.dumps : []).slice(0, 10).map((d) => ({
-      name: String((d && d.name) || ''),
-      size: Number((d && d.size) || 0),
-      mtime: (d && d.mtime) || null,
-    })),
+    dumps: (Array.isArray(rawCrash.dumps) ? rawCrash.dumps : []).slice(0, 10).map((d) => {
+      const dump = /** @type {{name?: unknown, size?: unknown, mtime?: unknown}|null|undefined} */ (d);
+      return {
+        name: String((dump && dump.name) || ''),
+        size: Number((dump && dump.size) || 0),
+        mtime: (dump && dump.mtime) || null,
+      };
+    }),
   });
 
   const parts = [
@@ -151,8 +157,12 @@ function buildDiagnosticsText(input = {}) {
   return parts.join('\n');
 }
 
-/** 生成本地可读时间戳（用于默认文件名） */
+/**
+ * 生成本地可读时间戳（用于默认文件名）
+ * @param {Date} d
+ */
 function stampLocal(d) {
+  /** @param {number} n */
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
@@ -213,7 +223,7 @@ async function exportDiagnosticsFlow(ports = {}) {
     await p.writeText(picked.filePath, text);
     return { success: true, path: picked.filePath, bytes: Buffer.byteLength(text, 'utf8') };
   } catch (e) {
-    const msg = (e && e.message) || String(e);
+    const msg = (e instanceof Error && e.message) || String(e);
     return { success: false, error: redactText(msg) };
   }
 }

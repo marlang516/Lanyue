@@ -14,20 +14,24 @@
  */
 
 /**
+ * @typedef {{search: (platformId: string, keyword: string, page?: number) => Promise<Array<unknown>>}} GatewayLike
+ */
+
+/**
  * 取 platform gateway 实例。
- * @returns {Object|null}
+ * @returns {GatewayLike|null}
  */
 function getGateway() {
   try {
     const api = require('../api');
-    if (api && api.gateway) return api.gateway;
+    if (api && api.gateway) return /** @type {GatewayLike} */ (api.gateway);
   } catch (_e) { /* 环依赖未就绪：回落到自建实例 */ }
 
   // 兜底：自建一个（无 cookie 注入）。仅在 api/index.js 尚未装配时发生。
   try {
     const { defaultRegistry } = require('../api/pluginRegistry');
     const { createPlatformGateway } = require('../api/gateway');
-    return createPlatformGateway({ registry: defaultRegistry });
+    return /** @type {GatewayLike} */ (/** @type {unknown} */ (createPlatformGateway({ registry: defaultRegistry })));
   } catch (_e) {
     return null;
   }
@@ -40,7 +44,7 @@ function getGateway() {
  * @param {string} platformId
  * @param {string} keyword
  * @param {number} [page=1]
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<unknown>>}
  */
 async function searchViaGateway(platformId, keyword, page = 1) {
   const gw = getGateway();

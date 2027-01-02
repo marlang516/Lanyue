@@ -1,0 +1,27 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/api/gatewayAccess.js",
+    "src/main/ipc/diagnostics.js",
+    "src/main/ipc/index.js",
+    "src/main/ipc/openFiles.js",
+    "src/main/ipc/playlist/infra/api.js",
+    "src/main/ipc/playlist/infra/index.js",
+    "src/main/ipc/playlist/infra/prefs.js",
+    "src/main/ipc/scrobble.js",
+    "src/main/ipc/search/domain/download.js",
+    "src/main/ipc/search/infra/api.js",
+    "src/main/ipc/sourcePlugins.js",
+    "src/main/jobs.js",
+    "src/main/scrobble/protocol.js",
+    "src/main/scrobble/service.js",
+    "src/main/sessionMarker.js",
+    "src/main/thumbar.js",
+    "src/utils/cookieStore.js",
+    "src/utils/diagnosticsBundle.js",
+    "src/utils/importedLibrary.js",
+    "src/utils/localLibrary.js",
+    "src/utils/onlineCover.js",
+    "src/utils/playlistTrash.js"
+  ]
+}

@@ -19,7 +19,7 @@ const { getLoggedInSources } = require('./playlist/infra/cookie');
 const diag = require('../../utils/diagnosticsBundle');
 
 /**
- * @param {Object} options
+ * @param {{showSaveDialog?: Function, getAppVersion?: () => string, getCrashInfo?: () => unknown}} [options]
  */
 function register(options = {}) {
   const ports = {
@@ -37,7 +37,7 @@ function register(options = {}) {
     listPlatforms: async () => {
       try {
         const list = (api.registry && api.registry.toClientPayload()) || [];
-        return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.name || p.id })) : [];
+        return Array.isArray(list) ? list.map((p) => ({ id: /** @type {{id?: string, name?: string}} */ (p).id, name: /** @type {{id?: string, name?: string}} */ (p).name || /** @type {{id?: string, name?: string}} */ (p).id })) : [];
       } catch (_e) {
         return [];
       }
@@ -58,7 +58,7 @@ function register(options = {}) {
       const st = logger.logFileState();
       return st && st.path ? [st.path, st.path + '.1'] : [];
     },
-    writeText: (filePath, text) => fsa.writeText(filePath, text),
+    writeText: (/** @type {string} */ filePath, /** @type {string} */ text) => fsa.writeText(filePath, text),
   };
 
   handle('export-diagnostics', async () => diag.exportDiagnosticsFlow(ports));

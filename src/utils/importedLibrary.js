@@ -11,8 +11,10 @@ const path = require('path');
 const { atomicWriteJsonAsync, safeReadJsonAsync } = require('./atomicFile');
 
 const MAX_IMPORTED = 2000;
+/** @type {string|null} */
 let _userDataPath = null;
 
+/** @param {string} userDataPath */
 function init(userDataPath) {
   _userDataPath = userDataPath;
 }
@@ -33,8 +35,11 @@ async function load() {
     const res = await safeReadJsonAsync(_file());
     if (!res.ok || res.empty) return [];
     const data = res.data;
-    const songs = Array.isArray(data) ? data : (data && Array.isArray(data.songs) ? data.songs : []);
-    return songs.filter((s) => s && typeof s.filePath === 'string' && s.filePath);
+    const songs = Array.isArray(data) ? data : (data && Array.isArray(/** @type {{songs?: unknown}} */ (data).songs) ? /** @type {{songs: unknown[]}} */ (data).songs : []);
+    return songs.filter((s) => {
+      const song = /** @type {{filePath?: unknown}|null|undefined} */ (s);
+      return song && typeof song.filePath === 'string' && song.filePath;
+    });
   } catch (_e) {
     return [];
   }
@@ -53,7 +58,10 @@ function add(songs) {
   return job;
 }
 
-/** 从导入曲库移除（文件被删除/移入回收站后调用，避免刷新曲库时复活） */
+/**
+ * 从导入曲库移除（文件被删除/移入回收站后调用，避免刷新曲库时复活）
+ * @param {string} filePath
+ */
 function remove(filePath) {
   const job = _writeChain.then(() => removeNow(filePath));
   _writeChain = job.then(() => undefined, () => undefined);
@@ -62,12 +70,20 @@ function remove(filePath) {
 
 let _writeChain = Promise.resolve();
 
+/**
+ * @param {unknown[]} songs
+ */
 async function addNow(songs) {
   const incoming = (Array.isArray(songs) ? songs : [])
-    .filter((s) => s && typeof s.filePath === 'string' && s.filePath);
+    .filter((s) => {
+      const song = /** @type {{filePath?: unknown}|null|undefined} */ (s);
+      return song && typeof song.filePath === 'string' && song.filePath;
+    })
+    .map((s) => /** @type {{filePath: string}} */ (s));
   if (!incoming.length) return { added: 0, total: (await load()).length };
   const existing = await load();
   const isWin = process.platform === 'win32';
+  /** @param {string} p */
   const keyOf = (p) => (isWin ? p.toLowerCase() : p);
   const byPath = new Map(existing.map((s) => [keyOf(s.filePath), s]));
   let added = 0;
@@ -82,10 +98,14 @@ async function addNow(songs) {
   return { added, total: merged.length };
 }
 
+/**
+ * @param {string} filePath
+ */
 async function removeNow(filePath) {
   if (typeof filePath !== 'string' || !filePath) return { removed: 0 };
   const existing = await load();
   const isWin = process.platform === 'win32';
+  /** @param {string} p */
   const keyOf = (p) => (isWin ? p.toLowerCase() : p);
   const target = keyOf(filePath);
   const next = existing.filter((s) => keyOf(s.filePath) !== target);
