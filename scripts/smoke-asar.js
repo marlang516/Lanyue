@@ -382,6 +382,26 @@ if (lockPkgs) {
   console.log('SKIP  生产依赖树完整性 —— package-lock.json 不可用');
 }
 
+// 10) LGPL-3.0-only 合规：声明随包分发，组件解包出 asar 以便用户替换，许可证文本随包分发。
+//     这三个事实任何一个被改没，安装包就会变成不合规的分发（或让用户无法替换）。
+//     声明文件由 extraResources 落在 resources/ 下（electron-builder 默认忽略根级 .md 不进 asar），
+//     若将来它也进了 asar 就一并认。
+const noticeInAsar = read('THIRD-PARTY-NOTICES.md');
+const noticeBesideAsarPath = path.join(path.dirname(ASAR), 'THIRD-PARTY-NOTICES.md');
+const noticeBesideAsar = fs.existsSync(noticeBesideAsarPath)
+  ? fs.readFileSync(noticeBesideAsarPath, 'utf8')
+  : null;
+const noticeText = noticeInAsar || noticeBesideAsar;
+check('打包产物含 THIRD-PARTY-NOTICES.md 且点名 LGPL 组件',
+  !!noticeText && /@unblockneteasemusic\/server/.test(noticeText) && /LGPL-3\.0-only/.test(noticeText),
+  noticeText ? (noticeInAsar ? 'asar 内' : 'resources/ 下') : '缺少 THIRD-PARTY-NOTICES.md');
+const lgplUnpackedDir = path.join(`${ASAR}.unpacked`, 'node_modules', '@unblockneteasemusic', 'server');
+check('LGPL 包 @unblockneteasemusic/server 已解包到 app.asar.unpacked（用户可替换）',
+  fs.existsSync(path.join(lgplUnpackedDir, 'package.json')),
+  lgplUnpackedDir);
+check('LGPL 许可证文本（COPYING / COPYING.LESSER）随包分发',
+  ['COPYING', 'COPYING.LESSER'].every((f) => fs.existsSync(path.join(lgplUnpackedDir, f))));
+
 // ── 汇总 ────────────────────────────────────────────────
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);

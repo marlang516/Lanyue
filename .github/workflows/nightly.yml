@@ -26,6 +26,11 @@ jobs:
     name: Soak (${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'smoke' }})
     runs-on: windows-latest
     timeout-minutes: 300
+    # 定时任务失败时自动开/更新 issue，需要写 issues 与读 actions（失败 job 与日志）
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: ''
     steps:
@@ -62,10 +67,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Report scheduled failure as issue
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/scheduled-failure-reporter.cjs --workflow nightly
+
   bench:
     name: Performance benchmark (advisory)
     runs-on: windows-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -89,3 +105,10 @@ jobs:
           path: bench-report.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Report scheduled failure as issue
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/scheduled-failure-reporter.cjs --workflow nightly
