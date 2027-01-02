@@ -204,7 +204,7 @@ function createDesktopLyric(mode) {
   // 记住的是上次的版式：开窗时先按它定高度，避免首帧先长后短
   try {
     const savedLayout = prefs.get('desktopLyricLayout');
-    if (isDesktopLyricLayout(savedLayout)) desktopLyricLayout = savedLayout;
+    if (typeof savedLayout === 'string' && isDesktopLyricLayout(savedLayout)) desktopLyricLayout = savedLayout;
   } catch (_e) { /* 偏好未初始化时沿用默认版式 */ }
   const area = desktopWorkArea(_screen());
   if (desktopLyricWin && typeof desktopLyricWin.isDestroyed === 'function' && !desktopLyricWin.isDestroyed()) {

@@ -309,10 +309,13 @@ function register(options = {}) {
  * @returns {Promise<{ success: boolean, error?: string, denied?: boolean, summary?: object, conflictRetried?: boolean }>}
  */
 async function runCloudSyncNow({ signal, report } = {}) {
+  const prefUrl = prefs.get('webdavUrl');
+  const prefUser = prefs.get('webdavUser');
+  const prefPass = prefs.get('webdavPass');
   const config = {
-    url: prefs.get('webdavUrl') || '',
-    user: prefs.get('webdavUser') || '',
-    pass: secretStore.decrypt(prefs.get('webdavPass') || ''),
+    url: typeof prefUrl === 'string' ? prefUrl : '',
+    user: typeof prefUser === 'string' ? prefUser : '',
+    pass: secretStore.decrypt(typeof prefPass === 'string' ? prefPass : ''),
     allowInsecure: prefs.get('webdavAllowInsecure') === true,
   };
   // P0-1：非回环明文 http 带凭据时，渲染层 allowInsecure 布尔不能自批 ——

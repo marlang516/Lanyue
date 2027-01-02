@@ -81,20 +81,25 @@ function hasSecret(key) {
   const data = _load();
   const stored = data[key];
   if (typeof stored !== 'string') return false;
+  /** @type {string} */
   let plain;
   try {
     plain = secret.decrypt(stored);
   } catch (e) {
-    logger.warn('prefs: 凭证键解密失败:', e.message);
+    logger.warn('prefs: 凭证键解密失败:', e instanceof Error ? e.message : String(e));
     return false;
   }
   return _secretHasValue(plain);
 }
 
+/** @type {string | null} */
 let _userDataPath = null;
+/** @type {Record<string, unknown> | null} */
 let _cache = null;        // 内存缓存，避免每次都读盘
+/** @type {ReturnType<typeof setTimeout> | null} */
 let _writeTimer = null;   // 防抖写入
 
+/** @param {string} userDataPath */
 function init(userDataPath) {
   _userDataPath = userDataPath;
   _cache = null;
@@ -106,6 +111,7 @@ function _getFilePath() {
   return path.join(_userDataPath, 'prefs.json');
 }
 
+/** @returns {Record<string, unknown>} */
 function _readFromDisk() {
   try {
     const fp = _getFilePath();
@@ -118,9 +124,11 @@ function _readFromDisk() {
     }
     if (res.empty) return {};
     const parsed = res.data;
-    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      ? /** @type {Record<string, unknown>} */ (parsed)
+      : {};
   } catch (e) {
-    logger.warn('prefs: 加载失败，使用空对象:', e.message);
+    logger.warn('prefs: 加载失败，使用空对象:', e instanceof Error ? e.message : String(e));
     return {};
   }
 }
@@ -133,6 +141,7 @@ function _readFromDisk() {
  * 300ms 防抖）：只升内存的话，用户重启读到的还是老文件，迁移等于白做；而下次
  * 启动又会再迁一次，永远迁不完。落盘失败只告警 —— 读路径不能因为写不进去而挂。
  */
+/** @returns {Record<string, unknown>} */
 function _load() {
   if (_cache !== null) return _cache;
   _cache = _readFromDisk();
@@ -143,7 +152,7 @@ function _load() {
     return _cache;
   }
   if (migrated.applied.length === 0) return _cache;
-  _cache = migrated.data;
+  _cache = /** @type {Record<string, unknown>} */ (migrated.data);
   const fp = _getFilePath();
   // 未 init（fp 为 null）时只升内存：此时没有可信的落盘位置
   if (!fp) return _cache;
@@ -163,11 +172,16 @@ function _load() {
   try {
     atomicWriteJson(fp, _cache);
   } catch (e) {
-    logger.warn('prefs: 迁移结果落盘失败（本次运行仍按新 schema）:', e.message);
+    logger.warn('prefs: 迁移结果落盘失败（本次运行仍按新 schema）:', e instanceof Error ? e.message : String(e));
   }
   return _cache;
 }
 
+/**
+ * @param {string} key
+ * @param {unknown} [defaultValue]
+ * @returns {unknown}
+ */
 function get(key, defaultValue) {
   const data = _load();
   const v = data[key] !== undefined ? data[key] : defaultValue;
@@ -178,26 +192,29 @@ function get(key, defaultValue) {
 /**
  * 写入偏好。
  *
+ * @param {string} key
+ * @param {unknown} value
  * @returns {boolean} 是否真的写入（凭证键在安全存储不可用时会被拒绝并返回 false，
  *   调用方据此给用户可操作提示；普通键恒为 true）。
  */
 function set(key, value) {
-  _load();  // 确保 _cache 已初始化
+  const cache = _load();  // 确保 _cache 已初始化
   if (value === undefined || value === null) {
-    delete _cache[key];
+    delete cache[key];
   } else if (SECRET_KEYS.has(key) && typeof value === 'string') {
     // 审计 P1：加密不可用/失败时**拒绝写入**，绝不把计费密钥明文落进 prefs.json。
     // 旧实现在这里直接透传明文，用户既看不到告警、文件里也是明文。
+    /** @type {string} */
     let encrypted;
     try {
       encrypted = secret.encrypt(value);
     } catch (e) {
-      logger.warn(`prefs: 拒绝保存凭证键 ${key}：`, e.message);
+      logger.warn(`prefs: 拒绝保存凭证键 ${key}：`, e instanceof Error ? e.message : String(e));
       return false;
     }
-    _cache[key] = encrypted;
+    cache[key] = encrypted;
   } else {
-    _cache[key] = value;
+    cache[key] = value;
   }
   // 防抖 300ms 写盘（避免短时间内多次改）
   if (_writeTimer) clearTimeout(_writeTimer);
@@ -208,7 +225,7 @@ function set(key, value) {
       if (!fp) return;
       atomicWriteJson(fp, _cache || {});
     } catch (e) {
-      logger.warn('prefs: 写入失败:', e.message);
+      logger.warn('prefs: 写入失败:', e instanceof Error ? e.message : String(e));
     }
   }, 300);
   return true;
@@ -225,7 +242,7 @@ function flush() {
     if (!fp) return;
     atomicWriteJson(fp, _cache || {});
   } catch (e) {
-    logger.warn('prefs: flush 失败:', e.message);
+    logger.warn('prefs: flush 失败:', e instanceof Error ? e.message : String(e));
   }
 }
 

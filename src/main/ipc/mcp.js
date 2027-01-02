@@ -48,7 +48,8 @@ function _getPort() {
 
 function _ensureToken(rotate) {
   if (rotate) prefs.set('mcpToken', '');
-  const current = secretStore.decrypt(prefs.get('mcpToken') || '');
+  const storedToken = prefs.get('mcpToken');
+  const current = secretStore.decrypt(typeof storedToken === 'string' ? storedToken : '');
   if (current) return current;
   const fresh = crypto.randomBytes(24).toString('hex');
   // 审计 P1：安全存储不可用时绝不把令牌明文写进 prefs.json ——
@@ -97,6 +98,7 @@ async function _stop() {
 }
 
 function _status() {
+  const storedToken = prefs.get('mcpToken');
   return {
     enabled: prefs.get('mcpEnabled') === true,
     running: !!(_server && _server.listening),
@@ -104,7 +106,7 @@ function _status() {
     port: _getPort(),
     // 只回「有没有令牌」这一位：明文令牌留在主进程，接入片段由主进程拼好
     // 交给用户复制；渲染层没有任何使用它的场景（m-4，与 get-cookies 脱敏同口径）。
-    hasToken: !!(secretStore.decrypt(prefs.get('mcpToken') || '') || ''),
+    hasToken: !!(secretStore.decrypt(typeof storedToken === 'string' ? storedToken : '') || ''),
     url: `http://127.0.0.1:${_getPort()}/mcp`,
   };
 }

@@ -221,7 +221,7 @@ function createDownloadQueueEngine({
         facts = {};
       }
     }
-    return evaluateQualityPolicy(rules, song, facts);
+    return evaluateQualityPolicy(/** @type {Array<Record<string, unknown>>} */ (rules), song, facts);
   }
 
   /**

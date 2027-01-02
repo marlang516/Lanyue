@@ -28,6 +28,7 @@ const PREFIX = 'enc:v1:';
 const ERR_SECRET_STORAGE_UNAVAILABLE = 'SECRET_STORAGE_UNAVAILABLE';
 
 class SecretStorageError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'SecretStorageError';
@@ -35,6 +36,14 @@ class SecretStorageError extends Error {
   }
 }
 
+/**
+ * @typedef {{
+ *   encryptString: (plain: string) => Buffer,
+ *   decryptString: (encrypted: Buffer) => string,
+ * }} SafeStorageLike
+ * @typedef {{ mode: 'ready', safe: SafeStorageLike } | { mode: 'unavailable' | 'insecure', safe: null }} ProbeState
+ */
+/** @type {ProbeState | undefined} */
 let _probe; // undefined=未探测；否则 {mode, safe}
 
 /**
@@ -44,6 +53,7 @@ let _probe; // undefined=未探测；否则 {mode, safe}
  * 可能返回 false，一旦把「还没准备好」记成永久不可用，用户就再也存不进凭证。
  * 其余两态稳定，缓存即可（避免每次取 cookie 都 require 一次 electron）。
  */
+/** @returns {ProbeState} */
 function _probeState() {
   if (_probe !== undefined && _probe.mode !== 'insecure') return _probe;
   try {
@@ -64,6 +74,7 @@ function _probeState() {
 }
 
 /** 当前运行态（'ready' | 'insecure' | 'unavailable'），供诊断与测试使用 */
+/** @returns {'ready' | 'insecure' | 'unavailable'} */
 function storageMode() {
   return _probeState().mode;
 }
@@ -80,23 +91,32 @@ function canEncrypt() {
  *   调用方必须处理（拒绝保存 + 提示用户），**不得**回退成明文写入。
  * 非 Electron 运行时（单测 / 脚本）保持明文透传的历史语义。
  */
+/**
+ * @param {string} plain
+ * @returns {string}
+ */
 function encrypt(plain) {
   if (typeof plain !== 'string' || !plain) return plain;
   if (plain.startsWith(PREFIX)) return plain;
   const st = _probeState();
-  if (st.mode === 'unavailable') return plain;
   if (st.mode === 'insecure') {
     throw new SecretStorageError('本机安全存储不可用（系统加密未启用），拒绝明文保存凭证');
   }
+  if (st.mode !== 'ready') return plain;
   try {
     return PREFIX + st.safe.encryptString(plain).toString('base64');
   } catch (e) {
     // 旧实现此处静默返回明文 —— 审计 P1 的根因之一
-    throw new SecretStorageError(`凭证加密失败，拒绝明文保存: ${e.message}`);
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new SecretStorageError(`凭证加密失败，拒绝明文保存: ${msg}`);
   }
 }
 
 /** 尝试加密；不可用时返回 null 而不是抛错（给「尽力而为」的调用方用） */
+/**
+ * @param {string} plain
+ * @returns {string | null}
+ */
 function tryEncrypt(plain) {
   try {
     return encrypt(plain);
@@ -106,6 +126,10 @@ function tryEncrypt(plain) {
 }
 
 /** 解密存储值；非密文（历史明文）原样返回；密文解不开返回空串 */
+/**
+ * @param {string} stored
+ * @returns {string}
+ */
 function decrypt(stored) {
   if (typeof stored !== 'string' || !stored.startsWith(PREFIX)) return stored;
   const st = _probeState();

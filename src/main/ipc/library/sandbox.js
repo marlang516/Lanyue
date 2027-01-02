@@ -32,11 +32,12 @@ function isInAllowedDir(filePath) {
     const resolved = path.resolve(filePath);
     // C1: 任何用户经原生选器批准过的目录（含子目录）同样在沙箱内
     if (approvedDirs.isApprovedDir(resolved)) return true;
+    /** @type {string[]} */
     const bases = [];
-    const localDir = prefs.get('localDirPath') || '';
-    if (localDir) bases.push(localDir);
-    const saveDir = prefs.get('saveDir') || '';
-    if (saveDir) bases.push(saveDir);
+    const localDir = prefs.get('localDirPath');
+    if (typeof localDir === 'string' && localDir) bases.push(localDir);
+    const saveDir = prefs.get('saveDir');
+    if (typeof saveDir === 'string' && saveDir) bases.push(saveDir);
     // P2-2（2026-10-13 复审）：这里曾无条件 push(app.getPath('music'))，
     // 于是即便 prefs 全空、用户从未批准过任何目录，%USERPROFILE%\Music 下的
     // **任意**路径仍可被 delete-file / write-local-lrc / update-id3-tags /

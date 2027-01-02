@@ -19,6 +19,13 @@ const { subpathFromAbsolute } = require('../../utils/downloadPath');
 const TEMPLATE_KEY = 'downloadTemplates';
 const ACTIVE_KEY = 'activeDownloadTemplate';
 
+/** @typedef {{ id?: string, name?: string, path?: string, subpath?: string, createdAt?: number, updatedAt?: number, [key: string]: unknown }} DownloadTemplate */
+
+/** @returns {DownloadTemplate[]} */
+function readTemplates() {
+  return /** @type {DownloadTemplate[]} */ (prefs.get(TEMPLATE_KEY) || []);
+}
+
 /**
  * 默认下载基目录的取法 —— 由组装根（main/index.js）注入 `app.getPath('music')`。
  *
@@ -47,7 +54,7 @@ function currentSaveDir() {
   // 兜底必须与真实落盘/展示默认目录同源，否则未设 saveDir 时
   // 默认目录下的模板路径会被误判越界（曾经的 home/Music 是第三套默认）
   const configured = prefs.get('saveDir');
-  if (configured) return configured;
+  if (typeof configured === 'string' && configured) return configured;
   const base = musicBaseDir();
   if (!base) return '';
   try { return defaultDownloadDir(base); } catch (_e) { return ''; }
@@ -69,7 +76,7 @@ function register(options) {
     getMusicDir = null;
   }
   handle('get-download-templates', () => {
-    const templates = prefs.get(TEMPLATE_KEY) || [];
+    const templates = readTemplates();
     const active = prefs.get(ACTIVE_KEY) || null;
     return { templates, active };
   });
@@ -88,7 +95,7 @@ function register(options) {
     // 设置页的「使用中」是句空话）。相对而不是绝对，用户换下载目录时模板才跟得上。
     const subpath = subpathFromAbsolute(safePath, root);
     template = { ...template, path: safePath, subpath: subpath === null ? '' : subpath };
-    const templates = prefs.get(TEMPLATE_KEY) || [];
+    const templates = readTemplates();
     const now = Date.now();
 
     if (template.id) {
@@ -115,7 +122,7 @@ function register(options) {
 
   handle('delete-download-template', (_, templateId) => {
     if (!templateId) return { success: false, error: '缺少ID' };
-    const templates = prefs.get(TEMPLATE_KEY) || [];
+    const templates = readTemplates();
     const filtered = templates.filter(t => t.id !== templateId);
     if (filtered.length === templates.length) return { success: false, error: '模板不存在' };
     prefs.set(TEMPLATE_KEY, filtered);

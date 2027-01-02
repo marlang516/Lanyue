@@ -28,7 +28,11 @@ const AUDIT_FILE_NAME = 'mcp-audit.json';
 const SENSITIVE_ARG_RE = /(^|[-_\s])(key|token|cookie|password|secret|authorization|auth|session|credential)($|[-_\s])/i;
 const SUMMARY_MAX = 60;
 
-/** mcpToken / access_token → ['mcp','token'] / ['access','token'] */
+/**
+ * mcpToken / access_token → ['mcp','token'] / ['access','token']
+ * @param {string} key
+ * @returns {string[]}
+ */
 function _keySegments(key) {
   return String(key)
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -38,13 +42,23 @@ function _keySegments(key) {
 }
 
 /** 键名任一段命中敏感词即视为敏感参数 */
+/**
+ * @param {string} key
+ * @returns {boolean}
+ */
 function isSensitiveArg(key) {
   return _keySegments(key).some(seg => SENSITIVE_ARG_RE.test(` ${seg} `));
 }
 
 /** 具名参数 → 可安全落盘的摘要（键名全留，值只取第一个非敏感字符串） */
+/**
+ * @param {unknown} namedArgs
+ * @returns {{ argsKeys: string[], summary: string }}
+ */
 function summarizeArgs(namedArgs) {
-  const obj = (namedArgs && typeof namedArgs === 'object' && !Array.isArray(namedArgs)) ? namedArgs : {};
+  const obj = /** @type {Record<string, unknown>} */ (
+    (namedArgs && typeof namedArgs === 'object' && !Array.isArray(namedArgs)) ? namedArgs : {}
+  );
   const argsKeys = Object.keys(obj);
   let summary = '';
   for (const k of argsKeys) {
@@ -55,9 +69,14 @@ function summarizeArgs(namedArgs) {
   return { argsKeys, summary };
 }
 
+/**
+ * @param {{ filePath: string, maxEntries?: number }} options
+ */
 function createAuditStore({ filePath, maxEntries = 200 }) {
+  /** @type {Promise<void>} */
   let chain = Promise.resolve();
 
+  /** @returns {Promise<unknown[]>} */
   async function _readRaw() {
     try {
       if (!fs.existsSync(filePath)) return [];
@@ -68,18 +87,27 @@ function createAuditStore({ filePath, maxEntries = 200 }) {
     }
   }
 
+  /** @param {unknown[]} list */
   async function _writeRaw(list) {
     const tmp = `${filePath}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(list, null, 2), 'utf8');
     await fsp.rename(tmp, filePath);
   }
 
+  /**
+   * @param {() => Promise<void>} run
+   * @returns {Promise<void>}
+   */
   function _enqueue(run) {
     const p = chain.then(run, run);
     chain = p.catch(() => {});
     return p;
   }
 
+  /**
+   * @param {unknown} entry
+   * @returns {Promise<void>}
+   */
   async function record(entry) {
     return _enqueue(async () => {
       const list = await _readRaw();
@@ -89,15 +117,20 @@ function createAuditStore({ filePath, maxEntries = 200 }) {
     });
   }
 
-  /** @param {{limit?: number}} [opts] */
+  /**
+   * @param {{limit?: number}} [opts]
+   * @returns {Promise<unknown[]>}
+   */
   async function list({ limit } = {}) {
     const all = await _readRaw();
     const n = Number(limit);
     return Number.isFinite(n) && n > 0 ? all.slice(0, n) : all.slice();
   }
 
+  /** @returns {Promise<void>} */
   async function clear() { return _enqueue(async () => { await _writeRaw([]); }); }
 
+  /** @returns {Promise<number>} */
   async function size() { return (await _readRaw()).length; }
 
   return { record, list, clear, size, maxEntries };

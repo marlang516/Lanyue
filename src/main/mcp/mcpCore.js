@@ -18,51 +18,118 @@ const { summarizeArgs } = require('./auditStore');
 const PROTOCOL_VERSION = '2025-03-26';
 const SERVER_NAME = 'musicdl';
 
-/** 具名参数 → 契约位置参数（复用主进程同一套 normalizeArgs 钳制/拒绝逻辑） */
+/**
+ * @typedef {{
+ *   name: string,
+ *   description?: string,
+ *   inputSchema?: unknown,
+ *   channel: string,
+ * }} McpTool
+ * @typedef {{
+ *   method?: unknown,
+ *   id?: unknown,
+ *   params?: Record<string, unknown>,
+ * }} JsonRpcMessage
+ * @typedef {{
+ *   jsonrpc: '2.0',
+ *   id: unknown,
+ *   result?: unknown,
+ *   error?: { code: number, message: string },
+ * }} JsonRpcResponse
+ * @typedef {{
+ *   tools: McpTool[],
+ *   serverVersion: string,
+ *   callTool: (channel: string, args: unknown[]) => Promise<unknown>,
+ *   onCall?: ((entry: Record<string, unknown>) => void) | null,
+ *   source?: 'agent',
+ * }} McpHandlerDeps
+ */
+
+/**
+ * 具名参数 → 契约位置参数（复用主进程同一套 normalizeArgs 钳制/拒绝逻辑）
+ * @param {string} channel
+ * @param {unknown} namedArgs
+ * @param {Record<string, { args?: Array<[string, unknown]> }>} [channels]
+ */
 function namedToPositional(channel, namedArgs, channels = CHANNELS) {
   const specs = channels[channel] && channels[channel].args;
-  const obj = (namedArgs && typeof namedArgs === 'object' && !Array.isArray(namedArgs)) ? namedArgs : {};
+  const obj = /** @type {Record<string, unknown>} */ (
+    (namedArgs && typeof namedArgs === 'object' && !Array.isArray(namedArgs)) ? namedArgs : {}
+  );
   if (!specs) return { ok: true, args: [] };
   const positional = specs.map(([name]) => obj[name]);
   return normalizeArgs(channel, positional);
 }
 
+/**
+ * @param {unknown} id
+ * @param {unknown} result
+ * @returns {JsonRpcResponse}
+ */
 function rpcResult(id, result) {
   return { jsonrpc: '2.0', id, result };
 }
 
+/**
+ * @param {unknown} id
+ * @param {number} code
+ * @param {string} message
+ * @returns {JsonRpcResponse}
+ */
 function rpcError(id, code, message) {
   return { jsonrpc: '2.0', id, error: { code, message } };
 }
 
+/**
+ * @param {unknown} id
+ * @param {boolean} isError
+ * @param {unknown} text
+ * @returns {JsonRpcResponse}
+ */
 function toolText(id, isError, text) {
   return rpcResult(id, { content: [{ type: 'text', text: String(text) }], isError });
 }
 
 /**
- * @param {Object} deps
- * @param {Array} deps.tools   toolsFromContract() 的产物（含 channel 内部字段）
- * @param {string} deps.serverVersion
- * @param {(channel:string, args:any[])=>Promise<any>} deps.callTool
- * @param {(entry:Object)=>void} [deps.onCall] 每次 tools/call 的审计回调（entry 见 auditStore）
- * @param {'agent'} [deps.source] 调用方身份：外部 Agent
- * @returns {(msg:Object) => Promise<Object|null>} JSON-RPC 分发；通知返回 null
+ * @param {unknown} e
+ * @returns {unknown}
  */
-function createMcpHandler({ tools, serverVersion, callTool, onCall = null, source = 'agent' }) {
+function errMessage(e) {
+  if (e && typeof e === 'object' && 'message' in e && e.message) return e.message;
+  return e;
+}
+
+/**
+ * @param {McpHandlerDeps} deps
+ * @returns {(msg: unknown) => Promise<JsonRpcResponse | null>} JSON-RPC 分发；通知返回 null
+ */
+function createMcpHandler(deps) {
+  const { tools, serverVersion, callTool, onCall = null, source = 'agent' } = deps;
   const byName = new Map(tools.map(t => [t.name, t]));
   // tools/list 面剔除内部字段（channel 不外泄给 Agent）
   const publicTools = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 
-  const brief = (s) => String(s == null ? '' : s).slice(0, 200);
+/** @param {unknown} s @returns {string} */
+  function brief(s) { return String(s == null ? '' : s).slice(0, 200); }
+  /**
+   * @param {Record<string, unknown>} base
+   * @param {unknown} namedArgs
+   * @param {boolean} ok
+   * @param {unknown} err
+   */
   function audit(base, namedArgs, ok, err) {
     if (!onCall) return;
     const { argsKeys, summary } = summarizeArgs(namedArgs);
     onCall({ ...base, source, ok, argsKeys, summary, ...(err ? { err: brief(err) } : {}) });
   }
 
-  return async function handle(msg) {
-    if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {
-      return rpcError(msg && msg.id != null ? msg.id : null, -32600, 'Invalid Request');
+  return async function handle(rawMsg) {
+    if (!rawMsg || typeof rawMsg !== 'object') {
+      return rpcError(null, -32600, 'Invalid Request');
+    }
+    const msg = /** @type {JsonRpcMessage} */ (rawMsg);
+    if (typeof msg.method !== 'string') {
+      return rpcError(msg.id != null ? msg.id : null, -32600, 'Invalid Request');
     }
     const { id = null, method, params } = msg;
 
@@ -87,9 +154,9 @@ function createMcpHandler({ tools, serverVersion, callTool, onCall = null, sourc
 
       case 'tools/call': {
         const name = params && params.name;
-        const tool = byName.get(name);
+        const tool = typeof name === 'string' ? byName.get(name) : undefined;
         if (!tool) return rpcError(id, -32602, `未知工具: ${String(name).slice(0, 64)}`);
-        const base = { ts: Date.now(), tool: name };
+        const base = { ts: Date.now(), tool: tool.name };
         // auditContext 曾是给应用内助手用的扩展字段（哪一轮、批量还是单项、几档风险）。
         // 助手下线后只剩外部 Agent 一个调用方，而外部调用方能自己在 JSON-RPC 体里塞这个键 ——
         // 采信它等于让外部调用方伪造「这步已被单项批准/属某一轮」污染审计（日志投毒），故一律忽略。
@@ -97,19 +164,26 @@ function createMcpHandler({ tools, serverVersion, callTool, onCall = null, sourc
         const r = namedToPositional(tool.channel, named);
         if (!r.ok) {
           // 被契约拒掉的调用也是事实：审计里没有它，「有人试过但没权限」就查不到
-          audit(base, named, false, /** @type {any} */ (r).error);
-          return toolText(id, true, /** @type {any} */ (r).error);
+          audit(base, named, false, r.error);
+          return toolText(id, true, r.error);
         }
         let result;
         try {
-          result = await callTool(tool.channel, r.args);
+          result = await callTool(tool.channel, r.args || []);
         } catch (e) {
-          audit({ ...base, ms: Date.now() - base.ts }, named, false, e.message || e);
-          return toolText(id, true, `工具执行失败: ${brief(e.message || e)}`);
+          const errVal = errMessage(e);
+          audit({ ...base, ms: Date.now() - base.ts }, named, false, errVal);
+          return toolText(id, true, `工具执行失败: ${brief(errVal)}`);
         }
-        const businessError = !!(result && typeof result === 'object' && result.error);
-        audit({ ...base, ms: Date.now() - base.ts }, named, !businessError,
-          businessError ? (result.error && result.error.message) || result.error : '');
+        let businessError = false;
+        /** @type {unknown} */
+        let errDetail = '';
+        if (result && typeof result === 'object' && 'error' in result && result.error) {
+          businessError = true;
+          const errObj = result.error;
+          errDetail = (errObj && typeof errObj === 'object' && 'message' in errObj) ? errObj.message : errObj;
+        }
+        audit({ ...base, ms: Date.now() - base.ts }, named, !businessError, errDetail || '');
         return toolText(id, businessError, JSON.stringify(result === undefined ? null : result));
       }
 

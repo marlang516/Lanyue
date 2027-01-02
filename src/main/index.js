@@ -282,7 +282,7 @@ app.whenReady().then(async () => {
   // 选定的结果，默认音乐子目录随应用始终可用
   for (const k of approvedDirs.DIR_PREF_KEYS) {
     const v = prefs.get(k);
-    if (v) approvedDirs.approve(v);
+    if (typeof v === 'string' && v) approvedDirs.approve(v);
   }
   approvedDirs.approve(defaultDownloadDir(app.getPath('music')));
   approvedDirs.approve(defaultDownloadDir(app.getPath('userData')));
@@ -337,7 +337,8 @@ app.whenReady().then(async () => {
   // 确保默认下载目录存在（如果有用户自定义的 saveDir 则用之，否则用系统默认）。
   // saveDir 可能指向不可用路径（盘符缺失 / 权限受限 / 网络盘离线），mkdir 失败
   // 不应阻断主进程启动——回落系统音乐目录，让窗口先起来，具体下载失败再单独报。
-  const defaultDir = prefs.get('saveDir') || defaultDownloadDir(app.getPath('music'));
+  const savedDir = prefs.get('saveDir');
+  const defaultDir = (typeof savedDir === 'string' && savedDir) || defaultDownloadDir(app.getPath('music'));
   try {
     await fsa.ensureDir(defaultDir); // mkdir recursive 本身幂等，无需先探测
   } catch (e) {

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/utils/prefs.js",
+    "src/utils/atomicFile.js",
+    "src/utils/libraryIndex.js",
+    "src/main/mcp/mcpCore.js"
+  ]
+}
