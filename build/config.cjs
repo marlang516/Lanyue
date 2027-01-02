@@ -46,6 +46,8 @@ module.exports = {
     // （src/utils/downloader.js 的路径解析第二候选），由下方 extraResources 提供
     'assets/**/*',
     'package.json',
+    // LGPL-3.0-only 组件的合规声明（详见 THIRD-PARTY-NOTICES.md）
+    'THIRD-PARTY-NOTICES.md',
     // ⚠️ package-lock.json 无法通过这里打进包 —— app-builder-lib 在
     // fileMatcher 的默认忽略清单里硬编码排除了它（连同 yarn.lock /
     // pnpm-lock.yaml / bun.lock），优先级高于本 files 数组，写了也无效。
@@ -129,7 +131,15 @@ module.exports = {
 
   // ── ASAR 压缩 ──────────────────────────────────────
   asar: true,
-  asarUnpack: ['**/*.node'],
+  asarUnpack: [
+    '**/*.node',
+    // @unblockneteasemusic/server@0.28.0 是 LGPL-3.0-only（经 @neteasecloudmusicapienhanced/api
+    // 传递引入）。LGPL 要求用户能够替换该库：将其解包到 app.asar.unpacked，用户可直接替换
+    // resources/app.asar.unpacked/node_modules/@unblockneteasemusic/server/ 下的同名包。
+    // 它的 COPYING / COPYING.LESSER 也随之解包分发。声明见 THIRD-PARTY-NOTICES.md，
+    // 守卫见 test/third-party-notices.test.js 与 scripts/smoke-asar.js。
+    'node_modules/@unblockneteasemusic/server/**',
+  ],
   compression: 'maximum',
 
   // ── Electron Fuses：收窄打包产物的运行时能力 ─────────
@@ -299,5 +309,7 @@ module.exports = {
   // 17 个开发期 js 脚本同样不随包分发（2026-09 审计产物卫生项）。
   extraResources: [
     { from: 'scripts/', to: 'scripts/', filter: ['write_tags.py'] },
+    // 让用户在安装目录里直接读到第三方声明（不作为 asar 内部文件隐藏）
+    { from: 'THIRD-PARTY-NOTICES.md', to: 'THIRD-PARTY-NOTICES.md' },
   ],
 };
