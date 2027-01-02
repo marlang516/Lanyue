@@ -28,6 +28,21 @@ const SEARCH_PAGE_SIZE = 30;
 const REQUEST_TIMEOUT_MS = 8000;
 
 /**
+ * @typedef {{id?: number|string, name?: string, artists?: Array<{name?: string}>, ar?: Array<{name?: string}>, album?: {name?: string, id?: number|string, picUrl?: string}, al?: {name?: string, id?: number|string, picUrl?: string}, duration?: number, dt?: number, fee?: number}} NeteaseSong
+ * @typedef {{id?: number|string, name?: string, picUrl?: string, playCount?: number}} NeteasePlaylist
+ * @typedef {{id?: number|string, name?: string, artist?: {name?: string}, picUrl?: string, size?: number, publishTime?: number}} NeteaseAlbum
+ * @typedef {{id?: number|string, name?: string, picUrl?: string, musicSize?: number, albumSize?: number, mvSize?: number}} NeteaseArtist
+ * @typedef {{url?: string|null, type?: string, br?: number, size?: number, fee?: number}} NeteaseUrlData
+ */
+
+/** @typedef {Object} NeteaseTopMap
+ * @property {number} 飙升榜
+ * @property {number} 热歌榜
+ * @property {number} 新歌榜
+ * @property {number} 原创榜
+ */
+
+/**
  * SDK 返回体的统一放宽。
  * @neteasecloudmusicapienhanced/api 只声明 Response<APIBaseResponse>，body 是 unknown；
  * 各接口的真实形状由平台服务端决定，在消费点收成 any 比逐字段断言更不易漂移。
@@ -41,7 +56,7 @@ function bodyOf(res) { return (res && res.body) || {}; }
  * @param {string} keyword
  * @param {number} page
  * @param {string} cookie
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function neteaseSearch(keyword, page = 1, cookie = '') {
   if (!keyword || typeof keyword !== 'string') return [];
@@ -52,7 +67,7 @@ async function neteaseSearch(keyword, page = 1, cookie = '') {
     timeout: REQUEST_TIMEOUT_MS,
     ...(cookie ? { cookie } : {}),
   }));
-  const songs = bodyOf(res).result?.songs || [];
+  const songs = /** @type {NeteaseSong[]} */ (bodyOf(res).result?.songs || []);
   return songs.map((s) => asSong({
     id: String(s.id),
     title: s.name,
@@ -71,7 +86,7 @@ async function neteaseSearch(keyword, page = 1, cookie = '') {
  * @param {string} id
  * @param {string} quality - lossless | hq | standard
  * @param {string} cookie
- * @returns {Promise<{url,ext,br,size,requestedBr}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string, br:number|undefined, size:number|undefined, requestedBr:number}|{error:string, code:string, fatal:boolean}>}
  */
 async function neteaseGetUrl(id, quality, cookie = '') {
   // 自动降级链
@@ -89,7 +104,7 @@ async function neteaseGetUrl(id, quality, cookie = '') {
         timeout: REQUEST_TIMEOUT_MS,
         ...(cookie ? { cookie } : {}),
       }));
-      const d = res?.body?.data?.[0];
+      const d = /** @type {NeteaseUrlData|undefined} */ (/** @type {{data?: NeteaseUrlData[]}} */ (res?.body)?.data?.[0]);
       if (d && d.url) {
         return { url: d.url, ext: d.type || 'mp3', br: d.br, size: d.size, requestedBr: br };
       }
@@ -103,7 +118,7 @@ async function neteaseGetUrl(id, quality, cookie = '') {
         return AppError.copyright('网易云');
       }
     } catch (e) {
-      logger.warn(`[netease] getPlayUrl 失败 (id=${id}, br=${br}):`, e.message);
+      logger.warn(`[netease] getPlayUrl 失败 (id=${id}, br=${br}):`, e instanceof Error ? e.message : String(e));
     }
   }
   // 所有品质都失败 — 标记 fatal
@@ -130,7 +145,7 @@ async function neteaseGetSongDetail(id) {
       source: 'netease',
     };
   } catch (e) {
-    logger.warn(`[netease] song_detail 失败 (id=${id}):`, e.message || e);
+    logger.warn(`[netease] song_detail 失败 (id=${id}):`, e instanceof Error ? e.message : String(e));
     return null;
   }
 }
@@ -146,7 +161,7 @@ async function neteaseGetLyrics(id) {
     const body = bodyOf(res);
     if (body.lrc?.lyric) return body.lrc.lyric;
   } catch (e) {
-    logger.warn('[netease] getLyrics 失败:', e.message);
+    logger.warn('[netease] getLyrics 失败:', e instanceof Error ? e.message : String(e));
   }
   return '';
 }
@@ -164,7 +179,7 @@ async function neteaseVerifyCookie(cookie) {
       return { valid: true, nickname: profile.nickname || '用户', vip: false };
     }
   } catch (e) {
-    logger.warn('网易云 Cookie 验证失败:', e.message || e);
+    logger.warn('网易云 Cookie 验证失败:', e instanceof Error ? e.message : String(e));
   }
   return { valid: false };
 }
@@ -173,7 +188,8 @@ async function neteaseVerifyCookie(cookie) {
  * 获取歌单详情
  * @param {string} id
  * @param {number} limit
- * @returns {Promise<Array>}
+ * @param {string} [cookie]
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function neteaseGetPlaylistDetail(id, limit = 200, cookie = '') {
   // SDK 的 playlist_detail 参数类型没有 limit（接口本身也不认它，取回后再 slice），
@@ -184,7 +200,7 @@ async function neteaseGetPlaylistDetail(id, limit = 200, cookie = '') {
     timeout: REQUEST_TIMEOUT_MS,
     ...(cookie ? { cookie } : {}),
   }));
-  const tracks = (bodyOf(res).playlist?.tracks || []).slice(0, limit);
+  const tracks = /** @type {NeteaseSong[]} */ (bodyOf(res).playlist?.tracks || []).slice(0, limit);
   return tracks.map(t => ({
     id: String(t.id),
     title: t.name,
@@ -200,6 +216,7 @@ async function neteaseGetPlaylistDetail(id, limit = 200, cookie = '') {
 /**
  * 网易云排行榜列表（静态 ID 映射）
  */
+/** @type {NeteaseTopMap} */
 const NETEASE_TOP_MAP = {
   飙升榜: 19723756,
   热歌榜: 3778678,
@@ -207,10 +224,15 @@ const NETEASE_TOP_MAP = {
   原创榜: 2884035,
 };
 
+/**
+ * @param {string} name
+ * @param {number} [limit]
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
 async function neteaseGetTopList(name, limit = 10) {
-  const id = NETEASE_TOP_MAP[name];
+  const id = NETEASE_TOP_MAP[/** @type {keyof NeteaseTopMap} */ (name)];
   if (!id) return [];
-  return neteaseGetPlaylistDetail(id, limit);
+  return neteaseGetPlaylistDetail(String(id), limit);
 }
 
 async function neteaseGetRecommendPlaylists(limit = 6) {
@@ -218,7 +240,7 @@ async function neteaseGetRecommendPlaylists(limit = 6) {
     const res = await ncm.personalized(/** @type {any} */ ({ limit, timeout: REQUEST_TIMEOUT_MS }));
     const body = bodyOf(res);
     const rawList = body.result || /** @type {any} */ (res)?.result || body || [];
-    return (Array.isArray(rawList) ? rawList : []).map(p => ({
+    return /** @type {NeteasePlaylist[]} */ (Array.isArray(rawList) ? rawList : []).map(p => ({
       id: String(p.id),
       name: p.name,
       cover: p.picUrl || '',
@@ -226,7 +248,7 @@ async function neteaseGetRecommendPlaylists(limit = 6) {
       source: 'netease',
     }));
   } catch (e) {
-    logger.warn('[netease] playlist 失败:', e.message);
+    logger.warn('[netease] playlist 失败:', e instanceof Error ? e.message : String(e));
     return [];
   }
 }
@@ -235,7 +257,7 @@ async function neteaseGetRecommendPlaylists(limit = 6) {
  * 搜索专辑
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<{albums: Array, total: number, page: number}>}
+ * @returns {Promise<{albums: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function neteaseSearchAlbum(keyword, page = 1) {
   // SDK 类型声明没带 timeout（运行时支持，见 util/option.js），就地放宽。
@@ -247,7 +269,7 @@ async function neteaseSearchAlbum(keyword, page = 1) {
     timeout: REQUEST_TIMEOUT_MS,
   }));
   const body = bodyOf(res);
-  const albums = body.result?.albums || [];
+  const albums = /** @type {NeteaseAlbum[]} */ (body.result?.albums || []);
   const total = body.result?.albumCount || 0;
   return {
     albums: albums.map(a => ({
@@ -269,7 +291,7 @@ async function neteaseSearchAlbum(keyword, page = 1) {
  * 搜索歌手
  * @param {string} keyword
  * @param {number} page
- * @returns {Promise<{singers: Array, total: number, page: number}>}
+ * @returns {Promise<{singers: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function neteaseSearchSinger(keyword, page = 1) {
   // 同 album 搜索：类型声明缺 timeout，运行时支持。
@@ -281,7 +303,7 @@ async function neteaseSearchSinger(keyword, page = 1) {
     timeout: REQUEST_TIMEOUT_MS,
   }));
   const body = bodyOf(res);
-  const artists = body.result?.artists || [];
+  const artists = /** @type {NeteaseArtist[]} */ (body.result?.artists || []);
   const total = body.result?.artistCount || 0;
   return {
     singers: artists.map(a => ({
@@ -301,6 +323,10 @@ async function neteaseSearchSinger(keyword, page = 1) {
 
 /**
  * 获取歌手热门歌曲（前 50 首）
+ * @param {string} singerId
+ * @param {number} [limit]
+ * @param {string} [cookie]
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function neteaseGetSingerSongs(singerId, limit = 50, cookie = '') {
   // 同 playlist_detail：参数类型未声明 limit，接口实际支持，保留传参、就地放宽。
@@ -310,7 +336,7 @@ async function neteaseGetSingerSongs(singerId, limit = 50, cookie = '') {
     timeout: REQUEST_TIMEOUT_MS,
     ...(cookie ? { cookie } : {}),
   }));
-  const songs = bodyOf(res).hotSongs || [];
+  const songs = /** @type {NeteaseSong[]} */ (bodyOf(res).hotSongs || []);
   return songs.slice(0, limit).map(s => ({
     id: String(s.id),
     title: s.name,
@@ -325,6 +351,10 @@ async function neteaseGetSingerSongs(singerId, limit = 50, cookie = '') {
 
 /**
  * 获取歌手专辑列表
+ * @param {string} singerId
+ * @param {number} [pageNo]
+ * @param {number} [pageSize]
+ * @returns {Promise<{albums: Array<Record<string, unknown>>, total: number, page: number}>}
  */
 async function neteaseGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
   const res = await ncm.artist_album(/** @type {any} */ ({
@@ -334,7 +364,7 @@ async function neteaseGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
     timeout: REQUEST_TIMEOUT_MS,
   }));
   const body = bodyOf(res);
-  const albums = body.hotAlbums || [];
+  const albums = /** @type {NeteaseAlbum[]} */ (body.hotAlbums || []);
   const total = body.artist?.albumSize || albums.length;
   return {
     albums: albums.map(a => ({
@@ -354,6 +384,10 @@ async function neteaseGetSingerAlbums(singerId, pageNo = 1, pageSize = 20) {
 
 /**
  * 获取专辑内歌曲
+ * @param {string} albumId
+ * @param {number} [limit]
+ * @param {string} [cookie]
+ * @returns {Promise<Array<Record<string, unknown>>>}
  */
 async function neteaseGetAlbumSongs(albumId, limit = 999, cookie = '') {
   const res = await ncm.album(/** @type {any} */ ({
@@ -361,7 +395,7 @@ async function neteaseGetAlbumSongs(albumId, limit = 999, cookie = '') {
     timeout: REQUEST_TIMEOUT_MS,
     ...(cookie ? { cookie } : {}),
   }));
-  const songs = bodyOf(res).songs || [];
+  const songs = /** @type {NeteaseSong[]} */ (bodyOf(res).songs || []);
   return songs.slice(0, limit).map(s => ({
     id: String(s.id),
     title: s.name,
@@ -391,11 +425,11 @@ module.exports = {
   ],
   linkPatterns: [
     // 歌曲：/song?id=123 或 /song/#/123（旧版 hash 路由）
-    { type: 'song', re: /music\.163\.com\/song(?:\/#\/|#\/)?(?:\?id=|\/)?(\d{4,15})/, extract: m => m[1] },
+    { type: 'song', re: /music\.163\.com\/song(?:\/#\/|#\/)?(?:\?id=|\/)?(\d{4,15})/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 专辑：/album?id=123 或 /album/123
-    { type: 'album', re: /music\.163\.com\/album(?:\?id=|\/)(\d{4,15})/, extract: m => m[1] },
+    { type: 'album', re: /music\.163\.com\/album(?:\?id=|\/)(\d{4,15})/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
     // 歌单：/playlist?id=123（当作专辑处理——上层逐首入队）
-    { type: 'playlist', re: /music\.163\.com\/playlist(?:\?id=|\/)(\d{4,15})/, extract: m => m[1] },
+    { type: 'playlist', re: /music\.163\.com\/playlist(?:\?id=|\/)(\d{4,15})/, extract: (/** @type {RegExpExecArray} */ m) => m[1] },
   ],
   // aggregateLimit = 单曲搜索页大小。小于页大小会把已经取回的歌丢掉。
   policies: { order: 10, fallbackSource: true, probeable: true, aggregateLimit: SEARCH_PAGE_SIZE },

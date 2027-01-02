@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.strict-batch1.json",
+  "include": [
+    "src/api/platforms/bilibili.js",
+    "src/api/platforms/fivesing.js",
+    "src/api/platforms/kugou.js",
+    "src/api/platforms/kuwo.js",
+    "src/api/platforms/migu.js",
+    "src/api/platforms/netease.js",
+    "src/api/platforms/qq.js",
+    "src/api/platforms/soda.js",
+    "src/api/songShape.js",
+    "src/utils/krcCodec.js"
+  ]
+}

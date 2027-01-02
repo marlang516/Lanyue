@@ -36,8 +36,13 @@ const MAGIC = Buffer.from('krc1', 'latin1');
  */
 const MAX_INFLATE_BYTES = 8 * 1024 * 1024;
 
+/** @type {Record<string, string>} */
 const XML_ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function decodeEntities(text) {
   if (text.indexOf('&') === -1) return text;
   return text.replace(/&(?:amp|lt|gt|quot|apos);/g, (m) => XML_ENTITIES[m]);
@@ -77,20 +82,23 @@ function decryptKrc(contentBase64) {
   } catch (e) {
     // maxOutputLength 触发时 Node 抛 ERR_BUFFER_TOO_LARGE，单独说清楚，
     // 别让「压缩炸弹」与「文件损坏」共用一句话。
-    if (e && e.code === 'ERR_BUFFER_TOO_LARGE') {
+    const code = e && typeof e === 'object' ? /** @type {{code?: string}} */ (e).code : undefined;
+    if (code === 'ERR_BUFFER_TOO_LARGE') {
       throw new Error(`[krcCodec] 解压输出超过 ${MAX_INFLATE_BYTES} 字节上限，已拒绝（疑似异常内容）`);
     }
-    throw new Error(`[krcCodec] KRC 解压失败: ${e.message}`);
+    throw new Error(`[krcCodec] KRC 解压失败: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
 /**
  * 解析 KRC 标记文本为结构化数据。
  * @param {string} xml
- * @returns {{ meta: Object, lines: Array<{startMs:number,durMs:number,words:Array<{text:string,startMs:number,durMs:number}>}> }}
+ * @returns {{ meta: Record<string, string>, lines: Array<{startMs:number,durMs:number,words:Array<{text:string,startMs:number,durMs:number}>}> }}
  */
 function parseKrcXml(xml) {
+  /** @type {Record<string, string>} */
   const meta = {};
+  /** @type {Array<{startMs:number,durMs:number,words:Array<{text:string,startMs:number,durMs:number}>}>} */
   const lines = [];
   if (!xml) return { meta, lines };
 
@@ -151,7 +159,11 @@ function parseKrcXml(xml) {
   return { meta, lines };
 }
 
-/** 毫秒 → [mm:ss.SSS] */
+/**
+ * 毫秒 → [mm:ss.SSS]
+ * @param {number} ms
+ * @returns {string}
+ */
 function formatLrcTime(ms) {
   let total = Math.round(ms);
   if (!Number.isFinite(total) || total < 0) total = 0;
@@ -165,7 +177,7 @@ function formatLrcTime(ms) {
 
 /**
  * 降级合成普通 LRC（下游 .lrc 落盘与现有逐行 UI 直接可用）。
- * @param {Object|string} parsedOrXml parseKrcXml 结果或 KRC 标记文本
+ * @param {{lines?: Array<{startMs:number,words?:Array<{text:string}>}>}|string} parsedOrXml parseKrcXml 结果或 KRC 标记文本
  * @returns {string}
  */
 function krcToLrc(parsedOrXml) {

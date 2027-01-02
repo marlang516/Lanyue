@@ -21,11 +21,42 @@ const HEADERS = { 'User-Agent': USER_AGENT };
 /** 单曲搜索每页条数（rn）。aggregateLimit 必须与它相同，否则合并前会丢掉本页多取回的歌。 */
 const SEARCH_PAGE_SIZE = 30;
 
-/** MUSIC_228908 → 228908 */
+/**
+ * @typedef {Object} KuwoSongItem
+ * @property {string} [hts_MVPIC]
+ * @property {string} [albumpic]
+ * @property {string} [web_albumpic_short]
+ * @property {string} [pic]
+ * @property {string} [MUSICRID]
+ * @property {string} [musicrid]
+ * @property {string} [SONGNAME]
+ * @property {string} [songName]
+ * @property {string} [ARTIST]
+ * @property {string} [artist]
+ * @property {string} [ALBUM]
+ * @property {string} [album]
+ * @property {string} [DURATION]
+ * @property {string} [duration]
+ */
+
+/** @typedef {{url:string, ext:string|undefined, size:number|null|undefined, via:string}} RelayHit */
+/** @typedef {{url:string, ext:string}} DirectLink */
+/** @typedef {{data?: {url?: string}}} RelayResponse */
+/** @typedef {{data?: {lrclist?: Array<{lineTimeStr?: string, lineLyric?: string}>}}} LyricsResponse */
+
+/**
+ * MUSIC_228908 → 228908
+ * @param {unknown} rid
+ * @returns {string}
+ */
 function normalizeId(rid) {
   return String(rid || '').replace(/^MUSIC_/i, '');
 }
 
+/**
+ * @param {KuwoSongItem} s
+ * @returns {string}
+ */
 function coverUrl(s) {
   const raw = s.hts_MVPIC || s.albumpic || s.web_albumpic_short || s.pic || '';
   if (!raw) return '';
@@ -38,7 +69,7 @@ function coverUrl(s) {
  * 搜索歌曲
  * @param {string} keyword
  * @param {number} page - 从 1 开始
- * @returns {Promise<Array>}
+ * @returns {Promise<Array<import('../songShape').Song>>}
  */
 async function kuwoSearch(keyword, page = 1) {
   if (!keyword || typeof keyword !== 'string') return [];
@@ -47,10 +78,10 @@ async function kuwoSearch(keyword, page = 1) {
     encoding: 'utf8', rformat: 'json', mobi: '1', issubtitle: '1',
     show_copyright_off: '1', pn: String(Math.max(0, page - 1)), rn: String(SEARCH_PAGE_SIZE), all: keyword,
   });
-  const res = await readSearchJson(request, `https://www.kuwo.cn/search/searchMusicBykeyWord?${params}`, {
+  const res = /** @type {{abslist?: KuwoSongItem[]}} */ (await readSearchJson(request, `https://www.kuwo.cn/search/searchMusicBykeyWord?${params}`, {
     headers: HEADERS,
     timeout: 8000,
-  });
+  }));
   const list = res?.abslist || [];
   return list
     .map((s) => asSong({
@@ -60,7 +91,7 @@ async function kuwoSearch(keyword, page = 1) {
       album: String(s.ALBUM || s.album || '').replace(/&amp;/g, ', ').trim(),
       cover: coverUrl(s),
       // 源单位是秒（DURATION），折算成约定的毫秒
-      duration: (parseInt(s.DURATION || s.duration, 10) || 0) * 1000,
+      duration: (parseInt(s.DURATION || s.duration || '', 10) || 0) * 1000,
       source: 'kuwo',
     }))
     .filter((s) => s.id);
@@ -68,28 +99,30 @@ async function kuwoSearch(keyword, page = 1) {
 
 /**
  * 中转无损解析（当前失效，保留作恢复位——中转站复活后无需改代码自动生效）
- * @returns {Promise<{url,ext,size,via}|null>}
+ * @param {string} id
+ * @returns {Promise<RelayHit|null>}
  */
 async function relayLossless(id) {
   try {
-    const res = await request(`https://kw-api.cenguigui.cn/?id=${encodeURIComponent(id)}&type=song&level=lossless&format=json`, {
+    const res = /** @type {RelayResponse} */ (await request(`https://kw-api.cenguigui.cn/?id=${encodeURIComponent(id)}&type=song&level=lossless&format=json`, {
       headers: HEADERS, timeout: 6000, retries: 0,
-    });
+    }));
     const d = res?.data || {};
-    if (!d.url || !/^https?:\/\//.test(d.url)) return null;
+    const rawUrl = d.url;
+    if (!rawUrl || !/^https?:\/\//.test(rawUrl)) return null;
     // M7: 中转站是第三方服务，其响应不可信 —— 返回的直链只接受 kuwo 自家
     // 域名，否则等于它可指挥本应用请求任意主机
     let host = '';
-    try { host = new URL(d.url).hostname; } catch (_e) { return null; }
+    try { host = new URL(rawUrl).hostname; } catch (_e) { return null; }
     if (!/(^|\.)kuwo\.cn$/i.test(host)) {
       logger.warn('[kuwo] 中转返回非 kuwo 域直链，丢弃:', host);
       return null;
     }
-    const test = await testAudioLink(d.url, { headers: { Referer: 'https://www.kuwo.cn/' } });
+    const test = await testAudioLink(rawUrl, { headers: { Referer: 'https://www.kuwo.cn/' } });
     if (!test.ok) return null;
-    return { url: d.url, ext: test.ext, size: test.sizeBytes, via: 'relay:cenguigui' };
+    return { url: rawUrl, ext: test.ext, size: test.sizeBytes, via: 'relay:cenguigui' };
   } catch (e) {
-    logger.warn('[kuwo] 中转解析失败:', e.message);
+    logger.warn('[kuwo] 中转解析失败:', e instanceof Error ? e.message : String(e));
     return null;
   }
 }
@@ -97,7 +130,8 @@ async function relayLossless(id) {
 /**
  * 官方 antiserver 直链（免费 128k mp3）
  * 返回纯文本 URL；无版权时返回 "refuse request!" 之类文本
- * @returns {Promise<{url,ext}|null>}
+ * @param {string} id
+ * @returns {Promise<DirectLink|null>}
  */
 async function antiserverMp3(id) {
   const res = await request(
@@ -114,7 +148,7 @@ async function antiserverMp3(id) {
  * 品质策略：lossless/hq 先试中转无损（失败自动落到官方 128k），standard 直接官方
  * @param {string} id
  * @param {string} quality - lossless | hq | standard
- * @returns {Promise<{url,ext,size,br,requestedBr,via}|{error,code,fatal}>}
+ * @returns {Promise<{url:string, ext:string|undefined, size:number|null|undefined, br:number|null, requestedBr:number|null, via:string}|{error:string, code:string, fatal:boolean}>}
  */
 async function kuwoGetUrl(id, quality = 'standard') {
   if (!id) return { error: '缺少歌曲 ID', code: 'BAD_PARAMS', fatal: true };
@@ -137,8 +171,9 @@ async function kuwoGetUrl(id, quality = 'standard') {
     }
     return { error: '酷我暂无可用音源（该歌曲可能无版权）', code: 'UNAVAILABLE', fatal: true };
   } catch (e) {
-    logger.warn('[kuwo] getUrl 失败:', e.message);
-    return { error: e.message, code: 'FETCH_FAILED', fatal: false };
+    const message = e instanceof Error ? e.message : String(e);
+    logger.warn('[kuwo] getUrl 失败:', message);
+    return { error: message, code: 'FETCH_FAILED', fatal: false };
   }
 }
 
@@ -170,12 +205,12 @@ function lrcFromLines(lines) {
 async function kuwoGetLyrics(id) {
   if (!id) return '';
   try {
-    const res = await request(`https://m.kuwo.cn/newh5/singsong/get_lrc?rid=${encodeURIComponent(id)}`, {
+    const res = /** @type {LyricsResponse} */ (await request(`https://m.kuwo.cn/newh5/singsong/get_lrc?rid=${encodeURIComponent(id)}`, {
       headers: HEADERS, timeout: 6000,
-    });
-    return lrcFromLines(res?.data?.lrclist);
+    }));
+    return lrcFromLines(res?.data?.lrclist || []);
   } catch (e) {
-    logger.warn('[kuwo] 歌词获取失败:', e.message);
+    logger.warn('[kuwo] 歌词获取失败:', e instanceof Error ? e.message : String(e));
     return '';
   }
 }
